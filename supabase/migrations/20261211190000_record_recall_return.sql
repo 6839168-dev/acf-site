@@ -1,0 +1,14 @@
+alter table public.profiles add column can_return boolean not null default false;
+alter table public.work_records add column return_reason text, add column returned_by uuid references public.profiles(id), add column returned_at timestamptz, add column resubmitted_at timestamptz;
+revoke insert,update on public.work_records from authenticated;
+grant insert(user_id,work_date,shift,area,line,job,hours,status,note) on public.work_records to authenticated;
+grant update(work_date,shift,area,line,job,hours,status,note) on public.work_records to authenticated;
+drop policy work_update on public.work_records;
+create policy work_update on public.work_records for update to authenticated using(user_id=auth.uid() and acf_private.allowed('active') and returned_at is not null and resubmitted_at is null) with check(user_id=auth.uid() and acf_private.allowed('active'));
+drop policy work_delete on public.work_records;
+create policy work_delete on public.work_records for delete to authenticated using(user_id=auth.uid() and acf_private.allowed('delete') and acf_private.allowed('write') and created_at>now()-interval '10 minutes' and returned_at is null);
+create function acf_private.mark_resubmitted() returns trigger language plpgsql set search_path='' as $$ begin if old.returned_at is not null and old.resubmitted_at is null and new.returned_at is not distinct from old.returned_at then new.resubmitted_at=now(); end if; return new; end $$;
+create trigger mark_resubmitted before update on public.work_records for each row execute function acf_private.mark_resubmitted();
+create function public.return_work_record(record_id uuid, reason text) returns void language plpgsql security definer set search_path='' as $$ begin if auth.uid() is null or length(trim(coalesce(reason,''))) not between 1 and 1000 then raise exception '请填写退回原因'; end if; update public.work_records w set return_reason=trim(reason),returned_by=auth.uid(),returned_at=clock_timestamp(),resubmitted_at=null where w.id=record_id and w.user_id<>auth.uid() and (w.returned_at is null or w.resubmitted_at is not null) and (acf_private.allowed('admin') or (acf_private.allowed('leader') and exists(select 1 from public.profiles p join public.team_members t on t.leader_id=p.id where p.id=auth.uid() and p.can_return and t.employee_id=w.user_id))); if not found then raise exception '无权退回或记录已待修改'; end if; end $$;
+revoke all on function public.return_work_record(uuid,text) from public,anon;
+grant execute on function public.return_work_record(uuid,text) to authenticated;
