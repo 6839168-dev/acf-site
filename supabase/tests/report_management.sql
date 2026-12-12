@@ -1,13 +1,19 @@
--- Verify the deployed schema with isolated identities; even a successful reset rolls back.
+-- Run only on an empty, isolated test database. This test exercises system reset.
 begin;
+do $$begin
+ if exists(select from public.profiles) or exists(select from auth.users) then
+   raise exception '系统重置测试仅允许在无账号的隔离数据库运行';
+ end if;
+end $$;
 create temporary table actors(employee uuid,leader uuid,outsider uuid,admin_id uuid,session_id uuid,d date,items jsonb);
-insert into actors select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),current_date,
+insert into actors select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today(),
  '[{"shift":"日班","area":"","line":"","job":"first","hours":2,"status":"完成","note":""},{"shift":"日班","area":"","line":"","job":"second","hours":3,"status":"完成","note":""}]'::jsonb;
 insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id]) from actors;
 insert into public.profiles(id,display_name,is_leader,is_admin) select employee,'test employee',false,false from actors union all select leader,'test supervisor',true,false from actors union all select outsider,'test outsider',true,false from actors union all select admin_id,'test administrator',false,true from actors;
 insert into public.team_members select leader,employee from actors;
 insert into public.report_versions select employee,d-i,1,items,now(),employee from actors cross join generate_series(0,2)i;
-select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
+update actors a set items=(select r.items from public.report_versions r where r.user_id=a.employee and r.work_date=a.d);
+select set_config('request.headers' ,jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on actors to authenticated;
 set local role authenticated;
 do $test$
@@ -32,7 +38,7 @@ begin
  exception when raise_exception then if sqlerrm<>'没有该员工的报表管理权限' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
  perform public.delete_work_reports(targets,'','selection');
- if (select items from public.work_reports where user_id=f.employee and work_date=f.d)<>f.items-0 then raise exception 'remaining items mismatch';end if;
+ if (select items from public.manageable_work_reports() where user_id=f.employee and work_date=f.d)<>f.items-0 then raise exception 'remaining items mismatch';end if;
  if not exists(select from public.report_requests where id=req and status='cancelled' and cancellation_reason is not null) then raise exception 'pending request survived deletion';end if;
  begin perform public.decide_report_request(req,'approved');raise exception 'cancelled request approved';
  exception when raise_exception then if sqlerrm<>'申请已处理' then raise;end if;end;
@@ -42,13 +48,13 @@ begin
  begin perform public.purge_work_reports(array[bin],false);raise exception 'supervisor purge accepted';
  exception when raise_exception then if sqlerrm<>'需要管理员权限并选择回收记录' then raise;end if;end;
  perform public.restore_work_reports(jsonb_build_array(jsonb_build_object('id',bin)));
- if (select items from public.work_reports where user_id=f.employee and work_date=f.d)<>f.items then raise exception 'restore order mismatch';end if;
- select jsonb_agg(jsonb_build_object('user_id',user_id,'work_date',work_date,'revision',revision)) into targets from public.work_reports where user_id=f.employee;
+ if (select items from public.manageable_work_reports() where user_id=f.employee and work_date=f.d)<>f.items then raise exception 'restore order mismatch';end if;
+ select jsonb_agg(jsonb_build_object('user_id',user_id,'work_date',work_date,'revision',revision)) into targets from public.manageable_work_reports() where user_id=f.employee;
  perform public.delete_work_reports(targets,null,'scope');
- if exists(select from public.work_reports where user_id=f.employee) then raise exception 'empty date still visible';end if;
+ if exists(select from public.manageable_work_reports() where user_id=f.employee) then raise exception 'empty date still visible';end if;
  select jsonb_agg(jsonb_build_object('id',id)) into targets from public.report_recycle_bin where user_id=f.employee;
  perform public.restore_work_reports(targets);
- select jsonb_build_array(jsonb_build_object('user_id',user_id,'work_date',work_date,'revision',revision)) into targets from public.work_reports where user_id=f.employee and work_date=f.d;
+ select jsonb_build_array(jsonb_build_object('user_id',user_id,'work_date',work_date,'revision',revision)) into targets from public.manageable_work_reports() where user_id=f.employee and work_date=f.d;
  perform public.delete_work_reports(targets,null,'selection');
  select id into strict bin from public.report_recycle_bin where user_id=f.employee;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
@@ -56,8 +62,8 @@ begin
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  begin perform public.restore_work_reports(jsonb_build_array(jsonb_build_object('id',bin)));raise exception 'conflicting restore accepted';
  exception when raise_exception then if sqlerrm not like '恢复冲突%' then raise;end if;end;
- perform public.restore_work_reports(jsonb_build_array(jsonb_build_object('id',bin,'expected_revision',(select revision from public.work_reports where user_id=f.employee and work_date=f.d),'positions',array[0])));
- if (select jsonb_array_length(items) from public.work_reports where user_id=f.employee and work_date=f.d)<>2 then raise exception 'merge mismatch';end if;
+ perform public.restore_work_reports(jsonb_build_array(jsonb_build_object('id',bin,'expected_revision',(select revision from public.manageable_work_reports() where user_id=f.employee and work_date=f.d),'positions',array[0])));
+ if (select jsonb_array_length(items) from public.manageable_work_reports() where user_id=f.employee and work_date=f.d)<>2 then raise exception 'merge mismatch';end if;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
  perform public.purge_work_reports(array[bin],false);
  perform set_config('request.jwt.claim.sub',f.outsider::text,true);

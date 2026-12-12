@@ -41,7 +41,7 @@ begin
  begin perform public.submit_work_reports(tokens);raise exception 'late draft accepted';
  exception when raise_exception then if sqlerrm<>'日期已超出提交期限' then raise;end if;end;
  select items into snapshot from public.work_reports where work_date=f.d;
- select jsonb_build_array(snapshot->0) into late;
+ select jsonb_build_array((snapshot->0)-'item_id') into late;
  req=public.request_report_change(f.d-3,0,late,'',tokens);
  begin perform public.request_report_change(f.d-3,0,late,'','{}');raise exception 'duplicate application accepted';
  exception when unique_violation then null;end;
@@ -59,7 +59,7 @@ begin
  perform public.assign_report_tasks(f.employee,array[f.d,f.d-3],null);
  perform public.decide_report_request(req,'returned',null);
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- req=public.request_report_change(f.d-3,0,(select items from public.report_requests where id=req),null,'{}');
+ req=public.request_report_change(f.d-3,0,(select jsonb_agg(value-'item_id') from public.report_requests r cross join lateral jsonb_array_elements(r.items) where r.id=req),null,'{}');
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  perform public.decide_report_request(req,'approved');
  begin perform public.decide_report_request(req,'approved');raise exception 'duplicate approval accepted';
@@ -76,6 +76,7 @@ begin
  req=public.request_report_change(f.d,2,snapshot,null,'{}');
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  perform public.decide_report_request(req,'approved');
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
  if (select count(*) from public.report_versions where user_id=f.employee and work_date=f.d)<>3 then raise exception 'history mismatch';end if;
  -- An overdue draft for an existing date must append to the proposed report.
  perform set_config('request.jwt.claim.sub',f.employee::text,true);

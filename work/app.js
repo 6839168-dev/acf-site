@@ -1052,7 +1052,7 @@ async function sendRequest(date, revision, items, reason, drafts) {
   );
   msg("申请已提交");
 }
-function editItem(container, item) {
+function editItem(container, item, baseIds) {
   const fields = {};
   const section = node("div");
   section.className = "requestEditor";
@@ -1081,7 +1081,10 @@ function editItem(container, item) {
     fields[key] = field;
   }
   section.append(action("删除此项", () => section.remove()));
-  section.readItem = () => itemValues((key) => fields[key].value);
+  section.readItem = () => ({
+    ...itemValues((key) => fields[key].value),
+    ...(baseIds.has(item.item_id) ? { item_id: item.item_id } : {}),
+  });
   container.append(section);
 }
 async function requestEditor(date, previous) {
@@ -1110,8 +1113,9 @@ async function requestEditor(date, previous) {
     status: "完成",
     note: "",
   };
+  const baseIds = new Set((current?.items ?? []).map(item => item.item_id).filter(Boolean));
   (contents.length ? contents : [blank]).forEach((item) =>
-    editItem(items, item),
+    editItem(items, item, baseIds),
   );
   const kind = current ? "修改" : "补交";
   const reason = reasonField(kind + "原因");
@@ -1121,7 +1125,7 @@ async function requestEditor(date, previous) {
   form.append(
     node("h3", fmtDate(date) + " · 申请" + kind),
     items,
-    action("增加工作项", () => editItem(items, blank)),
+    action("增加工作项", () => editItem(items, blank, baseIds)),
     reason,
     submit,
   );
@@ -1257,7 +1261,7 @@ async function applications(review, filter = "", requestId = null) {
       );
     } else if (application.status === "pending")
       card.append(action("取消申请", () => decide("cancelled")));
-    else if (["returned", "cancelled"].includes(application.status))
+    else if (application.items.length && ["returned", "cancelled"].includes(application.status))
       card.append(
         action("修改后重新申请", () =>
           requestEditor(application.work_date, application),
