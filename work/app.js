@@ -1,0 +1,1230 @@
+import { reportXlsx } from "./export.js";
+
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
+const db = createClient(
+  "https://llmeppxjdbzrmlrysxjw.supabase.co",
+  "sb_publishable_Rsomd-nFOw9Wp5PwhLZAKg_v4DRrzvG",
+);
+const $ = (id) => document.getElementById(id),
+  msg = (s) => {
+    const n = $("msg");
+    n.textContent = s;
+    clearTimeout(msg.timer);
+    if (/成功|已保存|已通知|已提交/.test(s))
+      msg.timer = setTimeout(() => {
+        n.textContent = "";
+      }, 2500);
+  },
+  today = () =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: settings?.factory_timezone || "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date()),
+  localDate = (d) =>
+    [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-");
+let me = null,
+  edit = null,
+  team = false,
+  rows = [],
+  names = {};
+let prefs = { default_shift: "日班", quick_words: null },
+  settings = null;
+function options(id, values) {
+  $(id).replaceChildren();
+  for (const v of values) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = v || "不填写";
+    $(id).append(o);
+  }
+}
+function shiftStyle() {
+  $("shift").classList.toggle("night", $("shift").value === "夜班");
+}
+$("shift").onchange = shiftStyle;
+function renderOptions() {
+  options("area", ["", ...settings.areas]);
+  options("line", ["", ...settings.lines]);
+  $("quick").replaceChildren();
+  for (const w of prefs.quick_words ?? settings.quick_words) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "secondary";
+    b.textContent = w;
+    b.onclick = () => {
+      $("job").value += ($("job").value ? " " : "") + w;
+    };
+    $("quick").append(b);
+  }
+}
+
+async function loadSettings() {
+  settings = check(
+    await db.from("system_settings").select("*").eq("id", 1).single(),
+  );
+  prefs = check(
+    await db
+      .from("user_preferences")
+      .select("*")
+      .eq("user_id", me.id)
+      .maybeSingle(),
+  ) || { default_shift: "日班", quick_words: null };
+  renderOptions();
+}
+const words = (id, max) => {
+  const a = [
+    ...new Set(
+      $(id)
+        .value.split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (a.length > max || a.some((x) => x.length > 100))
+    throw Error("选项数量或单项长度超限");
+  return a;
+};
+function wordMode() {
+  $("customLabel").hidden = $("wordMode").value !== "custom";
+}
+$("wordMode").onchange = wordMode;
+$("preferencesTab").onclick = () => {
+  $("defaultShift").value = prefs.default_shift;
+  $("wordMode").value = prefs.quick_words === null ? "default" : "custom";
+  $("customWords").value = (prefs.quick_words ?? settings.quick_words).join(
+    "\n",
+  );
+  wordMode();
+  view("preferences");
+};
+$("copyWords").onclick = () => {
+  $("wordMode").value = "custom";
+  $("customWords").value = settings.quick_words.join("\n");
+  wordMode();
+};
+$("prefForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    prefs = check(
+      await db
+        .from("user_preferences")
+        .upsert({
+          user_id: me.id,
+          default_shift: $("defaultShift").value,
+          quick_words:
+            $("wordMode").value === "default" ? null : words("customWords", 60),
+        })
+        .select()
+        .single(),
+    );
+    renderOptions();
+    msg("个人设置已保存");
+  } catch (e) {
+    msg(translateError(e.message));
+  }
+};
+$("systemForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    settings = check(
+      await db
+        .from("system_settings")
+        .update({
+          submission_deadline_days: Number($("deadline").value) || null,
+          quick_words: words("sysWords", 60),
+          areas: words("sysAreas", 100),
+          lines: words("sysLines", 100),
+        })
+        .eq("id", 1)
+        .select()
+        .single(),
+    );
+    renderOptions();
+    msg("系统设置已保存");
+  } catch (e) {
+    msg(translateError(e.message));
+  }
+};
+function translateError(m) {
+  const t = String(m || "");
+  if (/Invalid login credentials/i.test(t))
+    return "邮箱或密码错误，请检查后重试。";
+  if (/permission denied|Forbidden|row.level security/i.test(t))
+    return "操作权限不足，请联系管理员。";
+  if (/already registered|already exists|duplicate key/i.test(t))
+    return "该账号或记录已存在，请勿重复创建。";
+  if (/password/i.test(t) && /short|least|weak/i.test(t))
+    return "密码不符合要求，请使用至少6位字符。";
+  if (/invalid.*email/i.test(t)) return "邮箱格式不正确。";
+  if (/fetch|network|timeout/i.test(t)) return "网络连接失败，请稍后重试。";
+  return /[\u4e00-\u9fff]/.test(t) ? t : "操作失败，请稍后重试或联系管理员。";
+}
+function check(r) {
+  if (r.error) throw Error(r.error.message);
+  return r.data;
+}
+function safe(fn) {
+  return async (e) => {
+    e?.preventDefault();
+    try {
+      await fn(e);
+    } catch (err) {
+      msg(translateError(err.message));
+    }
+  };
+}
+function view(id) {
+  for (const k of ["entry", "records", "admin", "preferences"])
+    $(k).hidden = k !== id;
+  for (const [k, v] of Object.entries({
+    entryTab: "entry",
+    recordsTab: "records",
+    teamTab: "team",
+    adminTab: "admin",
+  }))
+    $(k).classList.toggle(
+      "current",
+      v === (id === "records" && team ? "team" : id),
+    );
+  if (id === "entry") refreshDaily();
+}
+function reset() {
+  edit = null;
+  $("workForm").reset();
+  $("date").value = today();
+  $("date").max = today();
+  $("shift").value = prefs.default_shift;
+  shiftStyle();
+  $("cancelEdit").hidden = true;
+}
+async function init() {
+  const u = check(await db.auth.getUser()).user;
+  if (!u) return;
+  me = check(
+    await db.from("profiles").select("*").eq("id", u.id).maybeSingle(),
+  );
+  if (!me?.active) {
+    await db.auth.signOut();
+    throw Error("账号尚未授权或已停用，请联系管理员");
+  }
+  await loadSettings();
+  $("login").hidden = true;
+  $("app").hidden = false;
+  $("who").textContent = me.display_name;
+  $("teamTab").hidden = !(me.is_leader || me.is_admin);
+  $("adminTab").hidden = !me.is_admin;
+  $("entryTab").hidden = !me.can_write;
+  reset();
+  if (!me.can_write) {
+    await openRecords(false);
+  } else {
+    view("entry");
+  }
+  await pending();
+}
+$("togglePassword").onclick = () => {
+  const p = $("password"),
+    b = $("togglePassword"),
+    show = p.type === "password";
+  p.type = show ? "text" : "password";
+  b.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+  b.setAttribute("aria-pressed", String(show));
+  $("eyeSlash").style.display = show ? "" : "none";
+};
+$("loginForm").onsubmit = safe(async () => {
+  check(
+    await db.auth.signInWithPassword({
+      email: $("email").value,
+      password: $("password").value,
+    }),
+  );
+  $("password").value = "";
+  await init();
+  msg("登录成功");
+});
+$("logout").onclick = safe(async () => {
+  check(await db.auth.signOut());
+  location.reload();
+});
+$("entryTab").onclick = () => {
+  reset();
+  view("entry");
+};
+$("cancelEdit").onclick = () => {
+  reset();
+  refreshDaily();
+};
+function editRecord(r) {
+  reset();
+  edit = r.change_token;
+  for (const k of ["shift", "area", "line", "job", "hours", "status", "note"]) {
+    if (
+      ["area", "line"].includes(k) &&
+      ![...$(k).options].some((o) => o.value === r[k])
+    ) {
+      const o = new Option(r[k], r[k]);
+      $(k).add(o);
+    }
+    $(k).value = r[k];
+  }
+  $("date").value = r.work_date;
+  shiftStyle();
+  $("cancelEdit").hidden = false;
+  view("entry");
+}
+const fmtDate = (d) => {
+    const [y, m, day] = d.split("-");
+    return m + "/" + day + "/" + y;
+  },
+  fmtHours = (n) => String(Math.round(Number(n) * 100) / 100),
+  sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
+let filterMode = "month",
+  loadSeq = 0;
+async function range(mode) {
+  filterMode = mode;
+  $("monthMode").classList.toggle("secondary", mode !== "month");
+  $("dateMode").classList.toggle("secondary", mode !== "day");
+  $("monthPick").hidden = mode !== "month";
+  $("dayPick").hidden = mode !== "day";
+  if (mode === "month") {
+    const v = $("monthPick").value;
+    if (!/^\d{4}-\d{2}$/.test(v)) return;
+    const [y, m] = v.split("-").map(Number);
+    $("from").value = v + "-01";
+    $("to").value = localDate(new Date(y, m, 0));
+  } else {
+    const d = $("dayPick").value;
+    if (!d) return;
+    $("from").value = $("to").value = d;
+  }
+  await load();
+}
+async function openRecords(isTeam) {
+  team = isTeam;
+  $("workflowPanel").replaceChildren();
+  await showRecordActions();
+  $("teamExports").hidden = !team;
+  $("monthPick").value = today().slice(0, 7);
+  $("dayPick").value = today();
+  view("records");
+  await range("month");
+}
+async function load() {
+  const seq = ++loadSeq,
+    from = $("from").value,
+    to = $("to").value,
+    isTeam = team;
+  let q = db
+    .from("work_reports")
+    .select("*")
+    .gte("work_date", from)
+    .lte("work_date", to)
+    .order("work_date", { ascending: false })
+    .order("user_id");
+  if (!isTeam) q = q.eq("user_id", me.id);
+  $("items").textContent = "加载中…";
+  $("total").textContent = "";
+  rows = [];
+  loadedFrom = "";
+  loadedTo = "";
+  const localNames = isTeam
+    ? Object.fromEntries(
+        check(await db.from("profiles").select("id,display_name")).map((p) => [
+          p.id,
+          p.display_name,
+        ]),
+      )
+    : { [me.id]: me.display_name };
+  const list = [];
+  for (let i = 0; ; i += 500) {
+    const page = check(await q.range(i, i + 499));
+    if (seq !== loadSeq) return;
+    list.push(...page);
+    if (page.length < 500) break;
+  }
+  if (seq !== loadSeq) return;
+  names = localNames;
+  rows = list.flatMap(expandReport);
+  loadedFrom = from;
+  loadedTo = to;
+  $("total").textContent =
+    "共" + rows.length + "项，共" + sumHours(rows) + "小时";
+  renderDays($("items"), rows, isTeam);
+}
+function reportText(list, name) {
+  const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
+    mixed = shifts.length > 1;
+  return [
+    [name, shifts.join("、")].filter(Boolean).join("，"),
+    fmtDate(list[0].work_date) +
+      "，共" +
+      list.length +
+      "项，共" +
+      sumHours(list) +
+      "小时",
+    ...list.flatMap((r, i) => [
+      i +
+        1 +
+        "、" +
+        [
+          r.status,
+          fmtHours(r.hours) + "小时",
+          mixed ? r.shift : "",
+          r.area,
+          r.line,
+        ]
+          .filter(Boolean)
+          .join("，"),
+      r.job,
+      ...(r.note ? ["备注：" + r.note] : []),
+    ]),
+  ].join("\n");
+}
+async function copyDay(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const t = document.createElement("textarea");
+    t.value = value;
+    t.style.cssText = "position:fixed;left:0;top:0;opacity:0";
+    document.body.append(t);
+    t.select();
+    t.setSelectionRange(0, t.value.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } finally {
+      t.remove();
+    }
+    if (!ok) {
+      msg("复制失败，请重试");
+      return;
+    }
+  }
+  msg("已复制，可直接粘贴到微信");
+}
+function bindCopy(card, value) {
+  let timer,
+    x,
+    y,
+    fired = false;
+  const stop = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+  card.addEventListener("pointerdown", (e) => {
+    if (
+      e.target.closest("button,input,textarea,select,label") ||
+      e.button !== 0
+    )
+      return;
+    stop();
+    fired = false;
+    x = e.clientX;
+    y = e.clientY;
+    timer = setTimeout(() => {
+      fired = true;
+      copyDay(value);
+    }, 550);
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) stop();
+  });
+  for (const event of ["pointerup", "pointercancel", "pointerleave"])
+    card.addEventListener(event, stop);
+  card.addEventListener("contextmenu", (e) => {
+    if (!e.target.closest("button,input,textarea,select,label")) {
+      e.preventDefault();
+      stop();
+      if (!fired) copyDay(value);
+      fired = true;
+    }
+  });
+  card.addEventListener("keydown", (e) => {
+    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      copyDay(value);
+    }
+  });
+}
+function renderDays(target, list, showTeam = false) {
+  target.replaceChildren();
+  if (!list.length) {
+    target.textContent = "暂无记录";
+    return;
+  }
+  const groups = new Map();
+  for (const r of list) {
+    const key = r.work_date + "|" + r.user_id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  for (const group of groups.values()) {
+    const name =
+      group[0].user_id === me.id
+        ? me.display_name
+        : names[group[0].user_id] || "未知员工";
+    const shifts = [...new Set(group.map((r) => r.shift).filter(Boolean))];
+    const wrap = document.createElement("div");
+    wrap.className = "dayGroup";
+    const head = document.createElement("div");
+    head.className = "dailyHead";
+    const title = document.createElement("strong");
+    title.textContent = fmtDate(group[0].work_date);
+    const total = document.createElement("small");
+    total.textContent =
+      "共" + group.length + "项，共" + sumHours(group) + "小时";
+    head.append(title, total);
+    const card = document.createElement("article");
+    card.className = "dayCard";
+    card.append(head);
+    card.tabIndex = 0;
+    card.setAttribute("aria-label", "长按或按回车复制当天记录");
+    if (showTeam) {
+      const person = document.createElement("small");
+      person.className = "dayPerson";
+      person.textContent = name + "，" + shifts.join("、");
+      card.append(person);
+    }
+    group.forEach((r, i) =>
+      card.append(recordItem(r, i, showTeam, shifts.length > 1)),
+    );
+    bindCopy(card, reportText(group, name));
+    wrap.append(card);
+    target.append(wrap);
+  }
+}
+function recordItem(r, i, showTeam, mixed) {
+  const a = document.createElement("div");
+  a.className = "recordItem";
+  const head = document.createElement("div");
+  head.className = "itemMeta";
+  const num = document.createElement("strong");
+  num.textContent = i + 1 + "、";
+  const status = document.createElement("span");
+  status.className = r.status === "完成" ? "statusDone" : "statusOpen";
+  status.textContent = r.status;
+  const meta = document.createElement("span");
+  meta.textContent =
+    "，" +
+    [fmtHours(r.hours) + "小时", mixed ? r.shift : "", r.area, r.line]
+      .filter(Boolean)
+      .join("，");
+  head.append(num, status, meta);
+  a.append(head);
+  const p = document.createElement("div");
+  p.className = "recordJob";
+  p.textContent = r.job;
+  a.append(p);
+  if (r.note) {
+    const note = document.createElement("small");
+    note.className = "recordNote";
+    note.textContent = "备注：" + r.note;
+    a.append(note);
+  }
+  return a;
+}
+let dailySeq = 0;
+$("recordsTab").onclick = safe(() => openRecords(false));
+$("teamTab").onclick = safe(() => openRecords(true));
+$("monthMode").onclick = safe(() => range("month"));
+$("dateMode").onclick = safe(() => range("day"));
+$("monthPick").onchange = safe(() => range("month"));
+$("dayPick").onchange = safe(() => range("day"));
+function makeReport() {
+  return reportXlsx(
+    rows.map((r) => ({
+      ...r,
+      date: r.work_date,
+      person: names[r.user_id] || r.user_id,
+      notes: r.note,
+    })),
+    loadedFrom,
+    loadedTo,
+  );
+}
+let loadedFrom = "",
+  loadedTo = "";
+function downloadReport(f) {
+  const u = URL.createObjectURL(f),
+    a = document.createElement("a");
+  a.href = u;
+  a.download = f.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+}
+$("export").onclick = safe(() => downloadReport(makeReport()));
+$("shareReport").onclick = safe(async () => {
+  const f = makeReport();
+  if (navigator.canShare?.({ files: [f] })) {
+    try {
+      await navigator.share({ files: [f], title: f.name });
+    } catch (e) {
+      if (e.name !== "AbortError") throw e;
+    }
+  } else {
+    downloadReport(f);
+    msg("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。");
+  }
+});
+async function loadAdmin() {
+  view("admin");
+  $("deadline").value = settings.submission_deadline_days ?? "";
+  $("sysWords").value = settings.quick_words.join("\n");
+  $("sysAreas").value = settings.areas.join("\n");
+  $("sysLines").value = settings.lines.join("\n");
+  const users = check(await db.from("profiles").select("*"));
+  $("users").replaceChildren();
+  for (const u of users) {
+    const a = document.createElement("article");
+    const name = document.createElement("div");
+    name.className = "account-name";
+    name.textContent = u.display_name;
+    a.append(name);
+    const summary = document.createElement("div");
+    summary.textContent =
+      (u.is_admin ? "管理员" : u.is_leader ? "领导" : "员工") +
+      " · " +
+      (u.active ? "启用" : "停用") +
+      " · " +
+      [
+        u.can_write ? "录入" : "",
+        u.is_admin || (u.is_leader && u.can_approve_reports) ? "报表审批" : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
+    a.append(summary);
+    const details = document.createElement("details");
+    const heading = document.createElement("summary");
+    heading.textContent = "修改";
+    details.append(heading);
+    a.append(details);
+    details.ontoggle = () => {
+      if (details.open)
+        for (const other of $("users").querySelectorAll("details"))
+          if (other !== details) other.open = false;
+    };
+    const perms = document.createElement("div");
+    perms.className = "permissions";
+    details.append(perms);
+    const fields = {};
+    for (const [k, t] of Object.entries({
+      active: "启用",
+      is_leader: "领导",
+      can_write: "录入",
+      can_approve_reports: "报表审批",
+    })) {
+      const l = document.createElement("label"),
+        c = document.createElement("input");
+      c.type = "checkbox";
+      c.style.width = "auto";
+      c.checked = u[k];
+      c.disabled = u.id === me.id && k === "active";
+      fields[k] = c;
+      l.append(c, t);
+      perms.append(l);
+    }
+    const b = document.createElement("button");
+    b.textContent = "保存权限";
+    b.onclick = safe(async () => {
+      check(
+        await db
+          .from("profiles")
+          .update(
+            Object.fromEntries(
+              Object.entries(fields).map(([k, c]) => [k, c.checked]),
+            ),
+          )
+          .eq("id", u.id)
+          .select("id")
+          .single(),
+      );
+      msg("权限已保存");
+      await loadAdmin();
+    });
+    details.append(b);
+    if (!u.is_admin) {
+      const reset = document.createElement("button");
+      reset.textContent = "重置密码";
+      reset.onclick = safe(async () => {
+        const password = prompt("输入至少6位新密码");
+        if (password === null) return;
+        await manage({ action: "reset", id: u.id, password });
+        msg("密码已重置");
+      });
+      details.append(reset);
+    }
+    const members = check(
+      await db.from("team_members").select("employee_id").eq("leader_id", u.id),
+    );
+    const memberList = document.createElement("div");
+    memberList.className = "member-list";
+    details.append(memberList);
+    for (const v of users.filter((v) => v.id !== u.id)) {
+      const l = document.createElement("label"),
+        c = document.createElement("input");
+      c.type = "checkbox";
+      c.style.width = "auto";
+      c.checked = members.some((m) => m.employee_id === v.id);
+      c.onchange = safe(async () => {
+        try {
+          check(
+            await (c.checked
+              ? db
+                  .from("team_members")
+                  .insert({ leader_id: u.id, employee_id: v.id })
+              : db
+                  .from("team_members")
+                  .delete()
+                  .eq("leader_id", u.id)
+                  .eq("employee_id", v.id)),
+          );
+        } catch (e) {
+          c.checked = !c.checked;
+          throw e;
+        }
+      });
+      l.append(c, "下属：" + v.display_name);
+      memberList.append(l);
+    }
+    $("users").append(a);
+  }
+}
+$("adminTab").onclick = safe(loadAdmin);
+async function manage(body) {
+  const r = await db.functions.invoke("manage-employees", { body });
+  if (r.error) {
+    let detail;
+    try {
+      detail = await r.error.context.json();
+    } catch {}
+    throw Error(detail?.error || r.error.message);
+  }
+  return r.data;
+}
+$("newEmployee").onsubmit = safe(async () => {
+  await manage({
+    action: "create",
+    name: $("newName").value,
+    email: $("newEmail").value,
+    password: $("newPassword").value,
+  });
+  $("newEmployee").reset();
+  $("createEmployeePanel").open = false;
+  msg("员工账号已创建");
+  try {
+    await loadAdmin();
+  } catch (e) {
+    console.error(e);
+    msg("员工账号已创建，但列表刷新失败，请重新进入权限管理。");
+  }
+});
+$("changePassword").onclick = safe(async () => {
+  const password = prompt("输入至少6位新密码");
+  if (password === null) return;
+  if (password.length < 6) throw Error("密码至少6位");
+  check(await db.auth.updateUser({ password }));
+  msg("密码已修改");
+});
+// INITIALIZE
+const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];
+let eligibleDrafts = [];
+
+function node(tag, text) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  return element;
+}
+function action(label, handler) {
+  const button = node("button", label);
+  button.type = "button";
+  button.onclick = safe(async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await handler();
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+function reasonField(label) {
+  const field = node("textarea");
+  field.placeholder = label;
+  field.setAttribute("aria-label", label);
+  field.rows = 2;
+  return field;
+}
+function itemValues(read) {
+  const item = Object.fromEntries(itemFields.map((key) => [key, read(key)]));
+  item.hours = Number(item.hours);
+  item.job = item.job.trim();
+  return item;
+}
+function expandReport(report) {
+  return report.items.map((item) => ({
+    ...item,
+    work_date: report.work_date,
+    user_id: report.user_id,
+  }));
+}
+function overdue(date) {
+  const age = (Date.parse(today()) - Date.parse(date)) / 86400000;
+  return (
+    settings.submission_deadline_days !== null &&
+    age >= settings.submission_deadline_days
+  );
+}
+async function fetchDrafts(date) {
+  const list = [];
+  for (let offset = 0; ; offset += 500) {
+    let query = db
+      .from("work_drafts")
+      .select("*")
+      .eq("user_id", me.id)
+      .order("work_date", { ascending: false })
+      .order("created_at")
+      .order("id");
+    if (date) query = query.eq("work_date", date);
+    const page = check(await query.range(offset, offset + 499));
+    list.push(...page);
+    if (page.length < 500) return list;
+  }
+}
+$("workForm").onsubmit = safe(async () => {
+  const button = $("workForm").querySelector("[type=submit]");
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const work_date = $("date").value;
+    const item = { ...itemValues((key) => $(key).value), work_date };
+    const drafts = db.from("work_drafts");
+    check(
+      await (
+        edit
+          ? drafts.update(item).eq("change_token", edit)
+          : drafts.insert(item)
+      )
+        .select("id")
+        .single(),
+    );
+    reset();
+    $("date").value = work_date;
+    await refreshDaily();
+    msg("草稿已保存");
+  } finally {
+    button.disabled = false;
+  }
+});
+async function refreshDaily() {
+  if (!me?.can_write) return;
+  const seq = ++dailySeq;
+  try {
+    const list = await fetchDrafts();
+    if (seq !== dailySeq) return;
+    eligibleDrafts = list.filter((row) => !overdue(row.work_date));
+    $("submitReports").disabled = !eligibleDrafts.length;
+    $("draftNotice").textContent = list.some((row) => overdue(row.work_date))
+      ? "您有超过提交期限的报表，可直接申请补交。"
+      : list.some((row) => row.work_date < today())
+        ? settings.submission_deadline_days
+          ? "您有之前日期的报表尚未提交，请在" +
+            settings.submission_deadline_days +
+            "天提交期限内及时提交。"
+          : "您有之前日期的报表尚未提交。"
+        : "";
+    const target = $("dailyItems");
+    renderDays(target, list);
+    if (!list.length) target.textContent = "暂无草稿";
+    const dates = [...new Set(list.map((row) => row.work_date))];
+    dates.forEach((date, index) => {
+      const group = list.filter((row) => row.work_date === date);
+      const card = target.children[index];
+      card.querySelectorAll(".recordItem").forEach((element, i) => {
+        const draft = group[i];
+        element.append(
+          action("修改", () => editRecord(draft)),
+          action("删除", async () => {
+            if (!confirm("删除这项草稿？")) return;
+            check(
+              await db
+                .from("work_drafts")
+                .delete()
+                .eq("change_token", draft.change_token)
+                .select("id")
+                .single(),
+            );
+            if (edit === draft.change_token) reset();
+            await refreshDaily();
+          }),
+        );
+      });
+      if (!overdue(date)) return;
+      const badge = node("strong", "已逾期");
+      badge.className = "warning";
+      const reason = reasonField("补交原因");
+      card.append(
+        badge,
+        reason,
+        action("申请补交", async () => {
+          const current = await effectiveReport(date);
+          await sendRequest(
+            date,
+            current?.revision ?? 0,
+            [
+              ...(current?.items ?? []),
+              ...group.map((row) => itemValues((key) => row[key])),
+            ],
+            reason.value,
+            group,
+          );
+          await refreshDaily();
+        }),
+      );
+    });
+  } catch (error) {
+    eligibleDrafts = [];
+    $("submitReports").disabled = true;
+    $("dailyItems").textContent = translateError(error.message);
+  }
+}
+$("submitReports").onclick = safe(async () => {
+  const button = $("submitReports");
+  if (button.disabled || !eligibleDrafts.length) return;
+  const list = eligibleDrafts.slice();
+  const dates = [...new Set(list.map((row) => fmtDate(row.work_date)))];
+  if (
+    !confirm(
+      dates.join("、") +
+        "\n共" +
+        list.length +
+        "项，共" +
+        sumHours(list) +
+        "小时。\n提交后不能直接修改、删除或撤回。确认提交？",
+    )
+  )
+    return;
+  button.disabled = true;
+  try {
+    check(
+      await db.rpc("submit_work_reports", {
+        tokens: list.map((row) => row.change_token),
+      }),
+    );
+    msg("提交成功");
+  } finally {
+    await refreshDaily();
+  }
+});
+async function effectiveReport(date) {
+  return check(
+    await db
+      .from("work_reports")
+      .select("*")
+      .eq("user_id", me.id)
+      .eq("work_date", date)
+      .maybeSingle(),
+  );
+}
+async function sendRequest(date, revision, items, reason, drafts) {
+  check(
+    await db.rpc("request_report_change", {
+      target_date: date,
+      expected_revision: revision,
+      proposed_items: items,
+      reason,
+      tokens: drafts.map((row) => row.change_token),
+    }),
+  );
+  msg("申请已提交");
+}
+function editItem(container, item) {
+  const fields = {};
+  const section = node("div");
+  section.className = "requestEditor";
+  const labels = {
+    shift: "班次",
+    area: "工序",
+    line: "线号",
+    job: "工作内容",
+    hours: "工时",
+    status: "完成情况",
+    note: "备注",
+  };
+  for (const key of itemFields) {
+    const field = $(key).cloneNode(true);
+    field.removeAttribute("id");
+    if (
+      field.tagName === "SELECT" &&
+      item[key] &&
+      ![...field.options].some((option) => option.value === item[key])
+    )
+      field.add(new Option(item[key], item[key]));
+    field.value = item[key] ?? field.value;
+    const label = node("label", labels[key]);
+    label.append(field);
+    section.append(label);
+    fields[key] = field;
+  }
+  section.append(action("删除此项", () => section.remove()));
+  section.readItem = () => itemValues((key) => fields[key].value);
+  container.append(section);
+}
+async function requestEditor(date, previous) {
+  const current = await effectiveReport(date);
+  const drafts = previous ? [] : await fetchDrafts(date);
+  const panel = $("workflowPanel");
+  panel.replaceChildren();
+  const items = node("div");
+  const form = node("form");
+  const base = current?.revision ?? 0;
+  const stale = previous && previous.base_revision !== base;
+  if (stale) {
+    panel.append(node("p", "原报表已更新，请对照上次申请重新核对。"));
+    appendReport(panel, "上次申请", previous, previous.items);
+  }
+  const contents =
+    previous && !stale
+      ? previous.items
+      : [...(current?.items ?? []), ...drafts];
+  const blank = {
+    shift: prefs.default_shift,
+    area: "",
+    line: "",
+    job: "",
+    hours: "",
+    status: "完成",
+    note: "",
+  };
+  (contents.length ? contents : [blank]).forEach((item) =>
+    editItem(items, item),
+  );
+  const kind = current ? "修改" : "补交";
+  const reason = reasonField(kind + "原因");
+  reason.value = previous?.request_reason ?? "";
+  const submit = node("button", "提交" + kind + "申请");
+  submit.type = "submit";
+  form.append(
+    node("h3", fmtDate(date) + " · 申请" + kind),
+    items,
+    action("增加工作项", () => editItem(items, blank)),
+    reason,
+    submit,
+  );
+  panel.append(form);
+  form.onsubmit = safe(async () => {
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      await sendRequest(
+        date,
+        base,
+        [...items.children].map((section) => section.readItem()),
+        reason.value,
+        drafts,
+      );
+      await applications(false);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+}
+function dateField() {
+  const input = node("input");
+  input.type = "date";
+  input.value = input.max = today();
+  input.required = true;
+  input.setAttribute("aria-label", "报表日期");
+  return input;
+}
+function selectRequestDate() {
+  const date = dateField();
+  $("workflowPanel").replaceChildren(
+    date,
+    action("打开报表", () => requestEditor(date.value)),
+  );
+}
+function appendReport(panel, title, application, items) {
+  const container = node("div");
+  renderDays(container, expandReport({ ...application, items }), true);
+  panel.append(node("strong", title), container);
+}
+const requestStates = {
+  pending: "待审批",
+  approved: "已通过",
+  returned: "已退回",
+  cancelled: "已取消",
+};
+async function applications(review) {
+  const panel = $("workflowPanel");
+  let query = db
+    .from("report_requests")
+    .select("*")
+    .order("requested_at", { ascending: false })
+    .order("id");
+  query = review
+    ? query.eq("status", "pending").neq("user_id", me.id)
+    : query.eq("user_id", me.id);
+  const list = [];
+  for (let offset = 0; ; offset += 500) {
+    const page = check(await query.range(offset, offset + 499));
+    list.push(...page);
+    if (page.length < 500) break;
+  }
+  panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
+  if (!list.length) panel.append(node("p", "暂无申请"));
+  for (const application of list) {
+    const card = node("div");
+    card.className = "workflowCard";
+    panel.append(card);
+    const kind = application.base_revision ? "修改" : "补交";
+    card.append(
+      node(
+        "strong",
+        (names[application.user_id] || me.display_name) +
+          " · " +
+          kind +
+          " · " +
+          requestStates[application.status],
+      ),
+    );
+    if (application.request_reason)
+      card.append(node("p", kind + "原因：" + application.request_reason));
+    if (application.return_reason)
+      card.append(node("p", "退回原因：" + application.return_reason));
+    if (review && application.base_revision) {
+      const original = check(
+        await db
+          .from("report_versions")
+          .select("items")
+          .eq("user_id", application.user_id)
+          .eq("work_date", application.work_date)
+          .eq("revision", application.base_revision)
+          .single(),
+      );
+      appendReport(card, "原报表", application, original.items);
+    }
+    appendReport(
+      card,
+      kind === "修改" ? "修改后报表" : "补交报表",
+      application,
+      application.items,
+    );
+    const decide = async (decision, reason = null) => {
+      check(
+        await db.rpc("decide_report_request", {
+          request_id: application.id,
+          decision,
+          reason,
+        }),
+      );
+      await showRecordActions();
+      await applications(review);
+      await load();
+      await pending();
+    };
+    if (review) {
+      const reason = reasonField("退回原因");
+      card.append(
+        action("同意", () => decide("approved")),
+        reason,
+        action("退回", () => decide("returned", reason.value)),
+      );
+    } else if (application.status === "pending")
+      card.append(action("取消申请", () => decide("cancelled")));
+    else if (["returned", "cancelled"].includes(application.status))
+      card.append(
+        action("修改后重新申请", () =>
+          requestEditor(application.work_date, application),
+        ),
+      );
+  }
+}
+async function assignTasks() {
+  const users = check(
+    await db
+      .from("profiles")
+      .select("id,display_name")
+      .eq("active", true)
+      .neq("id", me.id),
+  );
+  const employee = node("select");
+  for (const user of users)
+    employee.add(new Option(user.display_name, user.id));
+  const dates = node("div");
+  dates.append(dateField());
+  const reason = reasonField("要求修改或补交原因");
+  $("workflowPanel").replaceChildren(
+    employee,
+    dates,
+    action("增加日期", () => dates.append(dateField())),
+    reason,
+    action("发送给员工", async () => {
+      check(
+        await db.rpc("assign_report_tasks", {
+          employee: employee.value,
+          dates: [...dates.children].map((input) => input.value),
+          reason: reason.value,
+        }),
+      );
+      $("workflowPanel").replaceChildren();
+      msg("已通知员工");
+    }),
+  );
+}
+async function showRecordActions() {
+  const bar = $("recordActions");
+  bar.replaceChildren();
+  if (!team) {
+    if (me.can_write) bar.append(action("修改与补交", selectRequestDate));
+    bar.append(action("我的申请", () => applications(false)));
+    return;
+  }
+  if (!(me.is_admin || (me.is_leader && me.can_approve_reports))) return;
+  const result = await db
+    .from("report_requests")
+    .select("id", { count: "exact", head: true })
+    .eq("status", "pending")
+    .neq("user_id", me.id);
+  check(result);
+  bar.append(
+    action("报表审批（" + result.count + "）", () => applications(true)),
+    action("要求修改与补交", assignTasks),
+  );
+}
+async function pending() {
+  const list = check(
+    await db
+      .from("report_tasks")
+      .select("*")
+      .eq("user_id", me.id)
+      .is("completed_at", null)
+      .order("work_date"),
+  );
+  const panel = $("pendingNotice");
+  panel.replaceChildren();
+  panel.hidden = !list.length;
+  for (const task of list)
+    panel.append(
+      action(
+        "待处理：" +
+          fmtDate(task.work_date) +
+          (task.reason ? " · " + task.reason : ""),
+        async () => {
+          await openRecords(false);
+          await requestEditor(task.work_date);
+        },
+      ),
+    );
+}
+db.auth.getSession().then((result) => {
+  if (result.data.session)
+    init().catch((error) => msg(translateError(error.message)));
+});
