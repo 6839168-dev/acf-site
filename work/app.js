@@ -1051,6 +1051,7 @@ async function sendRequest(date, revision, items, reason, drafts) {
     }),
   );
   msg("申请已提交");
+  await pending();
 }
 function editItem(container, item, baseIds) {
   const fields = {};
@@ -1269,11 +1270,12 @@ async function applications(review, filter = "", requestId = null) {
       );
   }
 }
-async function loadEmployeeNames() {
+async function loadEmployeeNames(activeEmployeesOnly = false) {
   const people = [];
   for (let start = 0; ; start += 500) {
-    const page = check(await db.from("profiles").select("id,display_name")
-      .order("display_name").order("id").range(start, start + 499));
+    let query = db.from("profiles").select("id,display_name");
+    if (activeEmployeesOnly) query = query.eq("active", true).neq("id", me.id);
+    const page = check(await query.order("display_name").order("id").range(start, start + 499));
     people.push(...page);
     if (page.length < 500) return people;
   }
@@ -1309,13 +1311,11 @@ async function sentTasks() {
 }
 
 async function assignTasks() {
-  const users = check(
-    await db
-      .from("profiles")
-      .select("id,display_name")
-      .eq("active", true)
-      .neq("id", me.id),
-  );
+  const users = await loadEmployeeNames(true);
+  if (!users.length) {
+    $("workflowPanel").replaceChildren(node("p", "没有可分配任务的员工"));
+    return;
+  }
   const employee = node("select");
   for (const user of users)
     employee.add(new Option(user.display_name, user.id));
@@ -1489,6 +1489,7 @@ async function refreshVisibleReports() {
     await refreshDaily();
   }
   if (!$("records").hidden && !$("recordList").hidden) await load();
+  await pending();
 }
 window.addEventListener("pageshow", (event) => {
   if (event.persisted)
