@@ -256,7 +256,7 @@ async function init() {
   $("login").hidden = true;
   $("app").hidden = false;
   $("who").textContent = me.display_name;
-  $("teamTab").hidden = !(me.is_leader || me.is_admin);
+  $("teamTab").hidden = !["can_view_team_reports", "can_approve_reports", "can_manage_reports"].some(teamPermission);
   $("adminTab").hidden = !me.is_admin;
   $("entryTab").hidden = !me.can_write;
   reset();
@@ -345,6 +345,9 @@ async function range(mode) {
   }
   await load();
 }
+function teamPermission(permission) {
+  return me.is_admin || (me.is_leader && me[permission]);
+}
 async function openRecords(isTeam) {
   team = isTeam;
   $("managementPanel").hidden = true;
@@ -352,6 +355,15 @@ async function openRecords(isTeam) {
   $("recordList").hidden = false;
   $("workflowPanel").replaceChildren();
   await showRecordActions();
+  if (team && !teamPermission("can_view_team_reports")) {
+    rows = [];
+    $("items").replaceChildren();
+    view("records");
+    showApprovalPanel();
+    if (teamPermission("can_approve_reports")) return applications(true);
+    if (teamPermission("can_manage_reports")) return openManagement("open");
+    return openRecords(false);
+  }
   let employeeFilter = $("teamEmployeeFilter");
   if (!employeeFilter) {
     employeeFilter = node("select");
@@ -362,7 +374,7 @@ async function openRecords(isTeam) {
   }
   employeeFilter.hidden = !team;
   if (team) {
-    const people = check(await db.from("profiles").select("id,display_name").order("display_name"));
+    const people = await loadEmployeeNames();
     employeeFilter.replaceChildren(new Option("全部员工", ""), ...people.map(p => new Option(p.display_name, p.id)));
   }
   $("teamExports").hidden = !team;
@@ -372,6 +384,7 @@ async function openRecords(isTeam) {
   await range("month");
 }
 async function load() {
+  if (team && !teamPermission("can_view_team_reports")) return;
   const seq = ++loadSeq,
     from = $("from").value,
     to = $("to").value,
@@ -393,7 +406,7 @@ async function load() {
   loadedTo = "";
   const localNames = isTeam
     ? Object.fromEntries(
-        check(await db.from("profiles").select("id,display_name")).map((p) => [
+        (await loadEmployeeNames()).map((p) => [
           p.id,
           p.display_name,
         ]),
@@ -670,7 +683,7 @@ async function loadAdmin() {
       " · " +
       [
         u.can_write ? "工作录入" : "",
-        u.is_leader || u.is_admin ? "团队报表" : "",
+        (u.is_leader && u.can_view_team_reports) || u.is_admin ? "团队报表" : "",
         u.is_admin || (u.is_leader && u.can_manage_reports) ? "报表管理" : "",
         u.is_admin || (u.is_leader && u.can_approve_reports) ? "报表审批" : "",
       ]
@@ -694,6 +707,7 @@ async function loadAdmin() {
     for (const [k, t] of Object.entries({
       active: "启用",
       is_leader: "领导",
+      can_view_team_reports: "团队报表查看",
       can_write: "工作录入",
       can_manage_reports: "报表管理",
       can_approve_reports: "报表审批",
@@ -1037,8 +1051,9 @@ async function sendRequest(date, revision, items, reason, drafts) {
     }),
   );
   msg("申请已提交");
+  await pending();
 }
-function editItem(container, item) {
+function editItem(container, item, baseIds) {
   const fields = {};
   const section = node("div");
   section.className = "requestEditor";
@@ -1067,7 +1082,10 @@ function editItem(container, item) {
     fields[key] = field;
   }
   section.append(action("删除此项", () => section.remove()));
-  section.readItem = () => itemValues((key) => fields[key].value);
+  section.readItem = () => ({
+    ...itemValues((key) => fields[key].value),
+    ...(baseIds.has(item.item_id) ? { item_id: item.item_id } : {}),
+  });
   container.append(section);
 }
 async function requestEditor(date, previous) {
@@ -1096,8 +1114,9 @@ async function requestEditor(date, previous) {
     status: "完成",
     note: "",
   };
+  const baseIds = new Set((current?.items ?? []).map(item => item.item_id).filter(Boolean));
   (contents.length ? contents : [blank]).forEach((item) =>
-    editItem(items, item),
+    editItem(items, item, baseIds),
   );
   const kind = current ? "修改" : "补交";
   const reason = reasonField(kind + "原因");
@@ -1107,7 +1126,7 @@ async function requestEditor(date, previous) {
   form.append(
     node("h3", fmtDate(date) + " · 申请" + kind),
     items,
-    action("增加工作项", () => editItem(items, blank)),
+    action("增加工作项", () => editItem(items, blank, baseIds)),
     reason,
     submit,
   );
@@ -1155,7 +1174,7 @@ const requestStates = {
   returned: "已退回",
   cancelled: "已取消",
 };
-async function applications(review, filter = "") {
+async function applications(review, filter = "", requestId = null) {
   const panel = $("workflowPanel");
   let query = db
     .from("report_requests")
@@ -1165,6 +1184,7 @@ async function applications(review, filter = "") {
   query = review
     ? query.eq("status", "pending").neq("user_id", me.id)
     : query.eq("user_id", me.id);
+  if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
   for (let offset = 0; ; offset += 500) {
@@ -1173,7 +1193,8 @@ async function applications(review, filter = "") {
     if (page.length < 500) break;
   }
   panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
-  if (review) panel.append(action("要求修改与补交", assignTasks));
+  if (review) for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
+  if (review) panel.append(action("要求修改与补交", assignTasks), action("已发送任务", sentTasks));
   else {
     const status = node("select");
     status.setAttribute("aria-label", "申请状态");
@@ -1209,15 +1230,9 @@ async function applications(review, filter = "") {
       card.append(node("p", "退回原因：" + application.return_reason));
     if (review && application.base_revision) {
       const original = check(
-        await db
-          .from("report_versions")
-          .select("items")
-          .eq("user_id", application.user_id)
-          .eq("work_date", application.work_date)
-          .eq("revision", application.base_revision)
-          .single(),
+        await db.rpc("review_original_items", {request_id: application.id}),
       );
-      appendReport(card, "原报表", application, original.items);
+      appendReport(card, "原报表", application, original);
     }
     appendReport(
       card,
@@ -1247,7 +1262,7 @@ async function applications(review, filter = "") {
       );
     } else if (application.status === "pending")
       card.append(action("取消申请", () => decide("cancelled")));
-    else if (["returned", "cancelled"].includes(application.status))
+    else if (application.items.length && ["returned", "cancelled"].includes(application.status))
       card.append(
         action("修改后重新申请", () =>
           requestEditor(application.work_date, application),
@@ -1255,14 +1270,52 @@ async function applications(review, filter = "") {
       );
   }
 }
+async function loadEmployeeNames(activeEmployeesOnly = false) {
+  const people = [];
+  for (let start = 0; ; start += 500) {
+    let query = db.from("profiles").select("id,display_name");
+    if (activeEmployeesOnly) query = query.eq("active", true).neq("id", me.id);
+    const page = check(await query.order("display_name").order("id").range(start, start + 499));
+    people.push(...page);
+    if (page.length < 500) return people;
+  }
+}
+async function sentTasks() {
+  for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
+  const panel = $("workflowPanel");
+  panel.replaceChildren(node("h3", "已发送任务"));
+  const time = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short",
+  });
+  for (let offset = 0; ; offset += 100) {
+    let query = db.from("report_task_history").select("*")
+      .order("created_at", { ascending: false }).order("id");
+    if (!me.is_admin) query = query.eq("requested_by", me.id);
+    const page = check(await query.range(offset, offset + 99));
+    if (!offset && !page.length) panel.append(node("p", "暂无已发送任务"));
+    for (const task of page) {
+      const card = node("div");
+      card.className = "workflowCard";
+      card.append(node("strong", [names[task.user_id] || "员工", fmtDate(task.work_date),
+        task.task_type === "revision" ? "修改" : "补交", task.task_status].join(" · ")),
+        node("small", "发送时间：" + time.format(new Date(task.created_at))));
+      if (task.reason) card.append(node("p", task.reason));
+      if (!task.completed_at) card.append(action("取消任务", async () => {
+        check(await db.rpc("cancel_report_task", { task_id: task.id }));
+        await sentTasks();
+      }));
+      panel.append(card);
+    }
+    if (page.length < 100) break;
+  }
+}
+
 async function assignTasks() {
-  const users = check(
-    await db
-      .from("profiles")
-      .select("id,display_name")
-      .eq("active", true)
-      .neq("id", me.id),
-  );
+  const users = await loadEmployeeNames(true);
+  if (!users.length) {
+    $("workflowPanel").replaceChildren(node("p", "没有可分配任务的员工"));
+    return;
+  }
   const employee = node("select");
   for (const user of users)
     employee.add(new Option(user.display_name, user.id));
@@ -1295,7 +1348,7 @@ async function showRecordActions() {
     bar.append(action("我的申请", () => applications(false)));
     return;
   }
-  bar.append(action("团队报表", () => openRecords(true)));
+  if (teamPermission("can_view_team_reports")) bar.append(action("团队报表", () => openRecords(true)));
   const manage = me.is_admin || (me.is_leader && me.can_manage_reports);
   if (!(me.is_admin || (me.is_leader && me.can_approve_reports))) {
     if (manage) bar.append(action("报表管理", () => openManagement("open")));
@@ -1332,20 +1385,20 @@ async function openManagement(section) {
 async function pending() {
   const list = check(
     await db
-      .from("report_tasks")
+      .from("report_task_history")
       .select("*")
       .eq("user_id", me.id)
-      .is("completed_at", null)
+      .eq("task_status", "待处理")
       .order("work_date"),
   );
   const panel = $("pendingNotice");
   panel.replaceChildren();
   panel.hidden = !list.length;
   for (const task of list) {
-    const current = await effectiveReport(task.work_date);
+
     panel.append(
       action(
-        (current ? "要求修改：" : "要求补交：") +
+        (task.task_type === "revision" ? "要求修改：" : "要求补交：") +
           fmtDate(task.work_date) +
           (task.reason ? " · " + task.reason : ""),
         async () => {
@@ -1354,6 +1407,23 @@ async function pending() {
         },
       ),
     );
+  }
+  const results = check(await db.from("report_requests")
+    .select("id,work_date,request_type,status,cancellation_reason,return_reason")
+    .eq("user_id", me.id).is("result_read_at", null)
+    .or("status.in.(approved,returned),and(status.eq.cancelled,cancellation_reason.not.is.null)")
+    .order("reviewed_at", { ascending: false }).limit(50));
+  for (const result of results) {
+    const reason = result.return_reason || result.cancellation_reason;
+    const label = [fmtDate(result.work_date), result.request_type === "revision" ? "修改" : "补交",
+      requestStates[result.status], reason].filter(Boolean).join(" · ");
+    panel.hidden = false;
+    panel.append(action(label, async () => {
+      await openRecords(false);
+      await applications(false, "", result.id);
+      check(await db.rpc("read_report_result", { request_id: result.id }));
+      await pending();
+    }));
   }
 }
 const management = createReportManagement({
@@ -1401,6 +1471,12 @@ $("manageClear").onclick = safe(() => openManagement("open"));
 $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
   if (!me || document.hidden) return;
+  const profile = check(await db.from("profiles").select("*").eq("id", me.id).maybeSingle());
+  if (!profile || ["active", "is_admin", "is_leader", "can_write", "can_view_team_reports",
+    "can_approve_reports", "can_manage_reports"].some(key => profile[key] !== me[key])) {
+    location.reload();
+    return;
+  }
   const current = check(await db.rpc("report_generation"));
   if (current !== generation) {
     $("workForm").reset();
@@ -1413,6 +1489,7 @@ async function refreshVisibleReports() {
     await refreshDaily();
   }
   if (!$("records").hidden && !$("recordList").hidden) await load();
+  await pending();
 }
 window.addEventListener("pageshow", (event) => {
   if (event.persisted)

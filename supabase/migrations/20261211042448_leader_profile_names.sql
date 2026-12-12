@@ -1,0 +1,1 @@
+create policy profile_team_read on public.profiles for select to authenticated using (acf_private.allowed('leader') and exists(select 1 from public.team_members t where t.leader_id=auth.uid() and t.employee_id=profiles.id));
