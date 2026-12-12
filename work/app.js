@@ -1155,7 +1155,7 @@ const requestStates = {
   returned: "已退回",
   cancelled: "已取消",
 };
-async function applications(review, filter = "") {
+async function applications(review, filter = "", requestId = null) {
   const panel = $("workflowPanel");
   let query = db
     .from("report_requests")
@@ -1165,6 +1165,7 @@ async function applications(review, filter = "") {
   query = review
     ? query.eq("status", "pending").neq("user_id", me.id)
     : query.eq("user_id", me.id);
+  if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
   for (let offset = 0; ; offset += 500) {
@@ -1173,7 +1174,7 @@ async function applications(review, filter = "") {
     if (page.length < 500) break;
   }
   panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
-  if (review) panel.append(action("要求修改与补交", assignTasks));
+  if (review) panel.append(action("要求修改与补交", assignTasks), action("已发送任务", sentTasks));
   else {
     const status = node("select");
     status.setAttribute("aria-label", "申请状态");
@@ -1255,6 +1256,35 @@ async function applications(review, filter = "") {
       );
   }
 }
+async function sentTasks() {
+  const panel = $("workflowPanel");
+  panel.replaceChildren(node("h3", "已发送任务"));
+  const time = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short",
+  });
+  for (let offset = 0; ; offset += 100) {
+    let query = db.from("report_task_history").select("*")
+      .order("created_at", { ascending: false }).order("id");
+    if (!me.is_admin) query = query.eq("requested_by", me.id);
+    const page = check(await query.range(offset, offset + 99));
+    if (!offset && !page.length) panel.append(node("p", "暂无已发送任务"));
+    for (const task of page) {
+      const card = node("div");
+      card.className = "workflowCard";
+      card.append(node("strong", [names[task.user_id] || "员工", fmtDate(task.work_date),
+        task.task_type === "revision" ? "修改" : "补交", task.task_status].join(" · ")),
+        node("small", "发送时间：" + time.format(new Date(task.created_at))));
+      if (task.reason) card.append(node("p", task.reason));
+      if (!task.completed_at) card.append(action("取消任务", async () => {
+        check(await db.rpc("cancel_report_task", { task_id: task.id }));
+        await sentTasks();
+      }));
+      panel.append(card);
+    }
+    if (page.length < 100) break;
+  }
+}
+
 async function assignTasks() {
   const users = check(
     await db
@@ -1332,20 +1362,20 @@ async function openManagement(section) {
 async function pending() {
   const list = check(
     await db
-      .from("report_tasks")
+      .from("report_task_history")
       .select("*")
       .eq("user_id", me.id)
-      .is("completed_at", null)
+      .eq("task_status", "待处理")
       .order("work_date"),
   );
   const panel = $("pendingNotice");
   panel.replaceChildren();
   panel.hidden = !list.length;
   for (const task of list) {
-    const current = await effectiveReport(task.work_date);
+
     panel.append(
       action(
-        (current ? "要求修改：" : "要求补交：") +
+        (task.task_type === "revision" ? "要求修改：" : "要求补交：") +
           fmtDate(task.work_date) +
           (task.reason ? " · " + task.reason : ""),
         async () => {
@@ -1354,6 +1384,23 @@ async function pending() {
         },
       ),
     );
+  }
+  const results = check(await db.from("report_requests")
+    .select("id,work_date,request_type,status,cancellation_reason,return_reason")
+    .eq("user_id", me.id).is("result_read_at", null)
+    .or("status.in.(approved,returned),and(status.eq.cancelled,cancellation_reason.not.is.null)")
+    .order("reviewed_at", { ascending: false }).limit(50));
+  for (const result of results) {
+    const reason = result.return_reason || result.cancellation_reason;
+    const label = [fmtDate(result.work_date), result.request_type === "revision" ? "修改" : "补交",
+      requestStates[result.status], reason].filter(Boolean).join(" · ");
+    panel.hidden = false;
+    panel.append(action(label, async () => {
+      await openRecords(false);
+      await applications(false, "", result.id);
+      check(await db.rpc("read_report_result", { request_id: result.id }));
+      await pending();
+    }));
   }
 }
 const management = createReportManagement({
