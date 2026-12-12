@@ -1376,6 +1376,14 @@ window.addEventListener("pageshow", (event) => {
 document.addEventListener("visibilitychange", () =>
   refreshVisibleReports().catch((error) => msg(error.message)),
 );
+let entryCalendarDay = null;
+setInterval(() => {
+  if (!me || !settings || document.hidden || $("entry").hidden) return;
+  const day = today();
+  if (entryCalendarDay === day) return;
+  entryCalendarDay = day;
+  refreshVisibleReports().catch((error) => msg(error.message));
+}, 30000);
 db.auth.getSession().then((result) => {
   if (result.data.session)
     init().catch((error) => msg(translateError(error.message)));
