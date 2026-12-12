@@ -68,6 +68,20 @@ begin
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  perform public.decide_report_request(req,'approved');
  if (select count(*) from public.report_versions where user_id=f.employee and work_date=f.d)<>3 then raise exception 'history mismatch';end if;
+ -- An overdue draft for an existing date must append to the proposed report.
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ insert into public.work_drafts(work_date,shift,job,hours,status) values(f.d-3,'夜班','append overdue',0.5,'未完成');
+ select items into snapshot from public.work_reports where work_date=f.d-3;
+ select array_agg(change_token) into tokens from public.work_drafts where work_date=f.d-3;
+ req=public.request_report_change(f.d-3,1,snapshot||jsonb_build_array(jsonb_build_object(
+   'shift','夜班','job','append overdue','hours',0.5,'status','未完成','area','','line','','note','')),null,tokens);
+ if (select items from public.work_reports where work_date=f.d-3)<>snapshot then raise exception 'pending changed effective report';end if;
+ begin perform public.decide_report_request(req,'approved');raise exception 'self approval accepted';
+ exception when raise_exception then if sqlerrm<>'无权处理申请' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ perform public.decide_report_request(req,'approved');
+ if (select jsonb_array_length(items) from public.work_reports where work_date=f.d-3)<>2 then raise exception 'overdue append mismatch';end if;
+ if exists(select from public.report_tasks where user_id=f.employee and completed_at is null) then raise exception 'task left open';end if;
  begin update public.report_versions set items=snapshot where user_id=f.employee;raise exception 'direct write accepted';
  exception when insufficient_privilege then null;end;
 end $test$;

@@ -502,65 +502,10 @@ nav button:focus-visible,
   font-size: 14px;
   color: #526174;
 }
-.recordCard {
-  padding: 10px;
-  margin: 6px 0;
-  border-radius: 9px;
-  color: #172033;
-}
-.recordHead,
-.recordFooter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.recordHead {
-  justify-content: space-between;
-}
-.recordHead small {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.recordHead strong {
-  font-size: 14px;
-  white-space: nowrap;
-}
-.recordJob {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 5px 0;
-  font-size: 15px;
-  line-height: 1.4;
-}
 .recordNote {
   display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.recordFooter {
-  margin-top: 4px;
-}
-.recordFooter small {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.recordFooter button {
-  margin: 0 0 0 auto;
-  padding: 5px 9px;
-  font-size: 13px;
-  min-height: 30px;
-}
-.recordStatus {
-  font-size: 12px;
-  background: #fff0d5;
-  color: #875900;
-  padding: 3px 7px;
-  border-radius: 5px;
-}
-.recordStatus.done {
-  background: #e7f5eb;
-  color: #18733a;
 }
 #records {
   padding: 12px;
@@ -654,15 +599,6 @@ nav button:focus-visible,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.recordFooter {
-  margin-top: 2px;
-  gap: 4px;
-}
-.recordFooter button {
-  min-height: 26px;
-  padding: 3px 7px;
-  font-size: 12px;
-}
 .dayPerson {
   display: block;
   margin-bottom: 6px;
@@ -690,10 +626,45 @@ nav button:focus-visible,
   border: 1px solid #ddd;
   border-radius: 10px;
 }
-.itemMeta {
-  overflow-x: auto;
-  white-space: nowrap;
-}
 .requestEditor textarea {
   min-height: 2.6em;
+}
+
+#pendingNotice button {
+  color: #9b1c1c;
+  background: #fff1f0;
+  border-color: #f4c7c3;
+}
+.recordItem button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.workflowCard textarea,
+.dayGroup textarea {
+  min-height: 3em;
+  resize: vertical;
+  field-sizing: content;
+}
+#recordActions:not(:empty) {
+  margin-bottom: 8px;
+}
+
+#submissionDialog {
+  max-width: min(26rem, 90vw);
+  color: #172033;
+  border: 1px solid #dce2ea;
+  border-radius: 12px;
+}
+#submissionDialog::backdrop {
+  background: #17203366;
+}
+#submissionDialog form {
+  margin: 0;
+}
+#submissionDialog h3 {
+  margin-top: 0;
+}
+#submissionDialog form > div {
+  text-align: right;
 }

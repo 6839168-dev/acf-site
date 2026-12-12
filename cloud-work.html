@@ -96,6 +96,17 @@
         ><button id="adminTab" hidden>权限管理</button>
       </nav>
       <div id="pendingNotice" hidden></div>
+      <dialog id="submissionDialog" aria-labelledby="submissionTitle">
+        <form method="dialog">
+          <h3 id="submissionTitle">提交报表</h3>
+          <p id="submissionSummary"></p>
+          <p>提交后不能直接修改、删除或撤回。</p>
+          <div>
+            <button value="cancel" class="secondary" autofocus>取消</button
+            ><button value="submit">确认提交</button>
+          </div>
+        </form>
+      </dialog>
       <section id="entry">
         <form id="workForm">
           <div class="pair dateShift">

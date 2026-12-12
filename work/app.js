@@ -328,6 +328,7 @@ async function load() {
     .order("work_date", { ascending: false })
     .order("user_id");
   if (!isTeam) q = q.eq("user_id", me.id);
+  $("export").disabled = $("shareReport").disabled = true;
   $("items").textContent = "加载中…";
   $("total").textContent = "";
   rows = [];
@@ -351,6 +352,7 @@ async function load() {
   if (seq !== loadSeq) return;
   names = localNames;
   rows = list.flatMap(expandReport);
+  $("export").disabled = $("shareReport").disabled = !rows.length;
   loadedFrom = from;
   loadedTo = to;
   $("total").textContent =
@@ -900,19 +902,23 @@ $("submitReports").onclick = safe(async () => {
   if (button.disabled || !eligibleDrafts.length) return;
   const list = eligibleDrafts.slice();
   const dates = [...new Set(list.map((row) => fmtDate(row.work_date)))];
-  if (
-    !confirm(
-      dates.join("、") +
-        "\n共" +
-        list.length +
-        "项，共" +
-        sumHours(list) +
-        "小时。\n提交后不能直接修改、删除或撤回。确认提交？",
-    )
-  )
-    return;
+  const dialog = $("submissionDialog");
+  $("submissionSummary").textContent =
+    dates.join("、") +
+    "，共" +
+    list.length +
+    "项，共" +
+    sumHours(list) +
+    "小时";
   button.disabled = true;
   try {
+    dialog.returnValue = "";
+    const closed = new Promise((resolve) =>
+      dialog.addEventListener("close", resolve, { once: true }),
+    );
+    dialog.showModal();
+    await closed;
+    if (dialog.returnValue !== "submit") return;
     check(
       await db.rpc("submit_work_reports", {
         tokens: list.map((row) => row.change_token),
