@@ -352,6 +352,19 @@ async function openRecords(isTeam) {
   $("recordList").hidden = false;
   $("workflowPanel").replaceChildren();
   await showRecordActions();
+  let employeeFilter = $("teamEmployeeFilter");
+  if (!employeeFilter) {
+    employeeFilter = node("select");
+    employeeFilter.id = "teamEmployeeFilter";
+    employeeFilter.setAttribute("aria-label", "员工筛选");
+    $("recordList").querySelector(".recordFilters").after(employeeFilter);
+    employeeFilter.onchange = safe(load);
+  }
+  employeeFilter.hidden = !team;
+  if (team) {
+    const people = check(await db.from("profiles").select("id,display_name").order("display_name"));
+    employeeFilter.replaceChildren(new Option("全部员工", ""), ...people.map(p => new Option(p.display_name, p.id)));
+  }
   $("teamExports").hidden = !team;
   $("monthPick").value = today().slice(0, 7);
   $("dayPick").value = today();
@@ -371,6 +384,7 @@ async function load() {
     .order("work_date", { ascending: false })
     .order("user_id");
   if (!isTeam) q = q.eq("user_id", me.id);
+  else if ($("teamEmployeeFilter")?.value) q = q.eq("user_id", $("teamEmployeeFilter").value);
   $("export").disabled = $("shareReport").disabled = true;
   $("items").textContent = "加载中…";
   $("total").textContent = "";
@@ -400,6 +414,17 @@ async function load() {
   loadedTo = to;
   $("total").textContent =
     "共" + rows.length + "项，共" + sumHours(rows) + "小时";
+  if (isTeam) {
+    const completed = rows.filter(r => r.status === "完成").length;
+    $("total").append(node("div", "完成 " + completed + "项，未完成 " + (rows.length - completed) + "项"));
+    const grouped = new Map();
+    for (const row of rows) {
+      if (!grouped.has(row.user_id)) grouped.set(row.user_id, []);
+      grouped.get(row.user_id).push(row);
+    }
+    for (const [id, items] of grouped)
+      $("total").append(node("div", (names[id] || id) + "：共" + items.length + "项，共" + sumHours(items) + "小时"));
+  }
   renderDays($("items"), rows, isTeam);
 }
 function reportText(list, name) {
@@ -857,6 +882,8 @@ $("workForm").onsubmit = safe(async () => {
   button.disabled = true;
   try {
     const work_date = $("date").value;
+    const selectedShift = $("shift").value;
+    settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
     if (!work_date || work_date > today() || (!edit && overdue(work_date))) {
       syncEntryDate();
       throw Error("请选择允许录入的日期，超过期限请申请补交。");
@@ -874,6 +901,8 @@ $("workForm").onsubmit = safe(async () => {
     );
     reset();
     syncEntryDate(work_date);
+    $("shift").value = selectedShift;
+    shiftStyle();
     await refreshDaily();
     msg("草稿已保存");
   } finally {
@@ -898,6 +927,7 @@ async function refreshDaily() {
           : "您有之前日期的报表尚未提交。"
         : list.length ? "您有" + list.length + "项工作记录尚未提交，请及时提交报表。" : "";
     $("draftNotice").hidden = !list.length;
+    $("draftNotice").style.color = list.some(row => overdue(row.work_date)) ? "#b91c1c" : "#a35b00";
     const target = $("dailyItems");
     renderDays(target, list);
     if (!list.length) target.textContent = "暂无草稿";
@@ -932,6 +962,7 @@ async function refreshDaily() {
         badge,
         reason,
         action("申请补交", async () => {
+          if (!confirm("确认申请补交 " + fmtDate(date) + " 的报表？")) return;
           const current = await effectiveReport(date);
           await sendRequest(
             date,
@@ -1124,7 +1155,7 @@ const requestStates = {
   returned: "已退回",
   cancelled: "已取消",
 };
-async function applications(review) {
+async function applications(review, filter = "") {
   const panel = $("workflowPanel");
   let query = db
     .from("report_requests")
@@ -1134,6 +1165,7 @@ async function applications(review) {
   query = review
     ? query.eq("status", "pending").neq("user_id", me.id)
     : query.eq("user_id", me.id);
+  if (!review && filter) query = query.eq("status", filter);
   const list = [];
   for (let offset = 0; ; offset += 500) {
     const page = check(await query.range(offset, offset + 499));
@@ -1142,6 +1174,14 @@ async function applications(review) {
   }
   panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
   if (review) panel.append(action("要求修改与补交", assignTasks));
+  else {
+    const status = node("select");
+    status.setAttribute("aria-label", "申请状态");
+    status.append(new Option("全部状态", ""), ...Object.entries(requestStates).map(([key, label]) => new Option(label, key)));
+    status.value = filter;
+    status.onchange = safe(() => applications(false, status.value));
+    panel.append(status);
+  }
   if (!list.length) panel.append(node("p", "暂无申请"));
   for (const application of list) {
     const card = node("div");
@@ -1158,6 +1198,9 @@ async function applications(review) {
           requestStates[application.status],
       ),
     );
+    const timeFormat = new Intl.DateTimeFormat("zh-CN", {timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short"});
+    card.append(node("small", "申请时间：" + timeFormat.format(new Date(application.requested_at))));
+    if (application.reviewed_at) card.append(node("small", "处理时间：" + timeFormat.format(new Date(application.reviewed_at))));
     if (application.request_reason)
       card.append(node("p", kind + "原因：" + application.request_reason));
     if (application.cancellation_reason)
@@ -1191,7 +1234,7 @@ async function applications(review) {
         }),
       );
       await showRecordActions();
-      await applications(review);
+      await applications(review, filter);
       await load();
       await pending();
     };
@@ -1298,10 +1341,11 @@ async function pending() {
   const panel = $("pendingNotice");
   panel.replaceChildren();
   panel.hidden = !list.length;
-  for (const task of list)
+  for (const task of list) {
+    const current = await effectiveReport(task.work_date);
     panel.append(
       action(
-        "待处理：" +
+        (current ? "要求修改：" : "要求补交：") +
           fmtDate(task.work_date) +
           (task.reason ? " · " + task.reason : ""),
         async () => {
@@ -1310,6 +1354,7 @@ async function pending() {
         },
       ),
     );
+  }
 }
 const management = createReportManagement({
   db,
