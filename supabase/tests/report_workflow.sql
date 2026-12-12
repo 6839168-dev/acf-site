@@ -10,6 +10,7 @@ insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_repor
  select admin_id,'Workflow test admin',false,true,false from fixture;
 insert into public.team_members select leader,employee from fixture;
 grant select on fixture to authenticated;
+select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 set local role authenticated;
 do $test$
 declare f fixture; tokens uuid[]; req uuid; snapshot jsonb; late jsonb;

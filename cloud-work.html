@@ -174,24 +174,27 @@
       <section id="records" hidden>
         <div id="recordActions" class="recordFilters"></div>
         <div id="workflowPanel"></div>
-        <div class="recordFilters">
-          <button id="monthMode" type="button">按月查看</button
-          ><button id="dateMode" type="button" class="secondary">
-            指定日期</button
-          ><input id="monthPick" type="month" aria-label="选择月份" /><input
-            id="dayPick"
-            type="date"
-            aria-label="指定日期"
-            hidden
-          />
+        <div id="managementPanel" hidden></div>
+        <div id="recordList">
+          <div class="recordFilters">
+            <button id="monthMode" type="button">按月查看</button
+            ><button id="dateMode" type="button" class="secondary">
+              指定日期</button
+            ><input id="monthPick" type="month" aria-label="选择月份" /><input
+              id="dayPick"
+              type="date"
+              aria-label="指定日期"
+              hidden
+            />
+          </div>
+          <input id="from" type="hidden" /><input id="to" type="hidden" />
+          <div id="teamExports" hidden>
+            <button id="export">下载 Excel</button
+            ><button id="shareReport">分享 Excel</button>
+          </div>
+          <p id="total"></p>
+          <div id="items"></div>
         </div>
-        <input id="from" type="hidden" /><input id="to" type="hidden" />
-        <div id="teamExports" hidden>
-          <button id="export">下载 Excel</button
-          ><button id="shareReport">分享 Excel</button>
-        </div>
-        <p id="total"></p>
-        <div id="items"></div>
       </section>
       <section id="preferences" hidden>
         <h3>个人设置</h3>
@@ -237,6 +240,12 @@
             ><label>生产线（每行一个）<textarea id="sysLines"></textarea></label
             ><button>保存系统设置</button>
           </form>
+          <h4>报表数据管理</h4>
+          <div class="managementTools">
+            <button id="manageRecycle">回收站</button
+            ><button id="manageClear">清空正式报表</button
+            ><button id="manageReset">重置报表系统</button>
+          </div>
         </details>
         <details id="createEmployeePanel">
           <summary>创建员工账号</summary>

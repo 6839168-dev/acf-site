@@ -668,3 +668,55 @@ nav button:focus-visible,
 #submissionDialog form > div {
   text-align: right;
 }
+.managementTools,
+.managementFilters,
+.managementCard {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.managementTools button,
+.managementCard button {
+  margin: 0;
+  padding: 6px 9px;
+  font-size: 14px;
+}
+.managementFilters > * {
+  flex: 1 1 42%;
+  min-width: 0;
+  margin: 0;
+}
+.managementCard {
+  padding: 9px;
+}
+.managementCard small {
+  margin-right: auto;
+}
+#managementPanel input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  vertical-align: middle;
+}
+.managementDetail,
+.managementCard > div {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.managementDialog {
+  max-width: min(28rem, 90vw);
+  border: 1px solid #dce2ea;
+  border-radius: 12px;
+}
+.managementDialog textarea {
+  min-height: 3em;
+}
+.managementDialog::backdrop {
+  background: #17203366;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

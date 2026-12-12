@@ -1,10 +1,18 @@
 import { reportXlsx } from "./export.js";
 
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
-const db = createClient(
-  "https://llmeppxjdbzrmlrysxjw.supabase.co",
-  "sb_publishable_Rsomd-nFOw9Wp5PwhLZAKg_v4DRrzvG",
-);
+import { createReportManagement } from "./management.js";
+const projectUrl = "https://llmeppxjdbzrmlrysxjw.supabase.co";
+const publishableKey = "sb_publishable_Rsomd-nFOw9Wp5PwhLZAKg_v4DRrzvG";
+let generation = null;
+const requestOptions = {
+  fetch: (url, options = {}) => {
+    const headers = new Headers(options.headers);
+    if (generation) headers.set("x-report-generation", generation);
+    return fetch(url, { ...options, headers });
+  },
+};
+const db = createClient(projectUrl, publishableKey, { global: requestOptions });
 const $ = (id) => document.getElementById(id),
   msg = (s) => {
     const n = $("msg");
@@ -213,6 +221,7 @@ async function init() {
     await db.auth.signOut();
     throw Error("账号尚未授权或已停用，请联系管理员");
   }
+  generation = check(await db.rpc("report_generation"));
   await loadSettings();
   $("login").hidden = true;
   $("app").hidden = false;
@@ -307,6 +316,9 @@ async function range(mode) {
 }
 async function openRecords(isTeam) {
   team = isTeam;
+  $("managementPanel").hidden = true;
+  $("managementPanel").replaceChildren();
+  $("recordList").hidden = false;
   $("workflowPanel").replaceChildren();
   await showRecordActions();
   $("teamExports").hidden = !team;
@@ -561,8 +573,13 @@ function downloadReport(f) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
-$("export").onclick = safe(() => downloadReport(makeReport()));
+$("export").onclick = safe(async () => {
+  await load();
+  if (rows.length) downloadReport(makeReport());
+});
 $("shareReport").onclick = safe(async () => {
+  await load();
+  if (!rows.length) return;
   const f = makeReport();
   if (navigator.canShare?.({ files: [f] })) {
     try {
@@ -596,7 +613,9 @@ async function loadAdmin() {
       (u.active ? "启用" : "停用") +
       " · " +
       [
-        u.can_write ? "录入" : "",
+        u.can_write ? "工作录入" : "",
+        u.is_leader || u.is_admin ? "团队报表" : "",
+        u.is_admin || (u.is_leader && u.can_manage_reports) ? "报表管理" : "",
         u.is_admin || (u.is_leader && u.can_approve_reports) ? "报表审批" : "",
       ]
         .filter(Boolean)
@@ -619,7 +638,8 @@ async function loadAdmin() {
     for (const [k, t] of Object.entries({
       active: "启用",
       is_leader: "领导",
-      can_write: "录入",
+      can_write: "工作录入",
+      can_manage_reports: "报表管理",
       can_approve_reports: "报表审批",
     })) {
       const l = document.createElement("label"),
@@ -1085,6 +1105,7 @@ async function applications(review) {
     if (page.length < 500) break;
   }
   panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
+  if (review) panel.append(action("要求修改与补交", assignTasks));
   if (!list.length) panel.append(node("p", "暂无申请"));
   for (const application of list) {
     const card = node("div");
@@ -1103,6 +1124,8 @@ async function applications(review) {
     );
     if (application.request_reason)
       card.append(node("p", kind + "原因：" + application.request_reason));
+    if (application.cancellation_reason)
+      card.append(node("p", "取消原因：" + application.cancellation_reason));
     if (application.return_reason)
       card.append(node("p", "退回原因：" + application.return_reason));
     if (review && application.base_revision) {
@@ -1193,7 +1216,12 @@ async function showRecordActions() {
     bar.append(action("我的申请", () => applications(false)));
     return;
   }
-  if (!(me.is_admin || (me.is_leader && me.can_approve_reports))) return;
+  bar.append(action("团队报表", () => openRecords(true)));
+  const manage = me.is_admin || (me.is_leader && me.can_manage_reports);
+  if (!(me.is_admin || (me.is_leader && me.can_approve_reports))) {
+    if (manage) bar.append(action("报表管理", () => openManagement("open")));
+    return;
+  }
   const result = await db
     .from("report_requests")
     .select("id", { count: "exact", head: true })
@@ -1201,9 +1229,26 @@ async function showRecordActions() {
     .neq("user_id", me.id);
   check(result);
   bar.append(
-    action("报表审批（" + result.count + "）", () => applications(true)),
-    action("要求修改与补交", assignTasks),
+    action("报表审批（" + result.count + "）", () => {
+      showApprovalPanel();
+      return applications(true);
+    }),
   );
+  if (manage) bar.append(action("报表管理", () => openManagement("open")));
+}
+function showApprovalPanel() {
+  $("managementPanel").hidden = true;
+  $("managementPanel").replaceChildren();
+  $("recordList").hidden = true;
+}
+async function openManagement(section) {
+  team = true;
+  view("records");
+  $("recordList").hidden = true;
+  $("workflowPanel").replaceChildren();
+  $("managementPanel").hidden = false;
+  await showRecordActions();
+  await management[section]();
 }
 async function pending() {
   const list = check(
@@ -1230,6 +1275,66 @@ async function pending() {
       ),
     );
 }
+const management = createReportManagement({
+  db,
+  profile: () => me,
+  check,
+  action,
+  node,
+  reasonField,
+  today,
+  notify: msg,
+  renderReport: (container, report, name) => {
+    names[report.user_id] = name;
+    const content = node("div");
+    renderDays(content, expandReport(report), true);
+    container.append(content);
+  },
+  async reauthenticate(password, challenge, confirmation) {
+    const email = check(await db.auth.getUser()).user.email;
+    const verifier = createClient(projectUrl, publishableKey, {
+      global: requestOptions,
+      auth: {
+        storageKey: "acf-reset-verification",
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+    check(await verifier.auth.signInWithPassword({ email, password }));
+    try {
+      check(
+        await verifier.rpc("reset_report_system", {
+          challenge_id: challenge,
+          confirmation,
+        }),
+      );
+    } finally {
+      await verifier.auth.signOut({ scope: "local" });
+    }
+  },
+  onReset: () => location.reload(),
+});
+$("manageRecycle").onclick = safe(() => openManagement("recycle"));
+$("manageClear").onclick = safe(() => openManagement("open"));
+$("manageReset").onclick = safe(() => management.reset());
+async function refreshVisibleReports() {
+  if (!me || document.hidden) return;
+  const current = check(await db.rpc("report_generation"));
+  if (current !== generation) {
+    $("workForm").reset();
+    location.reload();
+    return;
+  }
+  if (!$("records").hidden && !$("recordList").hidden) await load();
+}
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted)
+    refreshVisibleReports().catch((error) => msg(error.message));
+});
+document.addEventListener("visibilitychange", () =>
+  refreshVisibleReports().catch((error) => msg(error.message)),
+);
 db.auth.getSession().then((result) => {
   if (result.data.session)
     init().catch((error) => msg(translateError(error.message)));
