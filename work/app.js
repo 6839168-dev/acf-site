@@ -154,6 +154,7 @@ $("systemForm").onsubmit = async (e) => {
         .single(),
     );
     renderOptions();
+    syncEntryDate();
     msg("系统设置已保存");
   } catch (e) {
     msg(translateError(e.message));
@@ -202,11 +203,40 @@ function view(id) {
     );
   if (id === "entry") refreshDaily();
 }
+function syncEntryDate(preferred = $("date").value) {
+  const current = $("date");
+  const end = today();
+  const limit = settings.submission_deadline_days;
+  const locked = Boolean(edit && preferred && overdue(preferred));
+  const tag = limit === null && !locked ? "INPUT" : "SELECT";
+  let field = current;
+  if (current.tagName !== tag) {
+    field = document.createElement(tag.toLowerCase());
+    field.id = "date";
+    field.required = true;
+    current.replaceWith(field);
+  }
+  field.setAttribute("aria-label", "日期");
+  if (tag === "INPUT") {
+    field.type = "date";
+    field.max = end;
+    field.value = preferred && preferred <= end ? preferred : end;
+  } else {
+    const dates = locked ? [preferred] : Array.from({ length: limit }, (_, i) =>
+      new Date(Date.parse(end) - i * 86400000).toISOString().slice(0, 10)
+    );
+    field.replaceChildren(...dates.map(date => {
+      const [y, m, d] = date.split("-");
+      return new Option(y + "年" + Number(m) + "月" + Number(d) + "日", date);
+    }));
+    field.value = dates.includes(preferred) ? preferred : end;
+  }
+  field.disabled = locked;
+}
 function reset() {
   edit = null;
   $("workForm").reset();
-  $("date").value = today();
-  $("date").max = today();
+  syncEntryDate(today());
   $("shift").value = prefs.default_shift;
   shiftStyle();
   $("cancelEdit").hidden = true;
@@ -261,10 +291,11 @@ $("logout").onclick = safe(async () => {
   check(await db.auth.signOut());
   location.reload();
 });
-$("entryTab").onclick = () => {
+$("entryTab").onclick = safe(async () => {
+  settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
   reset();
   view("entry");
-};
+});
 $("cancelEdit").onclick = () => {
   reset();
   refreshDaily();
@@ -282,7 +313,7 @@ function editRecord(r) {
     }
     $(k).value = r[k];
   }
-  $("date").value = r.work_date;
+  syncEntryDate(r.work_date);
   shiftStyle();
   $("cancelEdit").hidden = false;
   view("entry");
@@ -826,6 +857,10 @@ $("workForm").onsubmit = safe(async () => {
   button.disabled = true;
   try {
     const work_date = $("date").value;
+    if (!work_date || work_date > today() || (!edit && overdue(work_date))) {
+      syncEntryDate();
+      throw Error("请选择允许录入的日期，超过期限请申请补交。");
+    }
     const item = { ...itemValues((key) => $(key).value), work_date };
     const drafts = db.from("work_drafts");
     check(
@@ -838,7 +873,7 @@ $("workForm").onsubmit = safe(async () => {
         .single(),
     );
     reset();
-    $("date").value = work_date;
+    syncEntryDate(work_date);
     await refreshDaily();
     msg("草稿已保存");
   } finally {
@@ -861,7 +896,8 @@ async function refreshDaily() {
             settings.submission_deadline_days +
             "天提交期限内及时提交。"
           : "您有之前日期的报表尚未提交。"
-        : "";
+        : list.length ? "您有" + list.length + "项工作记录尚未提交，请及时提交报表。" : "";
+    $("draftNotice").hidden = !list.length;
     const target = $("dailyItems");
     renderDays(target, list);
     if (!list.length) target.textContent = "暂无草稿";
@@ -1325,6 +1361,11 @@ async function refreshVisibleReports() {
     $("workForm").reset();
     location.reload();
     return;
+  }
+  if (!$("entry").hidden) {
+    settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
+    syncEntryDate();
+    await refreshDaily();
   }
   if (!$("records").hidden && !$("recordList").hidden) await load();
 }
