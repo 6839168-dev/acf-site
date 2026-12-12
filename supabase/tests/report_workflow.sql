@@ -11,6 +11,14 @@ insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_repor
 insert into public.team_members select leader,employee from fixture;
 grant select on fixture to authenticated;
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
+-- Seed drafts while the day is eligible, then shorten the deadline in this
+-- transaction to exercise the same path as a draft aging out overnight.
+update public.system_settings set submission_deadline_days=5 where id=1;
+insert into public.work_drafts(user_id,work_date,shift,job,hours,status)
+select employee,d-3,'日班','test',1,'完成' from fixture;
+insert into public.work_drafts(user_id,work_date,shift,job,hours,status)
+select employee,d-3,'夜班','append overdue',0.5,'未完成' from fixture;
+update public.system_settings set submission_deadline_days=3 where id=1;
 set local role authenticated;
 do $test$
 declare f fixture; tokens uuid[]; req uuid; snapshot jsonb; late jsonb;
@@ -18,7 +26,7 @@ begin
  select * into strict f from fixture;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  insert into public.work_drafts(work_date,shift,job,hours,status)
- select f.d-offset_days,'日班','test',1,'完成' from unnest(array[0,0,2,3]) offset_days;
+ select f.d-offset_days,'日班','test',1,'完成' from unnest(array[0,0,2]) offset_days;
  update public.work_drafts set note='edited' where work_date=f.d-3;
  begin
   insert into public.work_drafts(work_date,shift,job,hours,status) values(f.d+1,'日班','test',1,'完成');
@@ -29,7 +37,7 @@ begin
  begin perform public.submit_work_reports(tokens);raise exception 'duplicate accepted';
  exception when raise_exception then if sqlerrm<>'草稿已变动，请刷新后重试' then raise;end if;end;
  if (select count(*) from public.work_reports where user_id=f.employee)<>2 then raise exception 'batch mismatch';end if;
- select array_agg(change_token) into tokens from public.work_drafts;
+ select array_agg(change_token) into tokens from public.work_drafts where job='test';
  begin perform public.submit_work_reports(tokens);raise exception 'late draft accepted';
  exception when raise_exception then if sqlerrm<>'日期已超出提交期限' then raise;end if;end;
  select items into snapshot from public.work_reports where work_date=f.d;
@@ -58,7 +66,7 @@ begin
  exception when raise_exception then if sqlerrm<>'申请已处理' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  req=public.request_report_change(f.d,1,snapshot,null,'{}');
- perform public.submit_work_reports(array(select change_token from public.work_drafts));
+ perform public.submit_work_reports(array(select change_token from public.work_drafts where work_date=f.d));
  if (select jsonb_array_length(items) from public.work_reports where work_date=f.d)<>3 then raise exception 'append failed';end if;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  begin perform public.decide_report_request(req,'approved');raise exception 'stale approved';
@@ -71,7 +79,6 @@ begin
  if (select count(*) from public.report_versions where user_id=f.employee and work_date=f.d)<>3 then raise exception 'history mismatch';end if;
  -- An overdue draft for an existing date must append to the proposed report.
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- insert into public.work_drafts(work_date,shift,job,hours,status) values(f.d-3,'夜班','append overdue',0.5,'未完成');
  select items into snapshot from public.work_reports where work_date=f.d-3;
  select array_agg(change_token) into tokens from public.work_drafts where work_date=f.d-3;
  req=public.request_report_change(f.d-3,1,snapshot||jsonb_build_array(jsonb_build_object(

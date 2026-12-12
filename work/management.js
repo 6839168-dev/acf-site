@@ -237,7 +237,7 @@ export function createReportManagement({
       end.hidden = mode.value !== "range";
       results.replaceChildren(node("p", "加载中…"));
       let query = db
-        .from("work_reports")
+        .rpc("manageable_work_reports")
         .select("*")
         .order("work_date", { ascending: false })
         .order("user_id");
@@ -322,7 +322,7 @@ export function createReportManagement({
   async function reconcile(row, container) {
     const current = check(
       await db
-        .from("work_reports")
+        .rpc("manageable_work_reports")
         .select("*")
         .eq("user_id", row.user_id)
         .eq("work_date", row.work_date)
