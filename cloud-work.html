@@ -220,36 +220,7 @@
         <button id="changePassword" class="secondary">修改密码</button>
       </section>
       <section id="admin" hidden>
-        <details>
-          <summary>系统设置</summary>
-          <form id="systemForm">
-            <label
-              >报表提交期限<select id="deadline">
-                <option value="1">仅当天</option>
-                <option value="2">2天</option>
-                <option value="3">3天</option>
-                <option value="5">5天</option>
-                <option value="7">7天</option>
-                <option value="15">15天</option>
-                <option value="30">30天</option>
-                <option value="">不限制</option>
-              </select></label
-            ><label
-              >默认快捷词（每行一个）<textarea id="sysWords"></textarea></label
-            ><label>工序（每行一个）<textarea id="sysAreas"></textarea></label
-            ><label>生产线（每行一个）<textarea id="sysLines"></textarea></label
-            ><button>保存系统设置</button>
-          </form>
-          <h4>报表数据管理</h4>
-          <div class="managementTools">
-            <button id="manageRecycle">回收站</button
-            ><button id="manageClear">清空正式报表</button
-            ><button id="manageReset">重置报表系统</button>
-          </div>
-        </details>
-        <details id="createEmployeePanel">
-          <summary>创建员工账号</summary>
-          <form id="newEmployee">
+        <details id="createEmployeePanel"><summary>员工管理</summary><form id="newEmployee">
             <label>姓名<input id="newName" required /></label
             ><label>登录账号<input id="newEmail" type="text" placeholder="留空则使用姓名" autocapitalize="none" spellcheck="false" /></label
             ><label
@@ -260,10 +231,22 @@
                 required
                 autocomplete="new-password" /></label
             ><button>创建账号</button>
-          </form>
-        </details>
-        <h3>现有账号权限</h3>
-        <div id="users"></div>
+          </form></details>
+        <details><summary>权限管理</summary><details id="permissionTemplates" hidden></details><div id="users"></div></details>
+        <details><summary>系统设置</summary><form id="systemForm">            <label
+              >报表提交期限<select id="deadline">
+                <option value="1">仅当天</option>
+                <option value="2">2天</option>
+                <option value="3">3天</option>
+                <option value="5">5天</option>
+                <option value="7">7天</option>
+                <option value="15">15天</option>
+                <option value="30">30天</option>
+                <option value="">不限制</option>
+              </select></label><button>保存提交期限</button></form></details>
+        <details><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
+        <details><summary>报表管理</summary><button id="manageReports">管理正式报表</button><button id="manageRecycle">回收站</button></details>
+        <details><summary>数据管理</summary><button id="manageClear">按范围清理报表</button><button id="manageReset" hidden>重置报表系统</button></details>
       </section>
     </div>
   </main>

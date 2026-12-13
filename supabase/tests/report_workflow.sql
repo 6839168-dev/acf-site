@@ -8,6 +8,7 @@ insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_repor
  select leader,'Workflow test leader',true,false,true from fixture union all
  select outsider,'Workflow test outsider',true,false,true from fixture union all
  select admin_id,'Workflow test admin',false,true,false from fixture;
+update public.profiles set can_assign_tasks=true where id=(select leader from fixture);
 insert into public.team_members select leader,employee from fixture;
 grant select on fixture to authenticated;
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
@@ -70,8 +71,9 @@ begin
  if (select jsonb_array_length(items) from public.work_reports where work_date=f.d)<>3 then raise exception 'append failed';end if;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  begin perform public.decide_report_request(req,'approved');raise exception 'stale approved';
- exception when raise_exception then if sqlerrm<>'原报表已更新，请退回员工重新核对' then raise;end if;end;
- perform public.decide_report_request(req,'returned');
+ exception when raise_exception then if sqlerrm<>'申请已处理' then raise;end if;end;
+ if not exists(select from public.report_requests where id=req and status='cancelled' and cancellation_reason is not null) then
+   raise exception 'missing conflict notice'; end if;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  req=public.request_report_change(f.d,2,snapshot,null,'{}');
  perform set_config('request.jwt.claim.sub',f.leader::text,true);

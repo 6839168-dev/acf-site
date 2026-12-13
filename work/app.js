@@ -145,9 +145,6 @@ $("systemForm").onsubmit = async (e) => {
         .from("system_settings")
         .update({
           submission_deadline_days: Number($("deadline").value) || null,
-          quick_words: words("sysWords", 60),
-          areas: words("sysAreas", 100),
-          lines: words("sysLines", 100),
         })
         .eq("id", 1)
         .select()
@@ -257,7 +254,8 @@ async function init() {
   $("login").hidden = true;
   $("app").hidden = false;
   $("who").textContent = me.display_name;
-  $("teamTab").hidden = !["can_view_team_reports", "can_approve_reports", "can_manage_reports"].some(teamPermission);
+  reportCapabilities = check(await db.rpc("my_report_capabilities"));
+  $("teamTab").hidden = !(me.is_admin || reportCapabilities.length);
   $("adminTab").hidden = !me.is_admin;
   $("entryTab").hidden = !me.can_write;
   reset();
@@ -348,8 +346,9 @@ async function range(mode) {
   }
   await load();
 }
+let reportCapabilities = [];
 function teamPermission(permission) {
-  return me.is_admin || (me.is_leader && me[permission]);
+  return me.is_admin || reportCapabilities.includes(permission);
 }
 async function openRecords(isTeam) {
   team = isTeam;
@@ -365,6 +364,7 @@ async function openRecords(isTeam) {
     showApprovalPanel();
     if (teamPermission("can_approve_reports")) return applications(true);
     if (teamPermission("can_manage_reports")) return openManagement("open");
+    if (teamPermission("can_assign_tasks")) return sentTasks();
     return openRecords(false);
   }
   let employeeFilter = $("teamEmployeeFilter");
@@ -380,7 +380,7 @@ async function openRecords(isTeam) {
     const people = await loadEmployeeNames();
     employeeFilter.replaceChildren(new Option("全部员工", ""), ...people.map(p => new Option(p.display_name, p.id)));
   }
-  $("teamExports").hidden = !team;
+  $("teamExports").hidden = !team || !teamPermission("can_export_reports");
   $("monthPick").value = today().slice(0, 7);
   $("dayPick").value = today();
   view("records");
@@ -623,17 +623,21 @@ $("monthMode").onclick = safe(() => range("month"));
 $("dateMode").onclick = safe(() => range("day"));
 $("monthPick").onchange = safe(() => range("month"));
 $("dayPick").onchange = safe(() => range("day"));
-function makeReport() {
-  return reportXlsx(
-    rows.map((r) => ({
-      ...r,
-      date: r.work_date,
-      person: names[r.user_id] || r.user_id,
-      notes: r.note,
-    })),
-    loadedFrom,
-    loadedTo,
-  );
+async function makeReport() {
+  if (!team || !teamPermission("can_export_reports")) throw Error("没有导出权限");
+  const from = $("from").value, to = $("to").value;
+  let query = db.rpc("exportable_work_reports").gte("work_date",from).lte("work_date",to)
+    .order("work_date").order("user_id");
+  const selected = $("teamEmployeeFilter")?.value;
+  if (selected) query = query.eq("user_id", selected);
+  const records = [];
+  for (let start = 0; ; start += 500) {
+    const page = check(await query.range(start,start+499));
+    for (const report of page) records.push(...expandReport(report));
+    if (page.length < 500) break;
+  }
+  if (!records.length) throw Error("所选范围没有可导出的报表");
+  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:names[r.user_id] || r.user_id,notes:r.note})),from,to);
 }
 let loadedFrom = "",
   loadedTo = "";
@@ -646,13 +650,10 @@ function downloadReport(f) {
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
 $("export").onclick = safe(async () => {
-  await load();
-  if (rows.length) downloadReport(makeReport());
+  downloadReport(await makeReport());
 });
 $("shareReport").onclick = safe(async () => {
-  await load();
-  if (!rows.length) return;
-  const f = makeReport();
+  const f = await makeReport();
   if (navigator.canShare?.({ files: [f] })) {
     try {
       await navigator.share({ files: [f], title: f.name });
@@ -664,12 +665,94 @@ $("shareReport").onclick = safe(async () => {
     msg("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。");
   }
 });
+const reportLabels = {
+  can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"报表管理",
+};
+async function templateEditor() {
+  const panel = $("permissionTemplates");
+  panel.replaceChildren(node("summary","新人员默认权限模板"));
+  for(const [role,title] of [["employee","员工"],["leader","领导"]]) {
+    const saved = check(await db.rpc("report_permission_template",{target_role:role}));
+    const group=node("fieldset");group.append(node("legend",title));
+    const inputs=[];
+    for(const [key,name] of Object.entries(reportLabels)){
+      if(role==="employee" && key!=="can_write") continue;
+      const label=node("label",name),input=node("input");input.type="checkbox";
+      input.value=key;input.checked=saved.includes(key);label.prepend(input);group.append(label);inputs.push(input);
+    }
+    group.append(action("全选",()=>inputs.forEach(i=>i.checked=true)),
+      action("全不选",()=>inputs.forEach(i=>i.checked=false)),
+      action("保存模板",async()=>{
+        check(await db.rpc("save_report_template",{target_role:role,selected:inputs.filter(i=>i.checked).map(i=>i.value)}));
+        msg("默认权限模板已保存");
+      }));
+    panel.append(group);
+  }
+}
+function renderCatalog() {
+  const panel=$("catalogPanel");
+  panel.replaceChildren();
+  for(const [key,title] of [["areas","工序"],["lines","生产线"],["quick_words","快捷词"]]){
+    const inactive="inactive_"+key;
+    const group=node("details"),summary=node("summary",title);
+    const list=node("div"),entry=node("input");
+    entry.setAttribute("aria-label","新增"+title);
+    group.append(summary,list,entry);
+    panel.append(group);
+    const active=[...settings[key]], disabled=[...settings[inactive]];
+    async function save(){
+      const result=check(await db.from("system_settings").update({[key]:active,[inactive]:disabled})
+        .eq("id",1).eq(key,JSON.stringify(settings[key]).replace(/^./,"{").replace(/.$/,"}"))
+        .eq(inactive,JSON.stringify(settings[inactive]).replace(/^./,"{").replace(/.$/,"}"))
+        .select("*").maybeSingle());
+      settings=result || check(await db.from("system_settings").select("*").eq("id",1).single());
+      renderOptions();renderCatalog();
+      if (!result) throw Error("资料已在其他设备更新，请重新核对");
+    }
+    function controls(label,change) {
+      return action(label,async()=>{
+        try {
+          if(change()!==false) await save();
+        } catch(e) {renderCatalog(); throw e;}
+      });
+    }
+    for(const [enabled,values] of [[true,active],[false,disabled]]){
+      values.forEach((value,index)=>{
+        const row=node("div");row.className="managementTools";list.append(row);
+        row.append(node("span",value+(enabled?"":"（已停用）")),controls("改名",()=>{
+          const renamed=prompt("修改"+title,value)?.trim();
+          if (!renamed || renamed===value) return false;
+          if ([...active,...disabled].includes(renamed)) throw Error("该名称已存在");
+          values[index]=renamed;
+        }));
+        if(enabled) for(const [step,label] of [[-1,"上移"],[1,"下移"]]){
+          const other=index+step;
+          if(other>=0 && other<values.length) row.append(controls(label,()=>{
+            [values[index],values[other]]=[values[other],values[index]];
+          }));
+        }
+        row.append(controls(enabled?"停用":"启用",()=>{
+          values.splice(index,1);(enabled?disabled:active).push(value);
+        }));
+      });
+    }
+    group.append(controls("新增",()=>{
+      const value=entry.value.trim();
+      if (!value) throw Error("请输入名称");
+      if ([...active,...disabled].includes(value)) throw Error("名称已存在或已停用");
+      active.push(value);
+    }));
+  }
+}
+
 async function loadAdmin() {
   view("admin");
+  $("permissionTemplates").hidden = $("manageReset").hidden;
+  if (!$("permissionTemplates").hidden) await templateEditor();
   $("deadline").value = settings.submission_deadline_days ?? "";
-  $("sysWords").value = settings.quick_words.join("\n");
-  $("sysAreas").value = settings.areas.join("\n");
-  $("sysLines").value = settings.lines.join("\n");
+  settings=check(await db.from("system_settings").select("*").eq("id",1).single());
+  renderCatalog();
   const users = check(await db.from("profiles").select("*"));
   const accounts = new Map();
   for (let start = 0; ; start += 500) {
@@ -717,6 +800,8 @@ async function loadAdmin() {
       active: "启用",
       is_leader: "领导",
       can_view_team_reports: "团队报表查看",
+      can_export_reports: "导出团队报表",
+      can_assign_tasks: "发送修改或补交任务",
       can_write: "工作录入",
       can_manage_reports: "报表管理",
       can_approve_reports: "报表审批",
@@ -731,6 +816,12 @@ async function loadAdmin() {
       l.append(c, t);
       perms.append(l);
     }
+    const applyTemplate = async () => {
+      const defaults = check(await db.rpc("report_permission_template", {target_role:fields.is_leader.checked?"leader":"employee"}));
+      for (const key of Object.keys(reportLabels)) fields[key].checked=defaults.includes(key);
+    };
+    fields.is_leader.onchange=safe(applyTemplate);
+    details.append(action("恢复角色默认权限",applyTemplate));
     const b = document.createElement("button");
     b.textContent = "保存权限";
     b.onclick = safe(async () => {
@@ -929,15 +1020,13 @@ $("workForm").onsubmit = safe(async () => {
     }
     const item = { ...itemValues((key) => $(key).value), work_date };
     const drafts = db.from("work_drafts");
-    check(
-      await (
-        edit
-          ? drafts.update(item).eq("change_token", edit)
-          : drafts.insert(item)
-      )
-        .select("id")
-        .single(),
-    );
+    const saved = check(await (edit
+      ? drafts.update(item).eq("change_token",edit)
+      : drafts.insert(item)).select("id").maybeSingle());
+    if (!saved) {
+      await refreshDaily();
+      throw Error("云端草稿已变动，本次输入仍保留。请核对下方最新草稿再修改。");
+    }
     reset();
     syncEntryDate(work_date);
     $("shift").value = selectedShift;
@@ -1219,8 +1308,7 @@ async function applications(review, filter = "", requestId = null) {
   }
   panel.replaceChildren(node("h3", review ? "报表审批" : "我的申请"));
   if (review) for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
-  if (review) panel.append(action("要求修改与补交", assignTasks), action("已发送任务", sentTasks));
-  else {
+  if (!review) {
     const status = node("select");
     status.setAttribute("aria-label", "申请状态");
     status.append(new Option("全部状态", ""), ...Object.entries(requestStates).map(([key, label]) => new Option(label, key)));
@@ -1335,6 +1423,38 @@ async function sentTasks() {
   }
 }
 
+async function editDelegations() {
+  const panel = $("workflowPanel");
+  const members = check(await db.from("team_members").select("employee_id").eq("leader_id",me.id));
+  const ids = new Set(members.map(m => m.employee_id));
+  const people = (await loadEmployeeNames(true)).filter(p => ids.has(p.id));
+  const namesById = new Map(people.map(p => [p.id,p.display_name]));
+  const labels = {can_view_team_reports:"查看报表",can_export_reports:"导出报表",
+    can_approve_reports:"审批申请",can_assign_tasks:"发送任务",can_manage_reports:"管理报表"};
+  function field(label, choices) {
+    const container = node("label",label), select = node("select");
+    for (const [id,name] of choices) select.add(new Option(name,id));
+    container.append(select); panel.append(container); return select;
+  }
+  panel.replaceChildren(node("h3","授权员工"));
+  const recipient=field("获得权限的员工",namesById);
+  const subject=field("可管理哪位员工的报表",namesById);
+  const permission=field("授权事项",reportCapabilities.map(k=>[k,labels[k]]));
+  panel.append(action("授予权限",async()=>{
+    check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:subject.value,
+      capability:permission.value,enabled:true}));
+    await editDelegations();
+  }));
+  const grants=check(await db.rpc("sent_report_grants"));
+  for(const grant of grants){
+    const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
+    line.append(action("收回",async()=>{
+      check(await db.rpc("set_report_delegation",{...grant,enabled:false}));
+      await editDelegations();
+    }));
+    panel.append(line);
+  }
+}
 async function assignTasks() {
   const users = await loadEmployeeNames(true);
   if (!users.length) {
@@ -1374,8 +1494,10 @@ async function showRecordActions() {
     return;
   }
   if (teamPermission("can_view_team_reports")) bar.append(action("团队报表", () => openRecords(true)));
-  const manage = me.is_admin || (me.is_leader && me.can_manage_reports);
-  if (!(me.is_admin || (me.is_leader && me.can_approve_reports))) {
+  if (me.is_leader && reportCapabilities.length) bar.append(action("授权员工", editDelegations));
+  if (teamPermission("can_assign_tasks")) bar.append(action("发送任务", assignTasks),action("已发送任务", sentTasks));
+  const manage = teamPermission("can_manage_reports");
+  if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(action("报表管理", () => openManagement("open")));
     return;
   }
@@ -1492,6 +1614,7 @@ const management = createReportManagement({
   onReset: () => location.reload(),
 });
 $("manageRecycle").onclick = safe(() => openManagement("recycle"));
+$("manageReports").onclick = safe(() => openManagement("open"));
 $("manageClear").onclick = safe(() => openManagement("open"));
 $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
@@ -1501,6 +1624,10 @@ async function refreshVisibleReports() {
     "can_approve_reports", "can_manage_reports"].some(key => profile[key] !== me[key])) {
     location.reload();
     return;
+  }
+  const permissions = check(await db.rpc("my_report_capabilities"));
+  if (permissions.slice().sort().join() !== reportCapabilities.slice().sort().join()) {
+    location.reload(); return;
   }
   const current = check(await db.rpc("report_generation"));
   if (current !== generation) {

@@ -7,6 +7,7 @@ insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_repor
  select employee,'test employee',false,false,false from checks union all
  select leader,'test leader',true,false,true from checks union all
  select admin_id,'test admin',false,true,false from checks;
+update public.profiles set can_assign_tasks=true where id=(select leader from checks);
 insert into public.team_members select leader,employee from checks;
 insert into public.report_versions select employee,d,1,items,now(),employee from checks;
 update checks c set items=(select v.items from public.report_versions v where v.user_id=c.employee);
