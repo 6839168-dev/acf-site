@@ -252,6 +252,7 @@ async function init() {
     throw Error("账号尚未授权或已停用，请联系管理员");
   }
   generation = check(await db.rpc("report_generation"));
+  $("manageReset").hidden = !check(await db.rpc("is_system_owner"));
   await loadSettings();
   $("login").hidden = true;
   $("app").hidden = false;

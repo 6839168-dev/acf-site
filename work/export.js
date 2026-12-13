@@ -170,7 +170,7 @@ export function reportXlsx(records, from, to) {
           merges.map((x) => '<mergeCell ref="' + x + '"/>').join("") +
           "</mergeCells>"
         : "") +
-      '<pageMargins left="0.3" right="0.3" top="0.3" bottom="0.3" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+      '<pageMargins left="0.3" right="0.3" top="0.3" bottom="0.3" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' +
       (breaks.length
         ? '<rowBreaks count="' +
           breaks.length +
@@ -196,8 +196,9 @@ export function reportXlsx(records, from, to) {
   if (mode !== "day") {
     const people = new Map();
     for (const r of rs) {
-      if (!people.has(r.person)) people.set(r.person, []);
-      people.get(r.person).push(r);
+      const key = r.user_id ?? r.person;
+      if (!people.has(key)) people.set(key, []);
+      people.get(key).push(r);
     }
     makeSheet("期间汇总", [24, 14, 14, 14, 14, 14], false, (row) => {
       row(
@@ -205,13 +206,13 @@ export function reportXlsx(records, from, to) {
         2,
         30,
       );
-      for (const [name, items] of people) {
+      for (const items of people.values()) {
         const done = items.filter(
           (r) => r.status === "完成" || r.status === "已完成",
         ).length;
         row(
           [
-            name,
+            items[0].person,
             new Set(items.map((r) => r.date)).size,
             items.length,
             round(items.reduce((a, r) => a + hours(r), 0)),
@@ -257,7 +258,7 @@ export function reportXlsx(records, from, to) {
         2,
         30,
       );
-      for (const r of rs)
+      for (const r of rs.flatMap(printRows))
         row(
           [
             r.date,
@@ -266,7 +267,7 @@ export function reportXlsx(records, from, to) {
             r.area,
             r.line === "无" ? "" : r.line,
             r.job,
-            hours(r),
+            r.continuation ? "" : hours(r),
             r.status,
             r.notes,
           ],
@@ -274,6 +275,34 @@ export function reportXlsx(records, from, to) {
           height(r),
         );
     });
+  }
+  // Excel limits row height. Put overflow text on continuation rows so print
+  // previews show the complete job and notes without duplicating work hours.
+  function printRows(record) {
+    function split(value, width) {
+      const chunks = [];
+      let chunk = "", columns = 0, lines = 1;
+      for (const char of String(value ?? "")) {
+        const size = char.codePointAt(0) > 127 ? 2 : 1;
+        if (char === "\n" || columns + size > width) {
+          if (++lines > 18) {
+            chunks.push(chunk);
+            chunk = "";
+            lines = 1;
+          }
+          columns = 0;
+        }
+        chunk += char;
+        if (char !== "\n") columns += size;
+      }
+      chunks.push(chunk);
+      return chunks;
+    }
+    const jobs = split(record.job, 50), notes = split(record.notes, 11);
+    return Array.from({length: Math.max(jobs.length, notes.length)}, (_, i) => ({
+      ...record, job: jobs[i] ?? "", notes: notes[i] ?? "",
+      hours: i ? "" : record.hours, continuation: i > 0,
+    }));
   }
   function height(r) {
     const lines = (v, w) =>
@@ -312,17 +341,18 @@ export function reportXlsx(records, from, to) {
   for (const [date, items] of byDate) {
     const people = new Map();
     for (const r of items) {
-      if (!people.has(r.person)) people.set(r.person, []);
-      people.get(r.person).push(r);
+      const key = r.user_id ?? r.person;
+      if (!people.has(key)) people.set(key, []);
+      people.get(key).push(r);
     }
     const ordered = [...people.values()].flat(),
-      names = [...people.keys()].join("、"),
+      names = [...people.values()].map(group => group[0].person).join("、"),
       infoHeight = Math.max(28, Math.ceil(names.length / 32) * 16),
-      budget = 420 - infoHeight,
+      budget = Math.max(380, 640 - infoHeight),
       pages = [];
     let page = [],
       used = 0;
-    for (const r of ordered) {
+    for (const r of ordered.flatMap(printRows)) {
       const h = height(r);
       if (page.length && used + h > budget) {
         pages.push(page);
@@ -390,13 +420,13 @@ export function reportXlsx(records, from, to) {
           for (const { r, h } of pages[p]) {
             row(
               [
-                ++seq,
+                r.continuation ? "续" : ++seq,
                 r.person,
                 r.shift,
                 r.area,
                 r.line === "无" ? "" : r.line,
                 r.job,
-                hours(r),
+                r.continuation ? "" : hours(r),
                 r.status,
                 r.notes,
               ],
@@ -473,7 +503,9 @@ export function reportXlsx(records, from, to) {
             s.last +
             "$" +
             s.count +
-            "</definedName>",
+            "</definedName>" + (s.daily ? "" :
+              '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' +
+              "'" + s.name + "'!$1:$1</definedName>"),
         )
         .join("") +
       "</definedNames></workbook>",

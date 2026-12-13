@@ -10,6 +10,7 @@ insert into actors select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),
  '[{"shift":"日班","area":"","line":"","job":"first","hours":2,"status":"完成","note":""},{"shift":"日班","area":"","line":"","job":"second","hours":3,"status":"完成","note":""}]'::jsonb;
 insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id]) from actors;
 insert into public.profiles(id,display_name,is_leader,is_admin) select employee,'test employee',false,false from actors union all select leader,'test supervisor',true,false from actors union all select outsider,'test outsider',true,false from actors union all select admin_id,'test administrator',false,true from actors;
+insert into acf_private.system_owner(user_id) select admin_id from actors;
 insert into public.team_members select leader,employee from actors;
 insert into public.report_versions select employee,d-i,1,items,now(),employee from actors cross join generate_series(0,2)i;
 update actors a set items=(select r.items from public.report_versions r where r.user_id=a.employee and r.work_date=a.d);
