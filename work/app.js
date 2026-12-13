@@ -255,8 +255,8 @@ async function init() {
   $("app").hidden = false;
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
-  $("teamTab").hidden = !(me.is_admin || reportCapabilities.length);
-  $("adminTab").hidden = !me.is_admin;
+  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports"].includes(k));
+  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
   if (!me.can_write) {
@@ -668,6 +668,7 @@ $("shareReport").onclick = safe(async () => {
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
   can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"报表管理",
+  can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
   const panel = $("permissionTemplates");
@@ -746,8 +747,39 @@ function renderCatalog() {
   }
 }
 
+async function loadScopedEmployees() {
+  const panel=$("scopedEmployees");
+  panel.replaceChildren(node("h3","员工管理"));
+  if(me.is_leader) panel.append(action("授权员工", async()=>{
+    await editDelegations(panel);
+  }));
+  for(let start=0;;start+=500){
+    const page=check(await db.rpc("employee_admin_targets").order("employee_id").range(start,start+499));
+    for(const person of page){
+      const card=node("article");card.append(node("strong",person.display_name));
+      for(const [cap,label,key,initial] of [
+        ["rename_account","修改登录账号","account",person.login_account],
+        ["rename_name","修改姓名","name",person.display_name],
+        ["reset_password","重置密码","password",""],
+      ]){
+        if(!person[cap]) continue;
+        card.append(action(label,async()=>{
+          const value=prompt(label,initial);
+          if(value===null || value===initial) return;
+          await manage({action:cap==="reset_password"?"reset":cap,id:person.employee_id,[key]:value});
+          await loadScopedEmployees();msg("已保存");
+        }));
+      }
+      panel.append(card);
+    }
+    if(page.length<500) break;
+  }
+}
 async function loadAdmin() {
   view("admin");
+  $("scopedEmployees").hidden=me.is_admin;
+  for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
+  if(!me.is_admin) return loadScopedEmployees();
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
   $("deadline").value = settings.submission_deadline_days ?? "";
@@ -805,6 +837,7 @@ async function loadAdmin() {
       can_write: "工作录入",
       can_manage_reports: "报表管理",
       can_approve_reports: "报表审批",
+      can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
       const l = document.createElement("label"),
         c = document.createElement("input");
@@ -1423,14 +1456,13 @@ async function sentTasks() {
   }
 }
 
-async function editDelegations() {
-  const panel = $("workflowPanel");
+async function editDelegations(destination) {
+  const panel = destination instanceof HTMLElement ? destination : $("workflowPanel");
   const members = check(await db.from("team_members").select("employee_id").eq("leader_id",me.id));
   const ids = new Set(members.map(m => m.employee_id));
   const people = (await loadEmployeeNames(true)).filter(p => ids.has(p.id));
   const namesById = new Map(people.map(p => [p.id,p.display_name]));
-  const labels = {can_view_team_reports:"查看报表",can_export_reports:"导出报表",
-    can_approve_reports:"审批申请",can_assign_tasks:"发送任务",can_manage_reports:"管理报表"};
+  const labels = reportLabels;
   function field(label, choices) {
     const container = node("label",label), select = node("select");
     for (const [id,name] of choices) select.add(new Option(name,id));
@@ -1443,14 +1475,14 @@ async function editDelegations() {
   panel.append(action("授予权限",async()=>{
     check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:subject.value,
       capability:permission.value,enabled:true}));
-    await editDelegations();
+    await editDelegations(panel);
   }));
   const grants=check(await db.rpc("sent_report_grants"));
   for(const grant of grants){
     const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
     line.append(action("收回",async()=>{
       check(await db.rpc("set_report_delegation",{...grant,enabled:false}));
-      await editDelegations();
+      await editDelegations(panel);
     }));
     panel.append(line);
   }

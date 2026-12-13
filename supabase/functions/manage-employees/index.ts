@@ -14,13 +14,14 @@ Deno.serve(async req => {
     const {data:{user},error} = await caller.auth.getUser(authorization.replace(/^Bearer /i,""));
     if (error || !user) return reply({error:"请重新登录"},401);
     const {data:profile} = await caller.from("profiles").select("active,is_admin").eq("id",user.id).single();
-    if (!profile?.active || !profile.is_admin) return reply({error:"没有员工管理权限"},403);
+    if (!profile?.active) return reply({error:"没有员工管理权限"},403);
     const db = createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,options);
     const b = await req.json();
     if (b.action==="create" || b.action==="reset") {
       if (typeof b.password!=="string" || b.password.length<6) return reply({error:"密码至少6位"},400);
     }
     if (b.action==="create") {
+      if (!profile.is_admin) return reply({error:"没有创建员工权限"},403);
       const name=typeof b.name==="string"?b.name.trim():"";
       if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
       const account=cleanAccount(b.account || b.email || name);
@@ -36,17 +37,18 @@ Deno.serve(async req => {
     }
     if (!["reset","rename_account","rename_name"].includes(b.action)) return reply({error:"未知操作"},400);
     if (b.id===user.id) return reply({error:"不能在员工管理中修改本人资料"},403);
-    const {data:target}=await caller.from("profiles").select("id,is_admin").eq("id",b.id).single();
-    if (!target || target.is_admin) return reply({error:"不能修改该账号"},403);
+    const {data:target,error:lookupError}=await caller.rpc("employee_admin_targets").eq("employee_id",b.id).maybeSingle();
+    const capability = b.action==="reset" ? "reset_password" : b.action;
+    if (lookupError || !target?.[capability]) return reply({error:"不能修改该账号"},403);
     if (b.action==="rename_name") {
       const name=typeof b.name==="string"?b.name.trim():"";
       if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
-      const result=await caller.from("profiles").update({display_name:name}).eq("id",target.id).select("id").single();
+      const result=await caller.rpc("rename_managed_employee",{employee:target.employee_id,new_name:name});
       if (result.error) throw result.error;
     } else {
       const account=b.action==="rename_account"?cleanAccount(b.account):null;
       const address = account ? await authAddress(account) : null;
-      const result=await db.auth.admin.updateUserById(target.id,account && address?
+      const result=await db.auth.admin.updateUserById(target.employee_id,account && address?
         {email:address,email_confirm:true,app_metadata:{acf_account:account,acf_account_actor:user.id,acf_auth_address:address}}:
         {password:b.password});
       if (result.error) throw result.error;
