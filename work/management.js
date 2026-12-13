@@ -20,6 +20,7 @@ export function createReportManagement({
     clear_scope: "清空筛选范围",
     restore: "恢复",
     purge: "永久删除",
+    catalog_cleanup: "清理关联测试资料",
     clear_bin: "清空回收站",
     expire: "到期清理",
     reset: "重置报表",

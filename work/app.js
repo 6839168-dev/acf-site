@@ -249,7 +249,7 @@ async function init() {
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
-  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
+  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
   if (!me.can_write) {
@@ -663,7 +663,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
-  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
   can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
@@ -816,6 +816,10 @@ async function loadAdmin() {
     const teams=check(await db.rpc("employee_creation_teams"));
     $("creationTeam").replaceChildren(...teams.map(t=>new Option(t.display_name,t.leader_id)));
   }
+  $("manageClear").closest("details").hidden=!teamPermission("can_clean_test_data");
+  $("manageClear").hidden=!me.is_admin;
+  $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
+  $("cleanupForm").hidden=true;
   if(!me.is_admin) return loadScopedEmployees();
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
@@ -872,7 +876,7 @@ async function loadAdmin() {
       can_write: "工作录入",
       can_manage_reports: "删除报表",
       can_restore_reports: "恢复报表",
-      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
       can_approve_reports: "报表审批",
       can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
@@ -1692,6 +1696,29 @@ const management = createReportManagement({
 });
 $("manageRecycle").onclick = safe(() => openManagement("recycle"));
 $("manageReports").onclick = safe(() => openManagement("open"));
+$("catalogCleanup").onclick=safe(async()=>{
+  const select=$("cleanupEmployee");
+  select.replaceChildren();
+  for(let start=0;;start+=500){
+    const page=check(await db.rpc("cleanup_employees").order("employee_id").range(start,start+499));
+    for(const person of page) select.add(new Option(person.display_name,person.employee_id));
+    if(page.length<500) break;
+  }
+  $("cleanupForm").hidden=false;
+});
+$("cleanupForm").onsubmit=safe(async()=>{
+  const select=$("cleanupEmployee");
+  const args={employee:select.value,day:$("cleanupDay").value,field:$("cleanupKind").value,label:$("cleanupValue").value.trim()};
+  const p=check(await db.rpc("preview_catalog_cleanup",args));
+  if(!(p.drafts+p.versions+p.requests+p.recycled)){msg("该范围没有匹配记录");return;}
+  const impact=select.selectedOptions[0].text+" · "+args.day+" · "+args.label+"\n草稿 "+p.drafts+" 条，有效报表 "+p.live_items+" 项，历史及当前版本 "+p.versions+" 份，申请 "+p.requests+" 份，回收记录 "+p.recycled+" 条。"+
+    (p.empty_report?" 清理后当天有效报表为空。":"")+" 匹配的项目将永久移除，将取消 "+p.pending_cancellations+" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。";
+  if(!confirm(impact)) return;
+  const confirmation=prompt("输入「确认清理」执行本次清理");
+  if(confirmation!=="确认清理") return;
+  check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation}));
+  location.reload();
+});
 $("manageClear").onclick = safe(() => openManagement("open"));
 $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
