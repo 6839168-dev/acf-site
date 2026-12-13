@@ -1533,26 +1533,35 @@ async function editDelegations(destination) {
   }
 }
 async function assignTasks() {
-  const users = await loadEmployeeNames(true);
-  if (!users.length) {
-    $("workflowPanel").replaceChildren(node("p", "没有可分配任务的员工"));
+  const employees=node("fieldset");
+  employees.append(node("legend","选择员工（可多选）"));
+  const checks=[];
+  for(let start=0;;start+=500){
+    const page=check(await db.rpc("task_recipients").order("display_name").order("employee_id").range(start,start+499));
+    for(const person of page){
+      const field=node("input"),label=node("label");
+      field.type="checkbox";field.value=person.employee_id;
+      label.append(field,person.display_name);
+      employees.append(label);checks.push(field);
+    }
+    if(page.length<500) break;
+  }
+  if(!checks.length){
+    $("workflowPanel").replaceChildren(node("p","没有可分配任务的员工"));
     return;
   }
-  const employee = node("select");
-  for (const user of users)
-    employee.add(new Option(user.display_name, user.id));
   const dates = node("div");
   dates.append(dateField());
   const reason = reasonField("要求修改或补交原因");
   $("workflowPanel").replaceChildren(
-    employee,
+    employees,
     dates,
     action("增加日期", () => dates.append(dateField())),
     reason,
     action("发送给员工", async () => {
       check(
-        await db.rpc("assign_report_tasks", {
-          employee: employee.value,
+        await db.rpc("assign_team_tasks", {
+          employees: checks.filter(field=>field.checked).map(field=>field.value),
           dates: [...dates.children].map((input) => input.value),
           reason: reason.value,
         }),
