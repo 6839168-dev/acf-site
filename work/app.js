@@ -163,7 +163,7 @@ $("systemForm").onsubmit = async (e) => {
 function translateError(m) {
   const t = String(m || "");
   if (/Invalid login credentials/i.test(t))
-    return "邮箱或密码错误，请检查后重试。";
+    return "账号或密码错误，请检查后重试。";
   if (/permission denied|Forbidden|row.level security/i.test(t))
     return "操作权限不足，请联系管理员。";
   if (/already registered|already exists|duplicate key/i.test(t))
@@ -278,12 +278,14 @@ $("togglePassword").onclick = () => {
   $("eyeSlash").style.display = show ? "" : "none";
 };
 $("loginForm").onsubmit = safe(async () => {
-  check(
-    await db.auth.signInWithPassword({
-      email: $("email").value,
-      password: $("password").value,
-    }),
-  );
+  const account = $("email").value.trim();
+  const password = $("password").value;
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(account) && /^[\x21-\x7e]+$/.test(account)
+      && !account.toLowerCase().endsWith("@login.acf.invalid")) {
+    check(await db.auth.signInWithPassword({email: account.toLowerCase(), password}));
+  } else {
+    check(await db.auth.setSession(await invokeAccountFunction("acf-login", {account, password})));
+  }
   $("password").value = "";
   await init();
   msg("登录成功");
@@ -669,6 +671,12 @@ async function loadAdmin() {
   $("sysAreas").value = settings.areas.join("\n");
   $("sysLines").value = settings.lines.join("\n");
   const users = check(await db.from("profiles").select("*"));
+  const accounts = new Map();
+  for (let start = 0; ; start += 500) {
+    const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
+    for (const row of page) accounts.set(row.employee_id, row.login_account);
+    if (page.length < 500) break;
+  }
   $("users").replaceChildren();
   for (const u of users) {
     const a = document.createElement("article");
@@ -742,7 +750,20 @@ async function loadAdmin() {
       await loadAdmin();
     });
     details.append(b);
-    if (!u.is_admin) {
+    details.append(node("p", "登录账号：" + (accounts.get(u.id) || "—")));
+    if (!u.is_admin && u.id !== me.id) {
+      for (const [label, key, initial] of [
+        ["修改登录账号", "account", accounts.get(u.id)],
+        ["修改员工姓名", "name", u.display_name],
+      ]) {
+        details.append(action(label, async () => {
+          const value = prompt(label, initial);
+          if (value === null || value.trim() === initial) return;
+          await manage({action: "rename_" + key, id: u.id, [key]: value});
+          await loadAdmin();
+          msg("已保存");
+        }));
+      }
       const reset = document.createElement("button");
       reset.textContent = "重置密码";
       reset.onclick = safe(async () => {
@@ -790,8 +811,11 @@ async function loadAdmin() {
   }
 }
 $("adminTab").onclick = safe(loadAdmin);
-async function manage(body) {
-  const r = await db.functions.invoke("manage-employees", { body });
+function manage(body) {
+  return invokeAccountFunction("manage-employees", body);
+}
+async function invokeAccountFunction(name, body) {
+  const r = await db.functions.invoke(name, { body });
   if (r.error) {
     let detail;
     try {
@@ -805,7 +829,7 @@ $("newEmployee").onsubmit = safe(async () => {
   await manage({
     action: "create",
     name: $("newName").value,
-    email: $("newEmail").value,
+    account: $("newEmail").value,
     password: $("newPassword").value,
   });
   $("newEmployee").reset();

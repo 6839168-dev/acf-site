@@ -1,3 +1,59 @@
 import {createClient} from "npm:@supabase/supabase-js@2.49.4";
-const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
-Deno.serve(async req=>{const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers});if(req.method==="OPTIONS")return new Response(null,{headers});if(req.method!=="POST")return out({error:"Method not allowed"},405);try{const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});const token=req.headers.get("Authorization")?.replace(/^Bearer /i,"");if(!token)return out({error:"Unauthorized"},401);const {data:{user},error}=await db.auth.getUser(token);if(error||!user)return out({error:"Unauthorized"},401);const caller=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});const {data:p,error:profileError}=await caller.from("profiles").select("active,is_admin").eq("id",user.id).single();if(profileError){console.error("Profile lookup failed",profileError.code);return out({error:"管理员权限读取失败"},500)}if(!p?.active||!p.is_admin)return out({error:"当前账号没有管理员权限"},403);const b=await req.json();if(typeof b.password!=="string"||b.password.length<6)return out({error:"密码至少6位"},400);if(b.action==="create"){if(typeof b.name!=="string"||!b.name.trim()||b.name.length>100||typeof b.email!=="string")return out({error:"请检查姓名和邮箱"},400);const r=await db.auth.admin.createUser({email:b.email,password:b.password,email_confirm:true});if(r.error)throw r.error;const s=await db.from("profiles").insert({id:r.data.user.id,display_name:b.name.trim()});if(s.error){await db.auth.admin.deleteUser(r.data.user.id);throw s.error}return out({ok:true})}if(b.action==="reset"){const {data:t}=await db.from("profiles").select("id,is_admin").eq("id",b.id).single();if(!t||t.is_admin)return out({error:"Forbidden"},403);const r=await db.auth.admin.updateUserById(t.id,{password:b.password});if(r.error)throw r.error;return out({ok:true})}return out({error:"Unknown action"},400)}catch(e){return out({error:e.message||"操作失败"},400)}});
+import {authAddress, cleanAccount, headers, reply} from "../_shared/account.ts";
+
+Deno.serve(async req => {
+  if (req.method === "OPTIONS") return new Response(null,{headers});
+  if (req.method !== "POST") return reply({error:"Method not allowed"},405);
+  try {
+    const authorization = req.headers.get("Authorization") ?? "";
+    const url = Deno.env.get("SUPABASE_URL")!;
+    const options = {auth:{persistSession:false,autoRefreshToken:false}};
+    const caller = createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{
+      ...options,global:{headers:{Authorization:authorization}},
+    });
+    const {data:{user},error} = await caller.auth.getUser(authorization.replace(/^Bearer /i,""));
+    if (error || !user) return reply({error:"请重新登录"},401);
+    const {data:profile} = await caller.from("profiles").select("active,is_admin").eq("id",user.id).single();
+    if (!profile?.active || !profile.is_admin) return reply({error:"没有员工管理权限"},403);
+    const db = createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,options);
+    const b = await req.json();
+    if (b.action==="create" || b.action==="reset") {
+      if (typeof b.password!=="string" || b.password.length<6) return reply({error:"密码至少6位"},400);
+    }
+    if (b.action==="create") {
+      const name=typeof b.name==="string"?b.name.trim():"";
+      if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
+      const account=cleanAccount(b.account || b.email || name);
+      const created=await db.auth.admin.createUser({email:await authAddress(account),password:b.password,
+        email_confirm:true,app_metadata:{acf_account:account}});
+      if (created.error) throw created.error;
+      const result=await db.from("profiles").insert({id:created.data.user.id,display_name:name});
+      if (result.error) {
+        await db.auth.admin.deleteUser(created.data.user.id);
+        throw result.error;
+      }
+      return reply({ok:true});
+    }
+    if (!["reset","rename_account","rename_name"].includes(b.action)) return reply({error:"未知操作"},400);
+    if (b.id===user.id) return reply({error:"不能在员工管理中修改本人资料"},403);
+    const {data:target}=await caller.from("profiles").select("id,is_admin").eq("id",b.id).single();
+    if (!target || target.is_admin) return reply({error:"不能修改该账号"},403);
+    if (b.action==="rename_name") {
+      const name=typeof b.name==="string"?b.name.trim():"";
+      if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
+      const result=await caller.from("profiles").update({display_name:name}).eq("id",target.id).select("id").single();
+      if (result.error) throw result.error;
+    } else {
+      const account=b.action==="rename_account"?cleanAccount(b.account):null;
+      const address = account ? await authAddress(account) : null;
+      const result=await db.auth.admin.updateUserById(target.id,account && address?
+        {email:address,email_confirm:true,app_metadata:{acf_account:account,acf_account_actor:user.id,acf_auth_address:address}}:
+        {password:b.password});
+      if (result.error) throw result.error;
+    }
+    return reply({ok:true});
+  } catch (err) {
+    const message=err instanceof Error?err.message:"操作失败";
+    return reply({error:/exists|registered|duplicate/i.test(message)?"登录账号已被使用":/[\u4e00-\u9fff]/.test(message)?message:"操作失败，请检查输入并刷新重试"},400);
+  }
+});

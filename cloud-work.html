@@ -29,9 +29,9 @@
       <h3>员工登录</h3>
       <form id="loginForm">
         <label
-          >邮箱<input
+          >登录账号<input
             id="email"
-            type="email"
+            type="text" autocapitalize="none" spellcheck="false"
             required
             autocomplete="username" /></label
         ><label
@@ -251,7 +251,7 @@
           <summary>创建员工账号</summary>
           <form id="newEmployee">
             <label>姓名<input id="newName" required /></label
-            ><label>邮箱<input id="newEmail" type="email" required /></label
+            ><label>登录账号<input id="newEmail" type="text" placeholder="留空则使用姓名" autocapitalize="none" spellcheck="false" /></label
             ><label
               >初始密码（至少6位）<input
                 id="newPassword"
