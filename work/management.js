@@ -193,7 +193,9 @@ export function createReportManagement({
   function toolbar() {
     const nav = node("div");
     nav.className = "managementTools";
-    if (teamPermission("can_manage_reports")) nav.append(action("正式报表", open), action("操作日志", logs));
+    if (teamPermission("can_manage_reports")) nav.append(action("正式报表", open));
+    if (teamPermission("can_read_logs")) nav.append(action("操作日志", logs));
+    if (!profile().is_admin && teamPermission("can_purge_reports")) nav.append(action("永久删除", purgePanel));
     if (teamPermission("can_restore_reports")) nav.append(action("回收站", recycle));
     return nav;
   }
@@ -383,7 +385,17 @@ export function createReportManagement({
         clear_bin: all,
       }),
     );
-    await recycle();
+    if (profile().is_admin) await recycle();
+    else await purgePanel();
+  }
+  async function purgePanel() {
+    const body = section("永久删除回收记录");
+    const rows = await pages(db.rpc("purgeable_recycle_entries").order("deleted_at", {ascending:false}).order("id"));
+    if (!body.isConnected) return;
+    const [controls,list] = selectionControls(rows,(card,row)=>{
+      renderReport(card,row,row.employee_name);
+    },[["永久删除所选",purge]]);
+    body.append(toolbar(),controls,list);
   }
   async function recycle() {
     const body = section("报表回收站");
@@ -514,5 +526,5 @@ export function createReportManagement({
     password.value = "";
     onReset();
   }
-  return { open, recycle, reset };
+  return { open, recycle, reset, logs, purgePanel };
 }

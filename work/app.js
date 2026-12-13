@@ -248,7 +248,7 @@ async function init() {
   $("app").hidden = false;
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
-  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports"].includes(k));
+  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_deadline","can_edit_catalog"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
@@ -358,6 +358,8 @@ async function openRecords(isTeam) {
     if (teamPermission("can_approve_reports")) return applications(true);
     if (teamPermission("can_manage_reports")) return openManagement("open");
     if (teamPermission("can_restore_reports")) return openManagement("recycle");
+    if (teamPermission("can_read_logs")) return openManagement("logs");
+    if (teamPermission("can_purge_reports")) return openManagement("purgePanel");
     if (teamPermission("can_assign_tasks")) return sentTasks();
     return openRecords(false);
   }
@@ -661,7 +663,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
-  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
   can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
@@ -846,7 +848,7 @@ async function loadAdmin() {
       can_write: "工作录入",
       can_manage_reports: "删除报表",
       can_restore_reports: "恢复报表",
-      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",
+      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
       can_approve_reports: "报表审批",
       can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
@@ -1543,6 +1545,8 @@ async function showRecordActions() {
   if (me.is_leader && reportCapabilities.length) bar.append(action("授权员工", editDelegations));
   if (teamPermission("can_assign_tasks")) bar.append(action("发送任务", assignTasks),action("已发送任务", sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(action("回收站",()=>openManagement("recycle")));
+  if (teamPermission("can_read_logs")) bar.append(action("操作日志",()=>openManagement("logs")));
+  if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(action("永久删除",()=>openManagement("purgePanel")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(action("报表管理", () => openManagement("open")));

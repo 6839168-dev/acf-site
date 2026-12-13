@@ -47,9 +47,13 @@ begin
  if exists(select from public.work_drafts) then raise exception 'manager draft leak';end if;
  select id into strict bin from public.report_recycle_bin where user_id=f.employee;
  begin perform public.purge_work_reports(array[bin],false);raise exception 'supervisor purge accepted';
- exception when raise_exception then if sqlerrm<>'需要管理员权限并选择回收记录' then raise;end if;end;
+ exception when raise_exception then if sqlerrm<>'没有所选记录的永久删除权限' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
- update public.profiles set can_restore_reports=false where id=f.leader;
+ update public.profiles set can_restore_reports=false,can_purge_reports=true,can_read_logs=true where id=f.leader;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ if not exists(select from public.purgeable_recycle_entries() where id=bin) or not exists(select from public.report_management_logs where user_id=f.employee) then raise exception 'missing scoped capabilities';end if;
+ perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
+ update public.profiles set can_purge_reports=false,can_read_logs=false where id=f.leader;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  if exists(select from public.report_recycle_bin where id=bin) then raise exception 'delete-only recycle access'; end if;
  begin perform public.restore_work_reports(jsonb_build_array(jsonb_build_object('id',bin)));raise exception 'delete-only restore accepted';
