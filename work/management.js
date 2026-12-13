@@ -1,6 +1,7 @@
 export function createReportManagement({
   db,
   profile,
+  teamPermission,
   check,
   action,
   node,
@@ -192,11 +193,8 @@ export function createReportManagement({
   function toolbar() {
     const nav = node("div");
     nav.className = "managementTools";
-    nav.append(
-      action("正式报表", () => open()),
-      action("回收站", recycle),
-      action("操作日志", logs),
-    );
+    if (teamPermission("can_manage_reports")) nav.append(action("正式报表", open), action("操作日志", logs));
+    if (teamPermission("can_restore_reports")) nav.append(action("回收站", recycle));
     return nav;
   }
   async function readEmployees() {
@@ -322,10 +320,7 @@ export function createReportManagement({
   async function reconcile(row, container) {
     const current = check(
       await db
-        .rpc("manageable_work_reports")
-        .select("*")
-        .eq("user_id", row.user_id)
-        .eq("work_date", row.work_date)
+        .rpc("restore_current_report", {entry_id:row.id})
         .maybeSingle(),
     );
     container.replaceChildren(node("strong", "当前有效报表"));

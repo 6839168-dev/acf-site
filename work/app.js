@@ -255,7 +255,7 @@ async function init() {
   $("app").hidden = false;
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
-  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports"].includes(k));
+  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
@@ -364,6 +364,7 @@ async function openRecords(isTeam) {
     showApprovalPanel();
     if (teamPermission("can_approve_reports")) return applications(true);
     if (teamPermission("can_manage_reports")) return openManagement("open");
+    if (teamPermission("can_restore_reports")) return openManagement("recycle");
     if (teamPermission("can_assign_tasks")) return sentTasks();
     return openRecords(false);
   }
@@ -667,7 +668,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
-  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"报表管理",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",
   can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
@@ -849,7 +850,8 @@ async function loadAdmin() {
       can_export_reports: "导出团队报表",
       can_assign_tasks: "发送修改或补交任务",
       can_write: "工作录入",
-      can_manage_reports: "报表管理",
+      can_manage_reports: "删除报表",
+      can_restore_reports: "恢复报表",
       can_approve_reports: "报表审批",
       can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
@@ -1542,6 +1544,7 @@ async function showRecordActions() {
   if (teamPermission("can_view_team_reports")) bar.append(action("团队报表", () => openRecords(true)));
   if (me.is_leader && reportCapabilities.length) bar.append(action("授权员工", editDelegations));
   if (teamPermission("can_assign_tasks")) bar.append(action("发送任务", assignTasks),action("已发送任务", sentTasks));
+  if (teamPermission("can_restore_reports")) bar.append(action("回收站",()=>openManagement("recycle")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(action("报表管理", () => openManagement("open")));
@@ -1622,6 +1625,7 @@ async function pending() {
 const management = createReportManagement({
   db,
   profile: () => me,
+  teamPermission,
   check,
   action,
   node,
