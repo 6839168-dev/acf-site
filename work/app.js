@@ -725,6 +725,7 @@ function renderCatalog() {
           const renamed=prompt("修改"+title,value)?.trim();
           if (!renamed || renamed===value) return false;
           if ([...active,...disabled].includes(renamed)) throw Error("该名称已存在");
+          if(renamed.length>100) throw Error("名称不能超过100个字符");
           values[index]=renamed;
         }));
         if(enabled) for(const [step,label] of [[-1,"上移"],[1,"下移"]]){
@@ -733,6 +734,18 @@ function renderCatalog() {
             [values[index],values[other]]=[values[other],values[index]];
           }));
         }
+        if (!enabled) row.append(action("检查并删除", async()=>{
+          const args={kind:key,label:value};
+          const count=check(await db.rpc("catalog_references",args));
+          if (!count.text_only && Object.values(count).some(n=>n>0)) {
+            msg("已保留停用资料。引用情况：草稿 "+count.drafts+"，有效报表 "+count.reports+
+              "，版本 "+count.versions+"，申请 "+count.requests+"，回收记录 "+count.recycled);
+            return;
+          }
+          if (!confirm("从基础资料移除“"+value+"”？已有工作内容中的文字将保留。")) return;
+          check(await db.rpc("remove_inactive_catalog_value",args));
+          await loadAdmin();
+        }));
         row.append(controls(enabled?"停用":"启用",()=>{
           values.splice(index,1);(enabled?disabled:active).push(value);
         }));
@@ -742,6 +755,7 @@ function renderCatalog() {
       const value=entry.value.trim();
       if (!value) throw Error("请输入名称");
       if ([...active,...disabled].includes(value)) throw Error("名称已存在或已停用");
+      if(value.length>100 || active.length >= (key==="quick_words"?60:100)) throw Error("名称或选项数量超限");
       active.push(value);
     }));
   }
