@@ -249,7 +249,7 @@ async function init() {
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
-  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
+  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
   if (!me.can_write) {
@@ -663,7 +663,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
-  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_retire_accounts:"删除登录账号",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
   can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
@@ -755,12 +755,31 @@ function renderCatalog() {
   }
 }
 
+function retireButton(id,name) {
+  return action("删除登录账号",async()=>{
+    const confirmation=prompt("删除「"+name+"」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。");
+    if(confirmation!=="删除账号") return;
+    check(await db.rpc("retire_employee_account",{employee:id,confirmation}));
+    await loadAdmin();msg("登录账号已删除，历史记录已保留");
+  });
+}
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren(node("h3","员工管理"));
   if(me.is_leader) panel.append(action("授权员工", async()=>{
     await editDelegations(panel);
   }));
+  if (teamPermission("can_retire_accounts")) {
+    for(let start=0;;start+=500){
+      const page=check(await db.rpc("retirable_accounts").order("employee_id").range(start,start+499));
+      for(const person of page){
+        const row=node("article");
+        row.append(node("strong",person.display_name),retireButton(person.employee_id,person.display_name));
+        panel.append(row);
+      }
+      if(page.length<500) break;
+    }
+  }
   if (teamPermission("can_set_employee_status")) {
     const statuses=node("div");
     panel.append(statuses);
@@ -838,6 +857,7 @@ async function loadAdmin() {
     name.className = "account-name";
     name.textContent = u.display_name;
     a.append(name);
+    if(u.retired_at){a.append(node("small","账号已删除 · 历史记录保留"));$("users").append(a);continue;}
     const summary = document.createElement("div");
     summary.textContent =
       (u.is_admin ? "管理员" : u.is_leader ? "领导" : "员工") +
@@ -876,7 +896,7 @@ async function loadAdmin() {
       can_write: "工作录入",
       can_manage_reports: "删除报表",
       can_restore_reports: "恢复报表",
-      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_retire_accounts:"删除登录账号",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
       can_approve_reports: "报表审批",
       can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
@@ -937,7 +957,7 @@ async function loadAdmin() {
         await manage({ action: "reset", id: u.id, password });
         msg("密码已重置");
       });
-      details.append(reset);
+      details.append(reset,retireButton(u.id,u.display_name));
     }
     const members = check(
       await db.from("team_members").select("employee_id").eq("leader_id", u.id),
