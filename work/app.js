@@ -249,7 +249,7 @@ async function init() {
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
-  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_deadline","can_edit_catalog"].includes(k));
+  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   $("entryTab").hidden = !me.can_write;
   reset();
   if (!me.can_write) {
@@ -663,7 +663,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:"工作录入", can_view_team_reports:"团队查看", can_export_reports:"团队导出",
-  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+  can_approve_reports:"报表审批", can_assign_tasks:"发送任务", can_manage_reports:"删除报表",can_restore_reports:"恢复报表",can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
   can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
 };
 async function templateEditor() {
@@ -792,6 +792,12 @@ async function loadAdmin() {
   $("systemForm").closest("details").hidden=!teamPermission("can_set_deadline");
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
+  $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
+  $("creationTeamLabel").hidden=me.is_admin;
+  if (!me.is_admin && teamPermission("can_create_employees")) {
+    const teams=check(await db.rpc("employee_creation_teams"));
+    $("creationTeam").replaceChildren(...teams.map(t=>new Option(t.display_name,t.leader_id)));
+  }
   if(!me.is_admin) return loadScopedEmployees();
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
@@ -848,7 +854,7 @@ async function loadAdmin() {
       can_write: "工作录入",
       can_manage_reports: "删除报表",
       can_restore_reports: "恢复报表",
-      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
       can_approve_reports: "报表审批",
       can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
     })) {
@@ -967,6 +973,7 @@ $("newEmployee").onsubmit = safe(async () => {
     action: "create",
     name: $("newName").value,
     account: $("newEmail").value,
+    team: me.is_admin ? null : $("creationTeam").value,
     password: $("newPassword").value,
   });
   $("newEmployee").reset();
@@ -1485,7 +1492,7 @@ async function editDelegations(destination) {
   const recipient=field("获得权限的员工",namesById);
   const subject=field("可管理哪位员工的报表",namesById);
   const permission=field("授权事项",reportCapabilities.map(k=>[k,labels[k]]));
-  const globalChoice=()=>["can_set_deadline","can_edit_catalog"].includes(permission.value);
+  const globalChoice=()=>["can_set_deadline","can_edit_catalog","can_create_employees"].includes(permission.value);
   permission.onchange=()=>{subject.parentElement.hidden=globalChoice();};
   permission.onchange();
   panel.append(action("授予权限",async()=>{

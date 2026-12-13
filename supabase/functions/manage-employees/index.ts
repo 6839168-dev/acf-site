@@ -21,18 +21,18 @@ Deno.serve(async req => {
       if (typeof b.password!=="string" || b.password.length<6) return reply({error:"密码至少6位"},400);
     }
     if (b.action==="create") {
-      if (!profile.is_admin) return reply({error:"没有创建员工权限"},403);
+      const team=profile.is_admin ? null : b.team;
+      if (!profile.is_admin) {
+        if (typeof team!=="string") return reply({error:"请选择所属团队"},400);
+        const scope=await caller.rpc("employee_creation_teams").eq("leader_id",team).maybeSingle();
+        if (scope.error || !scope.data) return reply({error:"没有在该团队创建员工的权限"},403);
+      }
       const name=typeof b.name==="string"?b.name.trim():"";
       if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
       const account=cleanAccount(b.account || b.email || name);
       const created=await db.auth.admin.createUser({email:await authAddress(account),password:b.password,
-        email_confirm:true,app_metadata:{acf_account:account}});
+        email_confirm:true,app_metadata:{acf_account:account,acf_provision:{actor:user.id,team,name}}});
       if (created.error) throw created.error;
-      const result=await db.from("profiles").insert({id:created.data.user.id,display_name:name});
-      if (result.error) {
-        await db.auth.admin.deleteUser(created.data.user.id);
-        throw result.error;
-      }
       return reply({ok:true});
     }
     if (!["reset","rename_account","rename_name"].includes(b.action)) return reply({error:"未知操作"},400);
