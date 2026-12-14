@@ -1,4 +1,5 @@
 export const messages = {
+  "清除这条信息": ["Dismiss this message", "Ocultar este mensaje"],
   "检查": ["Inspect","Inspeccionar"],
   "维修": ["Repair","Reparar"],
   "更换": ["Replace","Reemplazar"],
