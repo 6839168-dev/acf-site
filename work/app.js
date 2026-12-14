@@ -259,6 +259,7 @@ async function init() {
   }
   generation = check(await db.rpc("report_generation"));
   const owner = check(await db.rpc("is_system_owner"));
+  if (owner) me.can_write = true;
   $("manageReset").hidden = !owner;
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader?"领导":"员工")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
