@@ -15,14 +15,15 @@ const requestOptions = {
 };
 const db = createClient(projectUrl, publishableKey, { global: requestOptions });
 const $ = (id) => document.getElementById(id),
-  msg = (s) => {
-    const n = $("msg");
-    n.textContent = s;
+  msg = (message) => {
+    const toast = $("msg");
     clearTimeout(msg.timer);
-    if ([uiText("登录成功"),uiText("已保存"),uiText("草稿已保存"),uiText("已通知员工"),uiText("申请已提交"),uiText("提交成功"),uiText("员工账号已创建")].includes(s))
-      msg.timer = setTimeout(() => {
-        n.textContent = "";
-      }, 2500);
+    toast.textContent = message;
+    if (!message) return;
+    const duration = message.length > 30 ? 6000 : 2500;
+    msg.timer = setTimeout(() => {
+      toast.textContent = "";
+    }, duration);
   },
   today = () =>
     new Intl.DateTimeFormat("en-CA", {
