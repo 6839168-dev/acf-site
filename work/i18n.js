@@ -32,3 +32,27 @@ export function localizePage(){
   }
   document.getElementById("interfaceLanguage").value=language;
 }
+
+/* Apply required markers to static and dynamically created form labels. */
+function markRequired() {
+  for (const label of document.querySelectorAll("label")) {
+    if (!label.querySelector("input[required],select[required],textarea[required]") || label.querySelector(".requiredMark")) continue;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let target = null;
+    while (walker.nextNode()) {
+      const t = walker.currentNode;
+      if (t.parentElement.closest("select,textarea,button,small")) continue;
+      if (t.textContent.trim()) { target = t; break; }
+    }
+    if (!target) continue;
+    const marker = document.createElement("span");
+    marker.className = "requiredMark"; marker.textContent = "*";
+    marker.setAttribute("aria-hidden", "true");
+    target.textContent = target.textContent.replace(/\s*\*\s*$/, "");
+    target.after(marker);
+  }
+}
+if (document.body) {
+  markRequired();
+  new MutationObserver(markRequired).observe(document.body, {childList:true,subtree:true});
+}
