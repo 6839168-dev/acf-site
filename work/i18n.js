@@ -30,7 +30,8 @@ export function localizePage(){
   for(const name of ["aria-label","placeholder","title"]){
     for(const el of document.querySelectorAll("["+name+"]")) el.setAttribute(name,uiText(el.getAttribute(name)));
   }
-  document.getElementById("interfaceLanguage").value=language;
+  const selector = document.getElementById("interfaceLanguage");
+  if (selector) selector.value=language;
 }
 
 /* Apply required markers to static and dynamically created form labels. */
