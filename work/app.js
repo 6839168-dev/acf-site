@@ -4,8 +4,7 @@ import { reportXlsx } from "./export.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
 import { createReportManagement } from "./management.js";
 localizePage();
-const projectUrl = "https://llmeppxjdbzrmlrysxjw.supabase.co";
-const publishableKey = "sb_publishable_Rsomd-nFOw9Wp5PwhLZAKg_v4DRrzvG";
+import { projectUrl, publishableKey } from "./config.js";
 let generation = null;
 const requestOptions = {
   fetch: (url, options = {}) => {
