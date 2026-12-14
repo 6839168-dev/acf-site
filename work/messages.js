@@ -1,4 +1,6 @@
 export const messages = {
+  "下一步": ["Next", "Siguiente"],
+  "选择你要修改或补交的日期": ["Select the date to revise or submit late", "Selecciona la fecha que deseas corregir o presentar tarde"],
   "当前内容尚未提交，确定取消吗？": ["Your changes have not been submitted. Cancel?", "Los cambios no se han enviado. ¿Cancelar?"],
   "暂时无法验证原密码，请稍后重试": ["Unable to verify current password. Try again later.","No se pudo verificar la contraseña actual. Inténtalo más tarde."],
   "原密码不正确": ["Current password is incorrect","La contraseña actual es incorrecta"],
