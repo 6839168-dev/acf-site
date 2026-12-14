@@ -1,0 +1,29 @@
+name: Report regression
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.72.7
+      - name: Check JavaScript
+        run: |
+          for source in work/*.js; do node --input-type=module --check < "$source"; done
+      - name: Start isolated database
+        run: |
+          supabase init
+          supabase db start
+      - name: Run SQL regressions
+        run: |
+          for test in supabase/tests/*.sql; do
+            echo "Running $test"
+            psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "$test"
+          done
