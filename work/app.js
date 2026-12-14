@@ -1,4 +1,4 @@
-import { createAction, styleButton, sortButton } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx } from "./export.js";
 
@@ -444,7 +444,7 @@ async function openRecords(isTeam) {
     const people = await loadEmployeeNames();
     employeeFilter.replaceChildren(new Option(uiText("全部员工"), ""), ...people.map(p => new Option(p.display_name, p.id)));
   }
-  $("teamExports").hidden = !team || !teamPermission("can_export_reports");
+  $("teamExports").hidden = team && !teamPermission("can_export_reports");
   $("monthPick").value = today().slice(0, 7);
   $("dayPick").value = today();
   view("records");
@@ -688,20 +688,21 @@ $("dateMode").onclick = safe(() => range("day"));
 $("monthPick").onchange = safe(() => range("month"));
 $("dayPick").onchange = safe(() => range("day"));
 async function makeReport() {
-  if (!team || !teamPermission("can_export_reports")) throw Error(uiText("没有导出权限"));
+  if (team && !teamPermission("can_export_reports")) throw Error(uiText("没有导出权限"));
   const from = $("from").value, to = $("to").value;
-  let query = db.rpc("exportable_work_reports").gte("work_date",from).lte("work_date",to)
+  const isTeam = team, owner = me.id;
+  let query = (isTeam ? db.rpc("exportable_work_reports") : db.from("work_reports").select("*").eq("user_id",owner)).gte("work_date",from).lte("work_date",to)
     .order("work_date").order("user_id");
   const selected = $("teamEmployeeFilter")?.value;
-  if (selected) query = query.eq("user_id", selected);
+  if (isTeam && selected) query = query.eq("user_id", selected);
   const records = [];
   for (let start = 0; ; start += 500) {
     const page = check(await query.range(start,start+499));
-    for (const report of page) records.push(...expandReport(report));
+    for (const report of page) { if (!isTeam && report.user_id !== owner) throw Error(uiText("没有导出权限")); records.push(...expandReport(report)); }
     if (page.length < 500) break;
   }
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
-  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:names[r.user_id] || r.user_id,notes:r.note})),from,to);
+  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to);
 }
 let loadedFrom = "",
   loadedTo = "";
@@ -1840,9 +1841,26 @@ async function assignTasks() {
   );
 }
 let activeRecordAction = "";
+function setTeamDisclosure(expanded) {
+  const toggle = $("teamActionToggle"), group = $("recordActionGroup");
+  toggle.hidden = !team;
+  group.classList.toggle("uiDisclosure", team);
+  if (!team) { $("recordActions").hidden = false; return; }
+  setDisclosure(toggle, $("recordActions"), expanded);
+}
+$("teamActionToggle").onclick = safe(async () => {
+  const expanded = $("teamActionToggle").getAttribute("aria-expanded") === "true";
+  if (!expanded) { setTeamDisclosure(true); return; }
+  const form = $("workflowPanel").querySelector(".requestForm");
+  if (form?.canLeave && !form.canLeave()) return;
+  if (!teamPermission("can_view_team_reports")) return;
+  if (activeRecordAction) await openRecords(true);
+  else setTeamDisclosure(false);
+});
 function setRecordAction(key) {
   activeRecordAction = key;
-  $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
+  if (team) { if (key) setTeamDisclosure(true); }
+  else $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
   for (const button of $("recordActions").querySelectorAll("[data-record-action]")) {
     const selected = button.dataset.recordAction === key;
     button.classList.toggle("secondary", !selected);
@@ -1878,6 +1896,8 @@ function recordAction(key, label, handler) {
 async function showRecordActions() {
   const bar = $("recordActions");
   bar.replaceChildren();
+  setTeamDisclosure(team && !teamPermission("can_view_team_reports"));
+  $("teamActionCount").hidden = true;
   if (!team) {
     if (me.can_write) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
     bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
@@ -1900,6 +1920,8 @@ async function showRecordActions() {
     .eq("status", "pending")
     .neq("user_id", me.id);
   check(result);
+  $("teamActionCount").textContent = result.count || "";
+  $("teamActionCount").hidden = !result.count;
   bar.append(
     recordAction("approval", uiText("报表审批（") + result.count + "）", () => {
       showApprovalPanel();
@@ -1933,6 +1955,8 @@ async function refreshApprovalNotice() {
   if (serial !== approvalRefresh) return;
   panel.hidden = !result.count;
   $("approvalCount").textContent = result.count || "";
+  $("teamActionCount").textContent = result.count || "";
+  $("teamActionCount").hidden = !result.count;
   const approval = $("recordActions").querySelector('[data-record-action="approval"]');
   if (team && approval) approval.textContent = uiText("报表审批（") + result.count + "）";
 }
