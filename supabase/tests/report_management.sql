@@ -12,7 +12,7 @@ insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id
 insert into public.profiles(id,display_name,is_leader,is_admin) select employee,'test employee',false,false from actors union all select leader,'test supervisor',true,false from actors union all select outsider,'test outsider',true,false from actors union all select admin_id,'test administrator',false,true from actors;
 insert into acf_private.system_owner(user_id) select admin_id from actors;
 insert into public.team_members select leader,employee from actors;
-insert into public.report_versions select employee,d-i,1,items,now(),employee from actors cross join generate_series(0,2)i;
+insert into public.report_versions select employee,d-i,1,items,now(),employee,now() from actors cross join generate_series(0,2)i;
 update actors a set items=(select r.items from public.report_versions r where r.user_id=a.employee and r.work_date=a.d);
 select set_config('request.headers' ,jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on actors to authenticated;
