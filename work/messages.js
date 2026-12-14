@@ -1,4 +1,5 @@
 export const messages = {
+  "当前内容尚未提交，确定取消吗？": ["Your changes have not been submitted. Cancel?", "Los cambios no se han enviado. ¿Cancelar?"],
   "暂时无法验证原密码，请稍后重试": ["Unable to verify current password. Try again later.","No se pudo verificar la contraseña actual. Inténtalo más tarde."],
   "原密码不正确": ["Current password is incorrect","La contraseña actual es incorrecta"],
   "新密码不能与原密码相同": ["New password must differ from current password","La nueva contraseña debe ser diferente de la actual"],
