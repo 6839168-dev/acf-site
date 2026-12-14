@@ -1117,11 +1117,57 @@ $("newEmployee").onsubmit = safe(async () => {
   }
 });
 $("changePassword").onclick = safe(async () => {
-  const password = prompt(uiText("输入至少6位新密码"));
-  if (password === null) return;
-  if (password.length < 6) throw Error(uiText("密码至少6位"));
-  check(await db.auth.updateUser({ password }));
-  msg(uiText("密码已修改"));
+  const dialog=node("dialog"), form=node("form");
+  dialog.className="managementDialog passwordDialog";
+  form.append(node("h3",uiText("修改密码")));
+  const fields=[];
+  for(const [title,autocomplete] of [["原密码","current-password"],["新密码","new-password"],["确认新密码","new-password"]]){
+    const label=node("label",uiText(title)), row=node("div"), input=node("input");
+    row.className="passwordField";
+    input.type="password"; input.autocomplete=autocomplete; input.required=true;
+    if(autocomplete==="new-password") input.minLength=6;
+    const toggle=node("button",uiText("显示密码"));
+    toggle.type="button"; toggle.className="secondary";
+    toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
+    row.append(input,toggle);label.append(row);form.append(label);fields.push(input);
+  }
+  const error=node("p");error.className="passwordError";error.setAttribute("role","alert");
+  const buttons=node("div");buttons.className="passwordActions";
+  const cancel=node("button",uiText("取消")), submit=node("button",uiText("修改密码"));
+  cancel.type="button";cancel.className="secondary";submit.type="submit";
+  cancel.onclick=()=>dialog.close();
+  buttons.append(cancel,submit);form.append(error,buttons);dialog.append(form);document.body.append(dialog);
+  let busy=false;
+  dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
+  dialog.addEventListener("close",()=>{form.reset();dialog.remove();},{once:true});
+  form.onsubmit=async e=>{
+    e.preventDefault();if(busy)return;
+    const [oldPassword,password,confirmation]=fields.map(f=>f.value);
+    error.textContent="";
+    if(password!==confirmation){error.textContent=uiText("两次新密码不一致");fields[2].focus();return;}
+    if(password===oldPassword){error.textContent=uiText("新密码不能与原密码相同");fields[1].focus();return;}
+    busy=true;submit.disabled=cancel.disabled=true;fields.forEach(f=>f.disabled=true);
+    const verifier=createClient(projectUrl,publishableKey,{auth:{storageKey:"acf-password-verification",persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+    let signedIn=false;
+    try{
+      const user=check(await db.auth.getUser()).user;
+      const result=await verifier.auth.signInWithPassword({email:user.email,password:oldPassword});
+      if(result.error){
+        error.textContent=uiText(result.error.code==="invalid_credentials"?"原密码不正确":"暂时无法验证原密码，请稍后重试");
+        return;
+      }
+      signedIn=true;
+      if(result.data.user?.id!==user.id)throw Error(uiText("暂时无法验证原密码，请稍后重试"));
+      check(await verifier.auth.updateUser({password}));
+      dialog.close();msg(uiText("密码已修改"));
+    }catch(e){error.textContent=errorText(e.message);}
+    finally{
+      if(signedIn)try{await verifier.auth.signOut({scope:"local"});}catch{}
+      busy=false;submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
+      if(dialog.open&&error.textContent===uiText("原密码不正确")){fields[0].value="";fields[0].focus();}
+    }
+  };
+  dialog.showModal();
 });
 // INITIALIZE
 const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];

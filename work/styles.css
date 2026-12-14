@@ -729,3 +729,13 @@ button {overflow-wrap:anywhere}
 #admin > details[open] > summary { margin-bottom: 12px; }
 #personalIdentity { margin-bottom: 16px; overflow-wrap: anywhere; }
 #personalIdentity p { margin: 6px 0; }
+
+.passwordDialog { width: min(92vw, 420px); box-sizing: border-box; }
+.passwordDialog form { display: grid; gap: 12px; }
+.passwordField { display: flex; gap: 6px; align-items: center; }
+.passwordField input { min-width: 0; flex: 1; }
+.passwordField button { flex: 0 0 auto; font-size: .85rem; }
+.passwordActions { display: flex; gap: 8px; }
+.passwordActions button { flex: 1; }
+.passwordError { color: #b42318; margin: 0; }
+.passwordError:empty { display: none; }

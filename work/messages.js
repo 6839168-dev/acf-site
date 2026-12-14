@@ -1,4 +1,9 @@
 export const messages = {
+  "暂时无法验证原密码，请稍后重试": ["Unable to verify current password. Try again later.","No se pudo verificar la contraseña actual. Inténtalo más tarde."],
+  "原密码不正确": ["Current password is incorrect","La contraseña actual es incorrecta"],
+  "新密码不能与原密码相同": ["New password must differ from current password","La nueva contraseña debe ser diferente de la actual"],
+  "两次新密码不一致": ["New passwords do not match","Las contraseñas nuevas no coinciden"],
+  "原密码": ["Current password","Contraseña actual"],
   "全部权限（固定）": ["All permissions (fixed)","Todos los permisos (fijos)"],
   "账号权限": ["Account permissions","Permisos de cuenta"],
   "登录邮箱": ["Sign-in email","Correo de acceso"],
