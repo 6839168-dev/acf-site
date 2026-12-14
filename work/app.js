@@ -401,6 +401,7 @@ async function openRecords(isTeam) {
   $("managementPanel").replaceChildren();
   $("recordList").hidden = false;
   $("workflowPanel").replaceChildren();
+  setRecordAction("");
   await showRecordActions();
   if (team && !teamPermission("can_view_team_reports")) {
     rows = [];
@@ -1479,6 +1480,7 @@ async function requestEditor(date, previous) {
   const current = await effectiveReport(date);
   const drafts = previous ? [] : await fetchDrafts(date);
   const panel = $("workflowPanel");
+  setRecordAction(previous ? "applications" : "revision");
   panel.replaceChildren();
   const items = node("div");
   const form = node("form");
@@ -1515,9 +1517,9 @@ async function requestEditor(date, previous) {
   const initial = snapshot();
   const cancel = action(uiText("取消"), () => {
     if (snapshot() !== initial && !confirm(uiText("当前内容尚未提交，确定取消吗？"))) return;
-    panel.replaceChildren();
-    $("recordList").hidden = false;
+    closeRecordAction();
   });
+  form.canLeave = () => !submit.disabled && (snapshot() === initial || confirm(uiText("当前内容尚未提交，确定取消吗？")));
   cancel.className = "secondary";
   const add = action(uiText("增加工作项"), () => editItem(items, blank, baseIds));
   add.className = "secondary requestAdd";
@@ -1552,10 +1554,14 @@ function dateField() {
 }
 function selectRequestDate() {
   const date = dateField();
-  $("workflowPanel").replaceChildren(
-    date,
-    action(uiText("打开报表"), () => requestEditor(date.value)),
-  );
+  const label = node("label", uiText("选择你要修改或补交的日期"));
+  label.className = "requestDateLabel";
+  label.append(date);
+  const next = action(uiText("下一步"), () => {
+    if (date.reportValidity()) return requestEditor(date.value);
+  });
+  next.className = "requestNext";
+  $("workflowPanel").replaceChildren(label, next);
 }
 function appendReport(panel, title, application, items) {
   const container = node("div");
@@ -1569,6 +1575,7 @@ const requestStates = {
   cancelled: uiText("已取消"),
 };
 async function applications(review, filter = "", requestId = null) {
+  setRecordAction(review ? "approval" : "applications");
   const panel = $("workflowPanel");
   let query = db
     .from("report_requests")
@@ -1776,23 +1783,58 @@ async function assignTasks() {
     }),
   );
 }
+let activeRecordAction = "";
+function setRecordAction(key) {
+  activeRecordAction = key;
+  $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
+  for (const button of $("recordActions").querySelectorAll("[data-record-action]")) {
+    const selected = button.dataset.recordAction === key;
+    button.classList.toggle("secondary", !selected);
+    button.setAttribute("aria-expanded", String(selected));
+  }
+}
+function closeRecordAction() {
+  $("workflowPanel").replaceChildren();
+  $("managementPanel").replaceChildren();
+  $("managementPanel").hidden = true;
+  $("recordList").hidden = false;
+  setRecordAction("");
+}
+function recordAction(key, label, handler) {
+  const button = action(label, async () => {
+    const form = $("workflowPanel").querySelector(".requestForm");
+    if (form?.canLeave && !form.canLeave()) return;
+    if (activeRecordAction === key) {
+      if (team) return openRecords(true);
+      closeRecordAction(); return;
+    }
+    closeRecordAction();
+    setRecordAction(key);
+    try { await handler(); }
+    catch (error) { closeRecordAction(); throw error; }
+  });
+  button.dataset.recordAction = key;
+  button.classList.toggle("secondary", activeRecordAction !== key);
+  button.setAttribute("aria-expanded", String(activeRecordAction === key));
+  return button;
+}
 async function showRecordActions() {
   const bar = $("recordActions");
   bar.replaceChildren();
   if (!team) {
-    if (me.can_write) bar.append(action(uiText("修改与补交"), selectRequestDate));
-    bar.append(action(uiText("我的申请"), () => applications(false)));
+    if (me.can_write) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
+    bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
     return;
   }
-  if (teamPermission("can_view_team_reports")) bar.append(action(uiText("团队报表"), () => openRecords(true)));
-  if (me.is_leader && reportCapabilities.length) bar.append(action(uiText("授权员工"), editDelegations));
-  if (teamPermission("can_assign_tasks")) bar.append(action(uiText("发送任务"), assignTasks),action(uiText("已发送任务"), sentTasks));
-  if (teamPermission("can_restore_reports")) bar.append(action(uiText("回收站"),()=>openManagement("recycle")));
-  if (teamPermission("can_read_logs")) bar.append(action(uiText("操作日志"),()=>openManagement("logs")));
-  if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(action(uiText("永久删除"),()=>openManagement("purgePanel")));
+  if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
+  if (me.is_leader && reportCapabilities.length) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
+  if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("发送任务"), assignTasks),recordAction("sent", uiText("已发送任务"), sentTasks));
+  if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
+  if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
+  if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
-    if (manage) bar.append(action(uiText("报表管理"), () => openManagement("open")));
+    if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
     return;
   }
   const result = await db
@@ -1802,12 +1844,12 @@ async function showRecordActions() {
     .neq("user_id", me.id);
   check(result);
   bar.append(
-    action(uiText("报表审批（") + result.count + "）", () => {
+    recordAction("approval", uiText("报表审批（") + result.count + "）", () => {
       showApprovalPanel();
       return applications(true);
     }),
   );
-  if (manage) bar.append(action(uiText("报表管理"), () => openManagement("open")));
+  if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
 }
 function showApprovalPanel() {
   $("managementPanel").hidden = true;
@@ -1820,6 +1862,7 @@ async function openManagement(section) {
   $("recordList").hidden = true;
   $("workflowPanel").replaceChildren();
   $("managementPanel").hidden = false;
+  setRecordAction(section);
   await showRecordActions();
   await management[section]();
 }
