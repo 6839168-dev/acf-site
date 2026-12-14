@@ -95,9 +95,9 @@ function renderOptions() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "secondary";
-    b.textContent = w;
+    b.textContent = uiText(w);
     b.onclick = () => {
-      $("job").value += ($("job").value ? " " : "") + w;
+      $("job").value += ($("job").value ? " " : "") + uiText(w);
     };
     $("quick").append(b);
   }
@@ -1963,7 +1963,6 @@ async function assignTasks() {
     try {
       check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
       sent = true;
-      msg(uiText("已通知员工"));
       await openRecords(true);
       msg(uiText("已通知员工"));
     } finally { sending = false; sync(); }
@@ -2060,7 +2059,7 @@ async function showRecordActions() {
   if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
   if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
-  if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
+  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
