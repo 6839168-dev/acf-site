@@ -1,4 +1,5 @@
 export const messages = {
+  "恢复默认权限": ["Restore defaults", "Restaurar permisos"],
   "下一步": ["Next", "Siguiente"],
   "选择你要修改或补交的日期": ["Select the date to revise or submit late", "Selecciona la fecha que deseas corregir o presentar tarde"],
   "当前内容尚未提交，确定取消吗？": ["Your changes have not been submitted. Cancel?", "Los cambios no se han enviado. ¿Cancelar?"],
