@@ -1,4 +1,7 @@
 export const messages = {
+  "暂无符合条件的授权人员": ["No eligible employees to grant permissions to.","No hay empleados elegibles para recibir permisos."],
+  "授权人员不能管理自己的报表，请选择另一位员工。": ["An employee cannot be granted management of their own reports. Select another employee.","Un empleado no puede recibir permisos para gestionar sus propios informes. Seleccione otro empleado."],
+  "请选择不同的员工": ["Select a different employee.","Seleccione un empleado diferente."],
   "请检查输入格式或数值范围": ["Check the input format or value range.","Compruebe el formato o el rango del valor."],
   "此项必填": ["This field is required.","Este campo es obligatorio."],
   "正在登录…": ["Signing in…","Iniciando sesión…"],
