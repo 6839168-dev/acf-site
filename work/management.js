@@ -1,4 +1,4 @@
-import { styleButton } from "./ui.js";
+import { styleButton, confirmDialog } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
@@ -70,39 +70,9 @@ export function createReportManagement({
     description,
     { reason, fields = [], label = uiText("确认"), variant = "primary" } = {},
   ) {
-    const dialog = node("dialog"),
-      form = node("form"),
-      cancel = node("button", uiText("取消")),
-      submit = node("button", label);
-    form.method = "dialog";
-    cancel.type = "button";
-    styleButton(cancel,"neutral"); styleButton(submit,variant);
-    cancel.onclick = () => dialog.close();
-    form.append(node("h3", title), node("p", description), ...fields);
-    if (reason) form.append(reason);
-    form.append(cancel, submit);
-    dialog.append(form);
-    dialog.className = "managementDialog";
-    document.body.append(dialog);
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      dialog.close("confirm");
-    };
-    const result = new Promise((resolve) =>
-      dialog.addEventListener(
-        "close",
-        () => {
-          const ok = dialog.returnValue === "confirm";
-          dialog.remove();
-          resolve(ok);
-        },
-        { once: true },
-      ),
-    );
-    dialog.showModal();
-    cancel.focus();
-    return result;
+    return confirmDialog(title,description,{reason,fields,variant,cancelLabel:uiText("取消"),confirmLabel:label});
   }
+
   function summary(rows) {
     const dates = rows.map((row) => row.work_date).sort();
     const items = rows.flatMap((row) => row.items);
