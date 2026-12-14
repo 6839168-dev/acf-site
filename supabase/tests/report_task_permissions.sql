@@ -9,7 +9,7 @@ insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_repor
  select admin_id,'test admin',false,true,false from checks;
 update public.profiles set can_assign_tasks=true where id=(select leader from checks);
 insert into public.team_members select leader,employee from checks;
-insert into public.report_versions select employee,d,1,items,now(),employee from checks;
+insert into public.report_versions select employee,d,1,items,now(),employee,now() from checks;
 update checks c set items=(select v.items from public.report_versions v where v.user_id=c.employee);
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true)
 from acf_private.report_system_state;
