@@ -1,3 +1,4 @@
+import { createAction, styleButton, sortButton } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx } from "./export.js";
 
@@ -750,19 +751,22 @@ async function templateEditor() {
       action(uiText("保存模板"),async()=>{
         check(await db.rpc("save_report_template",{target_role:role,selected:inputs.filter(i=>i.checked).map(i=>i.value)}));
         msg(uiText("默认权限模板已保存"));
-      }));
+      }, "primary"));
     panel.append(group);
   }
 }
 function renderCatalog() {
   const panel=$("catalogPanel");
+  const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
   panel.replaceChildren();
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
     const inactive="inactive_"+key;
     const group=node("details"),summary=node("summary",title);
     const list=node("div"),entry=node("input");
     entry.setAttribute("aria-label",uiText("新增")+title);
-    group.append(summary,list,entry);
+    group.dataset.catalog=key; group.open=opened.has(key);
+    group.append(summary,list);
+    const addRow=node("div"); addRow.className="catalogAdd"; addRow.append(entry);
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
     async function save(){
@@ -771,17 +775,19 @@ function renderCatalog() {
       renderOptions();renderCatalog();
 
     }
-    function controls(label,change) {
+    function controls(label,change,variant="secondary") {
       return action(label,async()=>{
         try {
           if(change()!==false) await save();
         } catch(e) {renderCatalog(); throw e;}
-      });
+      },variant);
     }
     for(const [enabled,values] of [[true,active],[false,disabled]]){
+      if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
-        const row=node("div");row.className="managementTools";list.append(row);
-        row.append(node("span",value+(enabled?"":uiText("（已停用）"))),controls(uiText("改名"),()=>{
+        const row=node("div");row.className="catalogRow"+(enabled?"":" catalogInactive");list.append(row);
+        const buttons=node("div"); buttons.className="catalogActions";
+        row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),()=>{
           const renamed=prompt(uiText("修改")+title,value)?.trim();
           if (!renamed || renamed===value) return false;
           if ([...active,...disabled].includes(renamed)) throw Error(uiText("该名称已存在"));
@@ -791,11 +797,12 @@ function renderCatalog() {
         }));
         if(enabled) for(const [step,label] of [[-1,uiText("上移")],[1,uiText("下移")]]){
           const other=index+step;
-          if(other>=0 && other<values.length) row.append(controls(label,()=>{
+          buttons.append(sortButton(controls(label,()=>{
+            if(other<0 || other>=values.length) return false;
             [values[index],values[other]]=[values[other],values[index]];
-          }));
+          }),step,label,other<0 || other>=values.length));
         }
-        if (!enabled) row.append(action(uiText("检查并删除"), async()=>{
+        if (!enabled) buttons.append(action(uiText("检查并删除"), async()=>{
           const args={kind:key,label:value};
           const count=check(await db.rpc("catalog_references",args));
           if (!count.text_only && Object.values(count).some(n=>n>0)) {
@@ -806,19 +813,19 @@ function renderCatalog() {
           if (!confirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"))) return;
           check(await db.rpc("remove_inactive_catalog_value",args));
           await loadAdmin();
-        }));
-        row.append(controls(enabled?uiText("停用"):uiText("启用"),()=>{
+        }, "danger"));
+        buttons.append(controls(enabled?uiText("停用"):uiText("启用"),()=>{
           values.splice(index,1);(enabled?disabled:active).push(value);
-        }));
+        },enabled?"danger":"success"));
       });
     }
-    group.append(controls(uiText("新增"),()=>{
+    addRow.append(controls(uiText("新增"),()=>{
       const value=entry.value.trim();
       if (!value) throw Error(uiText("请输入名称"));
       if ([...active,...disabled].includes(value)) throw Error(uiText("名称已存在或已停用"));
       if(value.length>100 || active.length >= (key==="quick_words"?60:100)) throw Error(uiText("名称或选项数量超限"));
       active.push(value);
-    }));
+    },"primary")); group.append(addRow);
   }
 }
 
@@ -828,7 +835,7 @@ function retireButton(id,name) {
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
     await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
-  });
+  }, "danger");
 }
 function employeeCard(name) {
   const card=node("article");
@@ -1016,11 +1023,11 @@ async function loadAdmin() {
       const permissionActions = node("div");
       permissionActions.className = "permissionActions";
       const restore = action(uiText("恢复默认权限"),applyTemplate);
-      restore.className = "neutral";
+      styleButton(restore, "neutral");
       const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
-      cancel.className = "neutral";
+      styleButton(cancel, "neutral");
       permissionActions.append(restore, cancel);
-      const b = document.createElement("button");
+      const b = styleButton(document.createElement("button"), "primary");
       b.textContent = uiText("保存权限");
       b.type = "button";
       b.onclick = safe(async () => {
@@ -1084,7 +1091,7 @@ async function loadAdmin() {
         reset.type = "button";
         reset.className = "secondary";
         const retire = retireButton(u.id,u.display_name);
-        retire.className = "dangerOutline";
+        styleButton(retire, "danger");
         accountActions.append(reset,retire);
       }
       const memberList=node("div");
@@ -1239,19 +1246,8 @@ function node(tag, text) {
   if (text) element.textContent = text;
   return element;
 }
-function action(label, handler) {
-  const button = node("button", label);
-  button.type = "button";
-  button.onclick = safe(async () => {
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      await handler();
-    } finally {
-      button.disabled = false;
-    }
-  });
-  return button;
+function action(label, handler, variant = "secondary") {
+  return createAction(label, handler, safe, variant);
 }
 function reasonField(label) {
   const field = node("textarea");
@@ -1391,7 +1387,7 @@ async function refreshDaily() {
             );
             if (edit === draft.change_token) reset();
             await refreshDaily();
-          }),
+          }, "danger"),
         );
       });
       if (!overdue(date)) return;
@@ -1415,7 +1411,7 @@ async function refreshDaily() {
             group,
           );
           await refreshDaily();
-        }),
+        }, "primary"),
       );
     });
   } catch (error) {
@@ -1716,12 +1712,12 @@ async function applications(review, filter = "", requestId = null) {
     if (review) {
       const reason = reasonField(uiText("退回原因"));
       card.append(
-        action(uiText("同意"), () => decide("approved")),
+        action(uiText("同意"), () => decide("approved"), "success"),
         reason,
-        action(uiText("退回"), () => decide("returned", reason.value)),
+        action(uiText("退回"), () => decide("returned", reason.value), "danger"),
       );
     } else if (application.status === "pending")
-      card.append(action(uiText("取消申请"), () => decide("cancelled")));
+      card.append(action(uiText("取消申请"), () => decide("cancelled"), "danger"));
     else if (application.items.length && ["returned", "cancelled"].includes(application.status))
       card.append(
         action(uiText("修改后重新申请"), () =>
@@ -1840,7 +1836,7 @@ async function assignTasks() {
       );
       $("workflowPanel").replaceChildren();
       msg(uiText("已通知员工"));
-    }),
+    }, "primary"),
   );
 }
 let activeRecordAction = "";
@@ -1873,6 +1869,7 @@ function recordAction(key, label, handler) {
     try { await handler(); }
     catch (error) { closeRecordAction(); throw error; }
   });
+  styleButton(button, "navigation");
   button.dataset.recordAction = key;
   button.classList.toggle("secondary", activeRecordAction !== key);
   button.setAttribute("aria-expanded", String(activeRecordAction === key));
