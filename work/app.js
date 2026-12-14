@@ -1744,7 +1744,7 @@ async function applications(review, filter = "", requestId = null) {
     .order("id");
   query = review
     ? query.eq("status", "pending").neq("user_id", me.id)
-    : query.eq("user_id", me.id);
+    : query.eq("user_id", me.id).is("applicant_hidden_at", null);
   if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
@@ -1767,12 +1767,33 @@ async function applications(review, filter = "", requestId = null) {
     panel.append(status);
   }
   if (!list.length) panel.append(node("p", uiText("暂无申请")));
+  if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
     const card = node("div");
     card.className = "workflowCard";
-    panel.append(card);
     const kind = application.base_revision ? uiText("修改") : uiText("补交");
+    if (review) panel.append(card);
+    else {
+      const wrapper = node("div");
+      wrapper.className = "workflowCard";
+      const details = node("details");
+      details.open = Boolean(requestId);
+      const summary = node("summary");
+      summary.textContent = [fmtDate(application.work_date), kind, requestStates[application.status]].join(" · ");
+      summary.style.cursor = "pointer";
+      summary.style.fontWeight = "600";
+      details.append(summary, card);
+      wrapper.append(details);
+      panel.append(wrapper);
+      if (application.status !== "pending") {
+        wrapper.append(action(uiText("清除"), async () => {
+          check(await db.rpc("hide_report_request", {request_id: application.id}));
+          await applications(false, filter);
+          await pending();
+        }));
+      }
+    }
     card.append(
       node(
         "strong",
@@ -2146,7 +2167,7 @@ async function pending() {
   }
   const results = check(await db.from("report_requests")
     .select("id,work_date,request_type,status,cancellation_reason,return_reason")
-    .eq("user_id", me.id).is("result_read_at", null)
+    .eq("user_id", me.id).is("result_read_at", null).is("applicant_hidden_at", null)
     .or("status.in.(approved,returned),and(status.eq.cancelled,cancellation_reason.not.is.null)")
     .order("reviewed_at", { ascending: false }).limit(50));
   for (const result of results) {
