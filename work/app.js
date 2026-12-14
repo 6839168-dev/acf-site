@@ -105,7 +105,16 @@ function wordMode() {
   $("customLabel").hidden = $("wordMode").value !== "custom";
 }
 $("wordMode").onchange = wordMode;
+function applyPersonalNavigation() {
+  const manager = me.is_admin || me.is_leader || systemOwner;
+  $("entryTab").hidden = !me.can_write || (manager && prefs.show_work_entry === false);
+  $("recordsTab").hidden = manager && prefs.show_my_records === false;
+  if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
+}
 $("preferencesTab").onclick = () => {
+  $("navigationPreferences").hidden = !(me.is_admin || me.is_leader || systemOwner);
+  $("showWorkEntry").checked = prefs.show_work_entry !== false;
+  $("showMyRecords").checked = prefs.show_my_records !== false;
   $("defaultShift").value = prefs.default_shift;
   $("wordMode").value = prefs.quick_words === null ? "default" : "custom";
   $("customWords").value = (prefs.quick_words ?? settings.quick_words).join(
@@ -127,6 +136,10 @@ $("prefForm").onsubmit = async (e) => {
         .from("user_preferences")
         .upsert({
           user_id: me.id,
+          ...((me.is_admin || me.is_leader || systemOwner) ? {
+            show_work_entry: $("showWorkEntry").checked,
+            show_my_records: $("showMyRecords").checked || ($("teamTab").hidden && $("adminTab").hidden && (!me.can_write || !$("showWorkEntry").checked)),
+          } : {}),
           default_shift: $("defaultShift").value,
           quick_words:
             $("wordMode").value === "default" ? null : words("customWords", 60),
@@ -135,6 +148,8 @@ $("prefForm").onsubmit = async (e) => {
         .single(),
     );
     renderOptions();
+    applyPersonalNavigation();
+    $("showMyRecords").checked = prefs.show_my_records !== false;
     msg(uiText("个人设置已保存"));
   } catch (e) {
     msg(translateError(e.message));
@@ -281,13 +296,12 @@ async function init() {
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
-  $("entryTab").hidden = !me.can_write;
+  applyPersonalNavigation();
   reset();
-  if (!me.can_write) {
-    await openRecords(false);
-  } else {
-    view("entry");
-  }
+  if (!$("entryTab").hidden) view("entry");
+  else if (!$("recordsTab").hidden) await openRecords(false);
+  else if (!$("teamTab").hidden) await openRecords(true);
+  else await loadAdmin();
   const previous = sessionStorage.getItem("acf.languageReturnTab");
   sessionStorage.removeItem("acf.languageReturnTab");
   if (["recordsTab","teamTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
@@ -1866,7 +1880,28 @@ async function openManagement(section) {
   await showRecordActions();
   await management[section]();
 }
+let approvalRefresh = 0;
+async function refreshApprovalNotice() {
+  const serial = ++approvalRefresh;
+  const panel = $("approvalNotice");
+  if (!me || !teamPermission("can_approve_reports")) { panel.hidden = true; return; }
+  const result = await db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", me.id);
+  check(result);
+  if (serial !== approvalRefresh) return;
+  panel.hidden = !result.count;
+  $("approvalCount").textContent = result.count || "";
+  const approval = $("recordActions").querySelector('[data-record-action="approval"]');
+  if (team && approval) approval.textContent = uiText("报表审批（") + result.count + "）";
+}
+$("approvalNotice").onclick = safe(async () => {
+  const form = $("workflowPanel").querySelector(".requestForm");
+  if (form?.canLeave && !form.canLeave()) return;
+  await openRecords(true);
+  showApprovalPanel();
+  await applications(true);
+});
 async function pending() {
+  await refreshApprovalNotice();
   const list = check(
     await db
       .from("report_task_history")
@@ -2012,6 +2047,9 @@ window.addEventListener("pageshow", (event) => {
 document.addEventListener("visibilitychange", () =>
   refreshVisibleReports().catch((error) => msg(translateError(error.message))),
 );
+setInterval(() => {
+  if (me && !document.hidden && !$("app").hidden) refreshApprovalNotice().catch(error => msg(translateError(error.message)));
+}, 30000);
 let entryCalendarDay = null;
 setInterval(() => {
   if (!me || !settings || document.hidden || $("entry").hidden) return;

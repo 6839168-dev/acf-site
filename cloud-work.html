@@ -76,6 +76,7 @@
             </svg></button>
         </div>
       </div>
+      <button type="button" id="approvalNotice" hidden><span>待审批申请</span><span id="approvalCount"></span></button>
       <nav>
         <button id="entryTab">工作录入</button
         ><button id="recordsTab">我的记录</button
@@ -203,7 +204,12 @@
             ></textarea></label
           ><button type="button" id="copyWords" class="secondary">
             复制系统默认词</button
-          ><button>保存个人设置</button>
+          ><div id="navigationPreferences" hidden>
+            <h4>功能显示</h4>
+            <label class="navigationChoice"><input type="checkbox" id="showWorkEntry" checked /> <span>显示工作录入</span></label>
+            <label class="navigationChoice"><input type="checkbox" id="showMyRecords" checked /> <span>显示我的记录</span></label>
+            <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
+          </div><button>保存个人设置</button>
         </form>
         <button id="changePassword" class="secondary">修改密码</button>
         <div class="personalActions">
