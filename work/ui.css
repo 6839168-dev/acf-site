@@ -50,3 +50,8 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 .reminderDateRow button { margin:0; }
 .reminderDateRow button[hidden] { display:none!important; }
 .reminderActions { display:flex; justify-content:flex-end; gap:8px; }
+
+/* Pending shared actions: preserve the caller's native disabled state. */
+button[data-variant][aria-busy="true"] { opacity:.65; cursor:wait; pointer-events:none; }
+button[data-variant][aria-busy="true"]::after { content:" …"; }
+@media (prefers-reduced-motion: reduce) { button[aria-busy="true"] { animation:none; } }
