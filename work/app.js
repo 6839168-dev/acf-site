@@ -469,8 +469,6 @@ async function load() {
   $("items").textContent = uiText("加载中…");
   $("total").textContent = "";
   rows = [];
-  loadedFrom = "";
-  loadedTo = "";
   const localNames = isTeam
     ? Object.fromEntries(
         (await loadEmployeeNames()).map((p) => [
@@ -490,8 +488,6 @@ async function load() {
   names = localNames;
   rows = list.flatMap(expandReport);
   $("export").disabled = $("shareReport").disabled = !rows.length;
-  loadedFrom = from;
-  loadedTo = to;
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
   if (isTeam) {
@@ -707,8 +703,6 @@ async function makeReport() {
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to);
 }
-let loadedFrom = "",
-  loadedTo = "";
 function downloadReport(f) {
   const u = URL.createObjectURL(f),
     a = document.createElement("a");
