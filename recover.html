@@ -2,40 +2,40 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
-<title>忘记密码 / Forgot password / Olvidé mi contraseña</title><link rel="stylesheet" href="./work/styles.css">
+<title>忘记密码</title><link rel="stylesheet" href="./work/styles.css">
 <style>
   main {max-width: 640px} .error {color:#a32620;margin:0 0 12px}
   .error:empty, #status:empty, button[aria-pressed="false"] .slash {display:none}
   button {white-space:normal} a {display:inline-block;margin-top:10px}
 </style><link rel="stylesheet" href="./work/ui.css"></head><body><main>
-  <h1 id="heading">忘记密码 / Forgot password / Olvidé mi contraseña</h1>
+  <h1 id="heading">忘记密码</h1>
   <section>
     <form id="request" novalidate>
-      <label for="address">总管理员邮箱 / System administrator email / Correo del administrador principal</label>
+      <label for="address">总管理员邮箱</label>
       <input id="address" required type="email" autocomplete="email" aria-describedby="addressError">
       <p id="addressError" class="error" role="alert"></p>
-      <button type="submit">发送重置邮件 / Send reset email / Enviar correo de recuperación</button>
+      <button type="submit">发送重置邮件</button>
     </form>
     <form id="reset" hidden novalidate>
-      <label for="first">新密码 / New password / Nueva contraseña</label>
+      <label for="first">新密码</label>
       <div class="password-wrap">
         <input id="first" type="password" required autocomplete="new-password" aria-describedby="firstError">
-        <button type="button" data-toggle="first" aria-controls="first" aria-label="显示密码 / Show password / Mostrar contraseña" aria-pressed="false">
+        <button type="button" data-toggle="first" aria-controls="first" aria-label="显示密码" aria-pressed="false">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
         </button>
       </div>
       <p id="firstError" class="error" role="alert"></p>
-      <label for="second">确认新密码 / Confirm new password / Confirmar nueva contraseña</label>
+      <label for="second">确认新密码</label>
       <div class="password-wrap">
         <input id="second" type="password" required autocomplete="new-password" aria-describedby="secondError">
-        <button type="button" data-toggle="second" aria-controls="second" aria-label="显示密码 / Show password / Mostrar contraseña" aria-pressed="false">
+        <button type="button" data-toggle="second" aria-controls="second" aria-label="显示密码" aria-pressed="false">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>
         </button>
       </div>
       <p id="secondError" class="error" role="alert"></p>
-      <button type="submit">保存新密码 / Save new password / Guardar nueva contraseña</button>
+      <button type="submit">保存新密码</button>
     </form>
     <p id="status" role="status"></p>
-    <a href="./cloud-work.html">返回登录 / Back to sign-in / Volver al inicio de sesión</a>
+    <a href="./cloud-work.html">返回登录</a>
   </section>
 </main><script type="module" src="./work/recovery.js"></script></body></html>
