@@ -735,7 +735,7 @@ $("shareReport").onclick = safe(async () => {
 });
 const reportLabels = {
   can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
-  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("发送任务"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
+  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
   can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),
 };
 async function templateEditor() {
@@ -1743,7 +1743,7 @@ async function loadEmployeeNames(activeEmployeesOnly = false) {
 async function sentTasks() {
   for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
   const panel = $("workflowPanel");
-  panel.replaceChildren(node("h3", uiText("已发送任务")));
+  panel.replaceChildren(node("h3", uiText("催办记录")));
   const time = new Intl.DateTimeFormat(language, {
     timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short",
   });
@@ -1752,7 +1752,7 @@ async function sentTasks() {
       .order("created_at", { ascending: false }).order("id");
     if (!me.is_admin) query = query.eq("requested_by", me.id);
     const page = check(await query.range(offset, offset + 99));
-    if (!offset && !page.length) panel.append(node("p", uiText("暂无已发送任务")));
+    if (!offset && !page.length) panel.append(node("p", uiText("暂无催办记录")));
     for (const task of page) {
       const card = node("div");
       card.className = "workflowCard";
@@ -1760,7 +1760,7 @@ async function sentTasks() {
         task.task_type === "revision" ? uiText("修改") : uiText("补交"), uiText(task.task_status)].join(" · ")),
         node("small", uiText("发送时间：") + time.format(new Date(task.created_at))));
       if (task.reason) card.append(node("p", task.reason));
-      if (!task.completed_at) card.append(action(uiText("取消任务"), async () => {
+      if (!task.completed_at) card.append(action(uiText("取消催办"), async () => {
         check(await db.rpc("cancel_report_task", { task_id: task.id }));
         await sentTasks();
       }));
@@ -1806,6 +1806,7 @@ async function editDelegations(destination) {
 }
 async function assignTasks() {
   const employees=node("fieldset");
+  employees.className="reminderEmployees";
   employees.append(node("legend",uiText("选择员工（可多选）")));
   const checks=[];
   for(let start=0;;start+=500){
@@ -1813,35 +1814,62 @@ async function assignTasks() {
     for(const person of page){
       const field=node("input"),label=node("label");
       field.type="checkbox";field.value=person.employee_id;
-      label.append(field,person.display_name);
+      label.append(field,node("span",person.display_name));
       employees.append(label);checks.push(field);
     }
     if(page.length<500) break;
   }
   if(!checks.length){
-    $("workflowPanel").replaceChildren(node("p",uiText("没有可分配任务的员工")));
+    $("workflowPanel").replaceChildren(node("p",uiText("暂无可选择的员工")));
     return;
   }
+  const panel = $("workflowPanel"), form = node("div");
+  form.className = "requestForm reminderForm";
   const dates = node("div");
-  dates.append(dateField());
+  dates.className = "reminderDates";
   const reason = reasonField(uiText("要求修改或补交原因"));
-  $("workflowPanel").replaceChildren(
-    employees,
-    dates,
-    action(uiText("增加日期"), () => dates.append(dateField())),
-    reason,
-    action(uiText("发送给员工"), async () => {
-      check(
-        await db.rpc("assign_team_tasks", {
-          employees: checks.filter(field=>field.checked).map(field=>field.value),
-          dates: [...dates.children].map((input) => input.value),
-          reason: reason.value,
-        }),
-      );
-      $("workflowPanel").replaceChildren();
+  const dateInputs = () => [...dates.querySelectorAll("input")];
+  let sending = false, sent = false;
+  const cancel = action(uiText("取消"), async () => {
+    if (!form.canLeave()) return;
+    await openRecords(true);
+  }, "neutral");
+  const submit = action(uiText("发送通知"), async () => {
+    if (sending) return;
+    const chosen = checks.filter(field=>field.checked).map(field=>field.value);
+    const inputs = dateInputs(), values = inputs.map(input=>input.value);
+    if (!chosen.length || !inputs.every(input=>input.reportValidity())) return;
+    if (new Set(values).size !== values.length) throw Error(uiText("日期不能重复"));
+    sending = true;
+    try {
+      check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
+      sent = true;
+      await openRecords(true);
       msg(uiText("已通知员工"));
-    }, "primary"),
-  );
+    } finally { sending = false; sync(); }
+  }, "primary");
+  function sync() {
+    const inputs = dateInputs(), values = inputs.map(input=>input.value);
+    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || new Set(values).size!==values.length;
+    dates.querySelectorAll("button").forEach(button=>button.hidden=inputs.length===1);
+  }
+  function addDate() {
+    const row=node("div"), input=dateField();
+    row.className="reminderDateRow";
+    input.addEventListener("input",sync);
+    input.addEventListener("change",sync);
+    const remove=action(uiText("移除日期"),()=>{if(dateInputs().length>1){row.remove();sync();}},"danger");
+    remove.textContent="×";
+    remove.setAttribute("aria-label",uiText("移除日期"));
+    row.append(input,remove); dates.append(row); sync();
+  }
+  form.canLeave=()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||dateInputs().length>1||dateInputs().some(input=>input.value!==today())) || confirm(uiText("当前内容尚未提交，确定取消吗？")));
+  checks.forEach(field=>field.addEventListener("change",sync));
+  const hint=node("div",uiText("选择要求员工修改或补交的日期"));
+  hint.className="requestDateLabel";
+  const actions=node("div"); actions.className="reminderActions"; actions.append(cancel,submit);
+  form.append(employees,hint,dates,action(uiText("增加日期"),addDate),reason,actions);
+  panel.replaceChildren(form); addDate();
 }
 let activeRecordAction = "";
 function setTeamDisclosure(expanded) {
@@ -1908,7 +1936,7 @@ async function showRecordActions() {
   }
   if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
   if (me.is_leader && reportCapabilities.length) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
-  if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("发送任务"), assignTasks),recordAction("sent", uiText("已发送任务"), sentTasks));
+  if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
   if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
   if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
