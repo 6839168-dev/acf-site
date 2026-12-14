@@ -3,12 +3,12 @@
 button[data-variant] { min-height:40px; border-radius:8px; line-height:1.3; }
 button[data-variant="secondary"] { background:#fff; color:var(--ui-blue); border-color:#b8c7dc; }
 button[data-variant="neutral"], button[data-variant="icon"] { background:#fff; color:#475569; border-color:var(--ui-border); }
-button[data-variant="primary"], button[data-variant="navigation"][aria-pressed="true"], button[data-variant="navigation"][aria-expanded="true"] { background:var(--ui-blue); color:#fff; border-color:var(--ui-blue); }
+button[data-variant="primary"] { background:var(--ui-blue); color:#fff; border-color:var(--ui-blue); }
 button[data-variant="success"] { background:#fff; color:var(--ui-green); border-color:#86b99a; }
 button[data-variant="danger"] { background:#fff; color:var(--ui-red); border-color:#dcaaaa; }
 button[data-variant="danger-confirm"] { background:var(--ui-red); color:#fff; border-color:var(--ui-red); }
 button[data-variant="navigation"] { background:#fff; color:#334155; border-color:var(--ui-border); }
-button[data-variant="navigation"][aria-pressed="true"], button[data-variant="navigation"][aria-expanded="true"] { background:var(--ui-blue); color:#fff; }
+button[data-variant="navigation"][aria-pressed="true"], button[data-variant="navigation"][aria-expanded="true"] { background:var(--ui-blue); color:#fff; border-color:var(--ui-blue); }
 button[data-variant="icon"] { min-width:32px; padding:4px; font-size:18px; }
 button[data-variant]:disabled { opacity:.45; cursor:not-allowed; }
 button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-offset:2px; }
