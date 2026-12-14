@@ -526,7 +526,7 @@ async function load() {
   }
   if (seq !== loadSeq) return;
   names = localNames;
-  rows = list.flatMap(expandReport);
+  rows = list.sort((a,b)=>b.work_date.localeCompare(a.work_date)||Date.parse(a.effective_submitted_at ?? a.submitted_at)-Date.parse(b.effective_submitted_at ?? b.submitted_at)||a.user_id.localeCompare(b.user_id)).flatMap(expandReport);
   $("export").disabled = $("shareReport").disabled = !rows.length;
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
@@ -1356,6 +1356,7 @@ function expandReport(report) {
   return report.items.map((item) => ({
     ...item,
     work_date: report.work_date,
+    effective_submitted_at: report.effective_submitted_at ?? report.submitted_at,
     user_id: report.user_id,
   }));
 }
