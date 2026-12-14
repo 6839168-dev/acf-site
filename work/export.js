@@ -96,7 +96,7 @@ export function reportXlsx(records, from, to) {
 
   const mode = from === to ? "day" : "range",
     period = from === to ? from : from + "_" + to;
-  const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
   if (!rs.length) throw Error("该日期范围没有工作记录");
   const sheets = [];
   function makeSheet(name, widths, daily, build) {
