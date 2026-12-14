@@ -91,13 +91,15 @@ function renderOptions() {
   options("area", ["", ...settings.areas]);
   options("line", ["", ...settings.lines]);
   $("quick").replaceChildren();
+  const presetWords = new Set(["检查", "维修", "更换", "调整", "清理", "恢复正常"]);
   for (const w of prefs.quick_words ?? settings.quick_words) {
+    const label = prefs.quick_words == null && presetWords.has(w) ? uiText(w) : w;
     const b = document.createElement("button");
     b.type = "button";
     b.className = "secondary";
-    b.textContent = uiText(w);
+    b.textContent = label;
     b.onclick = () => {
-      $("job").value += ($("job").value ? " " : "") + uiText(w);
+      $("job").value += ($("job").value ? " " : "") + label;
     };
     $("quick").append(b);
   }
