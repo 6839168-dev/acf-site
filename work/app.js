@@ -5,6 +5,17 @@ import { reportXlsx } from "./export.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
 import { createReportManagement } from "./management.js";
 localizePage();
+// Native validation can be silent in embedded browsers; show a localized field-specific message.
+let invalidQueued=false;
+document.addEventListener("invalid",event=>{
+  const field=event.target;
+  if(invalidQueued || !field.closest("form")) return;
+  invalidQueued=true;
+  queueMicrotask(()=>{invalidQueued=false;});
+  const label=field.getAttribute("aria-label") || field.labels?.[0]?.textContent.trim().replace(/\s*\*\s*/g," ") || field.name || "";
+  msg((label?label+"：":"")+uiText(field.validity.valueMissing?"此项必填":"请检查输入格式或数值范围"));
+  field.focus();
+},true);
 const askConfirm=(message,variant="primary")=>confirmDialog(uiText("确认"),message,{cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),variant});
 async function askInput(message, initial="", type="text"){
   const field=document.createElement("input");
@@ -327,7 +338,7 @@ $("togglePassword").onclick = () => {
   b.setAttribute("aria-pressed", String(show));
   $("eyeSlash").style.display = show ? "" : "none";
 };
-let loginAttempt = 0;
+let loginAttempt = 0, loginBusy = false;
 function clearLoginHelp() {
   loginAttempt++;
   $("ownerRecovery").hidden = true;
@@ -335,7 +346,13 @@ function clearLoginHelp() {
 }
 $("loginForm").addEventListener("input", clearLoginHelp);
 $("loginForm").onsubmit = safe(async () => {
+  if(loginBusy) return;
+  loginBusy=true;
+  const button=$("loginForm").querySelector("button[type=submit],button:not([type])");
+  if(button) button.disabled=true;
+  try {
   clearLoginHelp();
+  msg(uiText("正在登录…"));
   const attempt = loginAttempt;
   const account = $("email").value.trim();
   const password = $("password").value;
@@ -355,6 +372,7 @@ $("loginForm").onsubmit = safe(async () => {
   hasTypedInput = false;
   await init();
   msg(uiText("登录成功"));
+  } finally {loginBusy=false;if(button) button.disabled=false;}
 });
 $("logout").onclick = safe(async () => {
   check(await db.auth.signOut());
@@ -1185,6 +1203,10 @@ async function invokeAccountFunction(name, body) {
   return r.data;
 }
 $("newEmployee").onsubmit = safe(async () => {
+  const button=$("newEmployee").querySelector("button");
+  if(button.disabled)return;
+  button.disabled=true;
+  try {
   await manage({
     action: "create",
     name: $("newName").value,
@@ -1201,6 +1223,7 @@ $("newEmployee").onsubmit = safe(async () => {
     console.error(e);
     msg(uiText("员工账号已创建，但列表刷新失败，请重新进入权限管理。"));
   }
+  } finally {button.disabled=false;}
 });
 $("changePassword").onclick = safe(async () => {
   const dialog=node("dialog"), form=node("form");
@@ -2099,6 +2122,7 @@ const management = createReportManagement({
       await verifier.auth.signOut({ scope: "local" });
     }
   },
+  onChanged: async () => { if(team && teamPermission("can_view_team_reports")) await load(); await pending(); },
   onReset: () => location.reload(),
 });
 $("manageRecycle").onclick = safe(() => openManagement("recycle"));
