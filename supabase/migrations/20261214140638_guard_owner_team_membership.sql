@@ -1,0 +1,3 @@
+create or replace function acf_private.guard_owner_team_membership() returns trigger language plpgsql security definer set search_path='' as $$ begin if exists(select 1 from acf_private.system_owner where user_id=new.employee_id or user_id=new.leader_id) then raise exception '总管理员不能加入员工上下级关系'; end if; return new; end $$;
+revoke all on function acf_private.guard_owner_team_membership() from public, anon, authenticated;
+create trigger guard_owner_team_membership before insert or update on public.team_members for each row execute function acf_private.guard_owner_team_membership();

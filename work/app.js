@@ -38,6 +38,7 @@ const $ = (id) => document.getElementById(id),
       String(d.getMonth() + 1).padStart(2, "0"),
       String(d.getDate()).padStart(2, "0"),
     ].join("-");
+let systemOwner = false;
 let me = null,
   edit = null,
   team = false,
@@ -258,10 +259,11 @@ async function init() {
     throw Error(uiText("账号尚未授权或已停用，请联系管理员"));
   }
   generation = check(await db.rpc("report_generation"));
-  const owner = check(await db.rpc("is_system_owner"));
+  const owner = systemOwner = check(await db.rpc("is_system_owner"));
   if (owner) me.can_write = true;
   $("manageReset").hidden = !owner;
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader?"领导":"员工")));
+  if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
   await loadSettings();
   const chosen=sessionStorage.getItem("acf.loginLanguage");
@@ -1864,6 +1866,7 @@ $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
   if (!me || document.hidden) return;
   const profile = check(await db.from("profiles").select("*").eq("id", me.id).maybeSingle());
+  if (profile && systemOwner) profile.can_write = true;
   if (!profile || ["active", "is_admin", "is_leader", "can_write", "can_view_team_reports",
     "can_approve_reports", "can_manage_reports"].some(key => profile[key] !== me[key])) {
     location.reload();
