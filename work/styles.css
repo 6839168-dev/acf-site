@@ -720,3 +720,7 @@ button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+.interfaceLanguage {display:flex;align-items:center;justify-content:flex-end;gap:.5rem}
+.interfaceLanguage select {width:auto;margin:0}
+nav {flex-wrap:wrap}
+button {overflow-wrap:anywhere}

@@ -200,11 +200,11 @@ export function reportXlsx(records, from, to) {
       if (!people.has(key)) people.set(key, []);
       people.get(key).push(r);
     }
-    makeSheet("期间汇总", [24, 14, 14, 14, 14, 14], false, (row) => {
+    makeSheet("汇总 · Summary · Resumen", [24, 14, 14, 14, 14, 14], false, (row) => {
       row(
-        ["姓名", "记录天数", "工作项数", "总工时", "已完成", "其他状态"],
+        ["姓名\nName\nNombre", "记录天数\nDays logged\nDías registrados", "工作项数\nItems\nEntradas", "总工时\nTotal hours\nHoras totales", "已完成\nCompleted\nCompletados", "其他状态\nOther\nOtros"],
         2,
-        30,
+        62,
       );
       for (const items of people.values()) {
         const done = items.filter(
@@ -228,7 +228,7 @@ export function reportXlsx(records, from, to) {
       ).length;
       row(
         [
-          "合计（人次天）",
+          "合计（人次天）\nTotal (person-days)\nTotal (días-persona)",
           [...people.values()].reduce(
             (a, x) => a + new Set(x.map((r) => r.date)).size,
             0,
@@ -239,24 +239,24 @@ export function reportXlsx(records, from, to) {
           rs.length - done,
         ],
         2,
-        30,
+        62,
       );
     });
-    makeSheet("工作明细", [15, 22, 9, 16, 10, 65, 12, 15, 30], false, (row) => {
+    makeSheet("明细 · Details · Detalles", [15, 22, 9, 16, 10, 65, 12, 15, 30], false, (row) => {
       row(
         [
-          "日期",
-          "姓名",
-          "班次",
-          "工序",
-          "线号",
-          "工作内容",
-          "工时",
-          "完成情况",
-          "备注",
+          "日期\nDate\nFecha",
+          "姓名\nName\nNombre",
+          "班次\nShift\nTurno",
+          "工序\nProcess\nProceso",
+          "线号\nLine\nLínea",
+          "工作内容\nWork performed\nTrabajo realizado",
+          "工时\nHours\nHoras",
+          "完成情况\nStatus\nEstado",
+          "备注\nNotes\nNotas",
         ],
         2,
-        30,
+        62,
       );
       for (const r of rs.flatMap(printRows))
         row(
@@ -265,7 +265,7 @@ export function reportXlsx(records, from, to) {
             r.person,
             r.shift,
             r.area,
-            r.line === "无" ? "" : r.line,
+            r.line,
             r.job,
             r.continuation ? "" : hours(r),
             r.status,
@@ -347,8 +347,8 @@ export function reportXlsx(records, from, to) {
     }
     const ordered = [...people.values()].flat(),
       names = [...people.values()].map(group => group[0].person).join("、"),
-      infoHeight = Math.max(28, Math.ceil(names.length / 32) * 16),
-      budget = Math.max(380, 640 - infoHeight),
+      infoHeight = Math.max(50, Math.ceil(names.length / 32) * 16),
+      budget = Math.max(380, 590 - infoHeight),
       pages = [];
     let page = [],
       used = 0;
@@ -369,28 +369,28 @@ export function reportXlsx(records, from, to) {
         " · 周" + "日一二三四五六"[new Date(date + "T12:00:00").getDay()];
     makeSheet(
       date,
-      [5, 14, 7, 13, 9, 62, 10, 12, 14],
+      [7, 14, 9, 13, 10, 55, 11, 12, 14],
       true,
       (row, merges, breaks, rows) => {
         let seq = 0;
         for (let p = 0; p < pages.length; p++) {
           let i = rows.length + 1;
           row(
-            ["Mechatronics Technician Daily Work Report\n机电工工作日报表"],
+            ["机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento"],
             3,
-            38,
+            58,
           );
           merges.push("A" + i + ":I" + i);
           i++;
           row(
             [
-              "Name / 姓名",
+              "姓名\nName\nNombre",
               "",
               names,
               "",
               "",
               "",
-              "Date / 日期",
+              "日期\nDate\nFecha",
               formatted + weekday,
             ],
             [2, 2, 4, 4, 4, 4, 2, 2, 2],
@@ -403,18 +403,18 @@ export function reportXlsx(records, from, to) {
           );
           row(
             [
-              "No.\n序号",
-              "Name\n姓名",
-              "Shift\n班次",
-              "Work Station\n工序",
-              "Line No.\n生产线编号",
-              "Job Description\n工作内容",
-              "Work Duration\n工作时长",
-              "Progress Report\n完成情况",
-              "Notes\n备注",
+              "序号\nNo.\nN.º",
+              "姓名\nName\nNombre",
+              "班次\nShift\nTurno",
+              "工序\nProcess\nProceso",
+              "线号\nLine\nLínea",
+              "工作内容\nWork performed\nTrabajo realizado",
+              "工时\nHours\nHoras",
+              "完成情况\nStatus\nEstado",
+              "备注\nNotes\nNotas",
             ],
             2,
-            34,
+            62,
           );
           let remaining = budget;
           for (const { r, h } of pages[p]) {
@@ -424,7 +424,7 @@ export function reportXlsx(records, from, to) {
                 r.person,
                 r.shift,
                 r.area,
-                r.line === "无" ? "" : r.line,
+                r.line,
                 r.job,
                 r.continuation ? "" : hours(r),
                 r.status,
@@ -442,7 +442,7 @@ export function reportXlsx(records, from, to) {
           }
           i = rows.length + 1;
           row(
-            [formatted + " / 共" + pages.length + "页 / 第" + (p + 1) + "页"],
+            [formatted + " · 页 / Page / Página " + (p + 1) + " / " + pages.length],
             5,
             22,
           );

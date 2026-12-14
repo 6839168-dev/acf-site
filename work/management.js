@@ -1,3 +1,4 @@
+import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
   profile,
@@ -14,19 +15,19 @@ export function createReportManagement({
 }) {
   const panel = document.getElementById("managementPanel");
   const operations = {
-    delete_item: "删除明细",
-    delete_report: "删除报表",
-    delete_batch: "批量删除",
-    clear_scope: "清空筛选范围",
-    restore: "恢复",
-    purge: "永久删除",
-    catalog_cleanup: "清理关联测试资料",
-    clear_bin: "清空回收站",
-    expire: "到期清理",
-    reset: "重置报表",
-    reset_system: "重置系统",
-    grant_management: "授予报表管理权限",
-    revoke_management: "取消报表管理权限",
+    delete_item: uiText("删除明细"),
+    delete_report: uiText("删除报表"),
+    delete_batch: uiText("批量删除"),
+    clear_scope: uiText("清空筛选范围"),
+    restore: uiText("恢复"),
+    purge: uiText("永久删除"),
+    catalog_cleanup: uiText("清理关联测试资料"),
+    clear_bin: uiText("清空回收站"),
+    expire: uiText("到期清理"),
+    reset: uiText("重置报表"),
+    reset_system: uiText("重置系统"),
+    grant_management: uiText("授予报表管理权限"),
+    revoke_management: uiText("取消报表管理权限"),
   };
   const employees = new Map();
   let sequence = 0;
@@ -66,11 +67,11 @@ export function createReportManagement({
   function confirmation(
     title,
     description,
-    { reason, fields = [], label = "确认" } = {},
+    { reason, fields = [], label = uiText("确认") } = {},
   ) {
     const dialog = node("dialog"),
       form = node("form"),
-      cancel = node("button", "取消"),
+      cancel = node("button", uiText("取消")),
       submit = node("button", label);
     form.method = "dialog";
     cancel.type = "button";
@@ -105,19 +106,19 @@ export function createReportManagement({
     const dates = rows.map((row) => row.work_date).sort();
     const items = rows.flatMap((row) => row.items);
     return (
-      "涉及 " +
+      uiText("涉及 ") +
       new Set(rows.map((row) => row.user_id)).size +
-      " 位员工，" +
+      uiText(" 位员工，") +
       dates[0] +
-      " 至 " +
+      uiText(" 至 ") +
       dates.at(-1) +
-      "，共 " +
+      uiText("，共 ") +
       rows.length +
-      " 份报表、" +
+      uiText(" 份报表、") +
       items.length +
-      " 项、" +
+      uiText(" 项、") +
       Number(items.reduce((n, item) => n + Number(item.hours), 0).toFixed(2)) +
-      " 小时。"
+      uiText(" 小时。")
     );
   }
   async function deleteReports(
@@ -126,16 +127,16 @@ export function createReportManagement({
     { index = null, scope = false } = {},
   ) {
     if (!rows.length) return;
-    const reason = reasonField("删除原因");
+    const reason = reasonField(uiText("删除原因"));
     const selected =
       index === null
         ? rows
         : rows.map((row) => ({ ...row, items: [row.items[index]] }));
     if (
       !(await confirmation(
-        scope ? "清空当前筛选范围" : "移入回收站",
-        summary(selected) + " 可在30天内恢复。",
-        { reason, label: "确认删除" },
+        scope ? uiText("清空当前筛选范围") : uiText("移入回收站"),
+        summary(selected) + uiText(" 可在30天内恢复。"),
+        { reason, label: uiText("确认删除") },
       ))
     )
       return;
@@ -151,7 +152,7 @@ export function createReportManagement({
         scope_action: scope ? "scope" : "selection",
       }),
     );
-    notify("已移入回收站");
+    notify(uiText("已移入回收站"));
     await refresh();
   }
   function selectionControls(rows, render, commands) {
@@ -167,18 +168,18 @@ export function createReportManagement({
       buttons.forEach((button) => (button.disabled = !selected().length));
     }
     toolbar.append(
-      action("全选当前结果", () => {
+      action(uiText("全选当前结果"), () => {
         checks.forEach((field) => (field.checked = true));
         sync();
       }),
-      action("取消全选", () => {
+      action(uiText("取消全选"), () => {
         checks.forEach((field) => (field.checked = false));
         sync();
       }),
       ...buttons,
     );
     rows.forEach((row) => {
-      const field = checkbox("选择 " + row.work_date);
+      const field = checkbox(uiText("选择 ") + row.work_date);
       field.onchange = sync;
       checks.set(row, field);
       const card = node("article");
@@ -188,16 +189,16 @@ export function createReportManagement({
       list.append(card);
     });
     sync();
-    if (!rows.length) list.append(node("p", "暂无记录"));
+    if (!rows.length) list.append(node("p", uiText("暂无记录")));
     return [toolbar, list];
   }
   function toolbar() {
     const nav = node("div");
     nav.className = "managementTools";
-    if (teamPermission("can_manage_reports")) nav.append(action("正式报表", open));
-    if (teamPermission("can_read_logs")) nav.append(action("操作日志", logs));
-    if (!profile().is_admin && teamPermission("can_purge_reports")) nav.append(action("永久删除", purgePanel));
-    if (teamPermission("can_restore_reports")) nav.append(action("回收站", recycle));
+    if (teamPermission("can_manage_reports")) nav.append(action(uiText("正式报表"), open));
+    if (teamPermission("can_read_logs")) nav.append(action(uiText("操作日志"), logs));
+    if (!profile().is_admin && teamPermission("can_purge_reports")) nav.append(action(uiText("永久删除"), purgePanel));
+    if (teamPermission("can_restore_reports")) nav.append(action(uiText("回收站"), recycle));
     return nav;
   }
   async function readEmployees() {
@@ -210,22 +211,22 @@ export function createReportManagement({
         employees.set(person.id, person.display_name);
   }
   const name = (row) =>
-    employees.get(row.user_id) || row.employee_name || "员工";
+    employees.get(row.user_id) || row.employee_name || uiText("员工");
   async function open() {
-    const body = section("报表管理");
+    const body = section(uiText("报表管理"));
     await readEmployees();
     if (!body.isConnected) return;
-    const employee = select("员工", [["", "全部员工"], ...employees]);
-    const mode = select("日期筛选", [
-      ["current", "当前月份"],
-      ["month", "指定月份"],
-      ["day", "指定日期"],
-      ["range", "指定日期范围"],
-      ["all", "全部日期"],
+    const employee = select(uiText("员工"), [["", uiText("全部员工")], ...employees]);
+    const mode = select(uiText("日期筛选"), [
+      ["current", uiText("当前月份")],
+      ["month", uiText("指定月份")],
+      ["day", uiText("指定日期")],
+      ["range", uiText("指定日期范围")],
+      ["all", uiText("全部日期")],
     ]);
-    const month = input("month", "月份", today().slice(0, 7)),
-      start = input("date", "起始日期", today()),
-      end = input("date", "结束日期", today());
+    const month = input("month", uiText("月份"), today().slice(0, 7)),
+      start = input("date", uiText("起始日期"), today()),
+      end = input("date", uiText("结束日期"), today());
     const filters = node("div"),
       results = node("div");
     filters.className = "managementFilters";
@@ -236,7 +237,7 @@ export function createReportManagement({
       month.hidden = mode.value !== "month";
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
-      results.replaceChildren(node("p", "加载中…"));
+      results.replaceChildren(node("p", uiText("加载中…")));
       let query = db
         .rpc("manageable_work_reports")
         .select("*")
@@ -248,7 +249,7 @@ export function createReportManagement({
         const value =
           mode.value === "month" ? month.value : today().slice(0, 7);
         if (!value) {
-          results.textContent = "请选择月份";
+          results.textContent = uiText("请选择月份");
           return;
         }
         const [year, m] = value.split("-").map(Number);
@@ -258,14 +259,14 @@ export function createReportManagement({
       } else if (["day", "range"].includes(mode.value)) {
         const last = mode.value === "day" ? start.value : end.value;
         if (!start.value || !last || start.value > last) {
-          results.textContent = "请选择有效日期范围";
+          results.textContent = uiText("请选择有效日期范围");
           return;
         }
         query = query.gte("work_date", start.value).lte("work_date", last);
       }
       const rows = await pages(query);
       if (request !== sequence || !body.isConnected) return;
-      const clear = action("清空当前筛选范围", () =>
+      const clear = action(uiText("清空当前筛选范围"), () =>
         deleteReports(rows, refresh, { scope: true }),
       );
       clear.disabled = !rows.length;
@@ -277,13 +278,13 @@ export function createReportManagement({
           );
           card.append(
             node("strong", name(row) + " · " + row.work_date),
-            node("small", row.items.length + "项，" + hours + "小时"),
+            node("small", row.items.length + uiText("项，") + hours + uiText("小时")),
           );
           const detail = node("div");
           detail.hidden = true;
           detail.className = "managementDetail";
           card.append(
-            action("查看", () => {
+            action(uiText("查看"), () => {
               detail.hidden = !detail.hidden;
               if (detail.hidden) return;
               detail.replaceChildren();
@@ -292,32 +293,32 @@ export function createReportManagement({
                 .querySelectorAll(".recordItem")
                 .forEach((item, index) =>
                   item.append(
-                    action("删除此项", () =>
+                    action(uiText("删除此项"), () =>
                       deleteReports([row], refresh, { index }),
                     ),
                   ),
                 );
             }),
-            action("删除", () => deleteReports([row], refresh)),
+            action(uiText("删除"), () => deleteReports([row], refresh)),
             detail,
           );
         },
-        [["批量删除", (selected) => deleteReports(selected, refresh)]],
+        [[uiText("批量删除"), (selected) => deleteReports(selected, refresh)]],
       );
       results.replaceChildren(controls, clear, list);
     }
     for (const field of [employee, mode, month, start, end])
-      field.onchange = () => refresh().catch((error) => notify(error.message));
+      field.onchange = () => refresh().catch((error) => notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")));
     await refresh();
   }
   async function restore(rows) {
-    if (!(await confirmation("恢复所选记录", summary(rows)))) return;
+    if (!(await confirmation(uiText("恢复所选记录"), summary(rows)))) return;
     check(
       await db.rpc("restore_work_reports", {
         targets: rows.map((row) => ({ id: row.id })),
       }),
     );
-    notify("已恢复");
+    notify(uiText("已恢复"));
     await recycle();
   }
   async function reconcile(row, container) {
@@ -326,16 +327,16 @@ export function createReportManagement({
         .rpc("restore_current_report", {entry_id:row.id})
         .maybeSingle(),
     );
-    container.replaceChildren(node("strong", "当前有效报表"));
+    container.replaceChildren(node("strong", uiText("当前有效报表")));
     if (current) renderReport(container, current, name(row));
-    else container.append(node("p", "该日期暂无有效报表"));
+    else container.append(node("p", uiText("该日期暂无有效报表")));
     container.append(
-      node("p", "请选择要追加的回收项目。已存在的相同项目不能重复追加。"),
+      node("p", uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
     );
     const choices = [];
     row.items.forEach((item, index) => {
       const label = node("label");
-      const field = checkbox("恢复第" + (index + 1) + "项");
+      const field = checkbox(uiText("恢复第") + (index + 1) + uiText("项"));
       field.disabled =
         current?.items.some((existing) =>
           Object.keys(item).every((key) => item[key] === existing[key]),
@@ -344,18 +345,18 @@ export function createReportManagement({
         field,
         node(
           "span",
-          index + 1 + "、" + item.job + (field.disabled ? "（已存在）" : ""),
+          index + 1 + "、" + item.job + (field.disabled ? uiText("（已存在）") : ""),
         ),
       );
       container.append(label);
       choices.push(field);
     });
     container.append(
-      action("确认追加所选项目", async () => {
+      action(uiText("确认追加所选项目"), async () => {
         const positions = choices.flatMap((field, i) =>
           field.checked ? [i] : [],
         );
-        if (!positions.length) throw Error("请选择要恢复的项目");
+        if (!positions.length) throw Error(uiText("请选择要恢复的项目"));
         check(
           await db.rpc("restore_work_reports", {
             targets: [
@@ -375,8 +376,8 @@ export function createReportManagement({
     if (
       !rows.length ||
       !(await confirmation(
-        all ? "清空回收站" : "永久删除",
-        "将永久移除 " + rows.length + " 条回收记录，此操作不可恢复。",
+        all ? uiText("清空回收站") : uiText("永久删除"),
+        uiText("将永久移除 ") + rows.length + uiText(" 条回收记录，此操作不可恢复。"),
       ))
     )
       return;
@@ -390,16 +391,16 @@ export function createReportManagement({
     else await purgePanel();
   }
   async function purgePanel() {
-    const body = section("永久删除回收记录");
+    const body = section(uiText("永久删除回收记录"));
     const rows = await pages(db.rpc("purgeable_recycle_entries").order("deleted_at", {ascending:false}).order("id"));
     if (!body.isConnected) return;
     const [controls,list] = selectionControls(rows,(card,row)=>{
       renderReport(card,row,row.employee_name);
-    },[["永久删除所选",purge]]);
+    },[[uiText("永久删除所选"),purge]]);
     body.append(toolbar(),controls,list);
   }
   async function recycle() {
-    const body = section("报表回收站");
+    const body = section(uiText("报表回收站"));
     await readEmployees();
     const rows = await pages(
       db
@@ -409,8 +410,8 @@ export function createReportManagement({
         .order("id"),
     );
     if (!body.isConnected) return;
-    const commands = [["恢复所选", restore]];
-    if (profile().is_admin) commands.push(["永久删除所选", purge]);
+    const commands = [[uiText("恢复所选"), restore]];
+    if (profile().is_admin) commands.push([uiText("永久删除所选"), purge]);
     const [controls, list] = selectionControls(
       rows,
       (card, row) => {
@@ -419,33 +420,33 @@ export function createReportManagement({
           node(
             "small",
             row.deleted_by_name +
-              " 删除于 " +
-              new Date(row.deleted_at).toLocaleString(),
+              uiText(" 删除于 ") +
+              new Date(row.deleted_at).toLocaleString(language),
           ),
         );
         if (row.deletion_reason)
-          card.append(node("p", "删除原因：" + row.deletion_reason));
+          card.append(node("p", uiText("删除原因：") + row.deletion_reason));
         const detail = node("div");
         detail.className = "managementDetail";
         renderReport(detail, row, name(row));
         const conflict = node("div");
         card.append(
           detail,
-          action("恢复", () => restore([row])),
-          action("核对冲突", () => reconcile(row, conflict)),
+          action(uiText("恢复"), () => restore([row])),
+          action(uiText("核对冲突"), () => reconcile(row, conflict)),
           conflict,
         );
         if (profile().is_admin)
-          card.append(action("永久删除", () => purge([row])));
+          card.append(action(uiText("永久删除"), () => purge([row])));
       },
       commands,
     );
     body.append(toolbar(), controls, list);
     if (profile().is_admin && rows.length)
-      body.append(action("清空回收站", () => purge(rows, true)));
+      body.append(action(uiText("清空回收站"), () => purge(rows, true)));
   }
   async function logs() {
-    const body = section("报表管理操作日志");
+    const body = section(uiText("报表管理操作日志"));
     body.append(toolbar());
     const rows = await pages(
       db
@@ -454,7 +455,7 @@ export function createReportManagement({
         .order("id", { ascending: false }),
     );
     if (!body.isConnected) return;
-    if (!rows.length) body.append(node("p", "暂无操作记录"));
+    if (!rows.length) body.append(node("p", uiText("暂无操作记录")));
     for (const row of rows) {
       const entry = node("article");
       entry.append(
@@ -463,8 +464,8 @@ export function createReportManagement({
           "p",
           row.actor_name +
             " · " +
-            new Date(row.occurred_at).toLocaleString() +
-            " · 成功",
+            new Date(row.occurred_at).toLocaleString(language) +
+            uiText(" · 成功"),
         ),
       );
       if (row.employee_name)
@@ -479,11 +480,11 @@ export function createReportManagement({
           node(
             "small",
             row.report_count +
-              "份，" +
+              uiText("份，") +
               row.item_count +
-              "项，" +
+              uiText("项，") +
               Number(row.total_hours) +
-              "小时",
+              uiText("小时"),
           ),
         );
       if (row.reason) entry.append(node("p", row.reason));
@@ -493,37 +494,37 @@ export function createReportManagement({
   async function reset() {
     const ticket = check(await db.rpc("preview_report_reset")),
       counts = ticket.counts;
-    const password = input("password", "管理员密码"),
-      phrase = input("text", "确认重置");
-    password.placeholder = "管理员密码";
+    const password = input("password", uiText("管理员密码")),
+      phrase = input("text", uiText("确认重置"));
+    password.placeholder = uiText("管理员密码");
     password.autocomplete = "current-password";
-    phrase.placeholder = "输入“确认重置”";
+    phrase.placeholder = uiText("输入“确认重置”");
     const text =
-      "将清除 " +
+      uiText("将清除 ") +
       counts.reports +
-      " 份正式报表、" +
+      uiText(" 份正式报表、") +
       counts.items +
-      " 项工作、" +
+      uiText(" 项工作、") +
       counts.drafts +
-      " 条草稿、" +
+      uiText(" 条草稿、") +
       counts.requests +
-      " 条申请、" +
+      uiText(" 条申请、") +
       counts.tasks +
-      " 项任务、" +
+      uiText(" 项任务、") +
       counts.versions +
-      " 个版本及 " +
+      uiText(" 个版本及 ") +
       counts.recycled +
-      " 条回收记录。重置不可恢复。账号、设置及管理日志保留。";
+      uiText(" 条回收记录。重置不可恢复。账号、设置及管理日志保留。");
     if (
-      !(await confirmation("重置报表系统", text, {
+      !(await confirmation(uiText("重置报表系统"), text, {
         fields: [password, phrase],
-        label: "验证身份并重置",
+        label: uiText("验证身份并重置"),
       }))
     )
       return;
-    if (phrase.value !== "确认重置" || !password.value)
-      throw Error("请输入管理员密码及“确认重置”");
-    await reauthenticate(password.value, ticket.challenge, phrase.value);
+    if (phrase.value !== uiText("确认重置") || !password.value)
+      throw Error(uiText("请输入管理员密码及“确认重置”"));
+    await reauthenticate(password.value, ticket.challenge, "确认重置");
     password.value = "";
     onReset();
   }
