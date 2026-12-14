@@ -133,14 +133,17 @@ function wordMode() {
   $("customLabel").hidden = $("wordMode").value !== "custom";
 }
 $("wordMode").onchange = wordMode;
+function hasManagementRole() {
+  return systemOwner || me.is_admin || me.is_leader || reportCapabilities.some(permission => Object.hasOwn(reportLabels, permission) && permission !== "can_write");
+}
 function applyPersonalNavigation() {
-  const manager = me.is_admin || me.is_leader || systemOwner || reportCapabilities.length > 0;
+  const manager = hasManagementRole();
   $("entryTab").hidden = !me.can_write || (manager && prefs.show_work_entry === false);
   $("recordsTab").hidden = manager && prefs.show_my_records === false;
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
-  $("navigationPreferences").hidden = !(me.is_admin || me.is_leader || systemOwner || reportCapabilities.length > 0);
+  $("navigationPreferences").hidden = !(hasManagementRole());
   $("showWorkEntry").checked = prefs.show_work_entry !== false;
   $("showMyRecords").checked = prefs.show_my_records !== false;
   $("defaultShift").value = prefs.default_shift;
@@ -321,7 +324,7 @@ async function init() {
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   const identityRole = $("personalIdentity").children[1];
-  identityRole.textContent = uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader||reportCapabilities.length?"领导":"员工");
+  identityRole.textContent = uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":hasManagementRole()?"领导":"员工");
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   applyPersonalNavigation();
