@@ -28,3 +28,12 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 .managementSelection input { width:auto; margin:0; }
 .managementSelection button { margin:0; }
 .managementScope { border-top:1px solid #e5e7eb; margin-top:12px; padding-top:10px; text-align:center; }
+
+#recordActionGroup.uiDisclosure { border:1px solid #cbd5e1; border-radius:12px; padding:10px; }
+#recordActionGroup.uiDisclosure.expanded { border-color:var(--ui-blue); }
+#recordActionGroup #teamActionToggle { width:100%; margin:0; display:flex; align-items:center; gap:8px; text-align:left; background:#fff; color:#334155; border:0; padding:4px; }
+#teamActionToggle[hidden], #recordActions[hidden], #teamActionCount[hidden] { display:none!important; }
+#teamActionToggle .disclosureArrow { margin-left:auto; }
+#teamActionToggle[aria-expanded="true"] .disclosureArrow { transform:rotate(180deg); }
+#teamActionCount { background:#dc2626; color:#fff; border-radius:999px; padding:2px 8px; margin-left:auto; }
+#teamActionToggle[aria-expanded="true"] + #recordActions { margin-top:10px; }
