@@ -9,12 +9,13 @@ localizePage();
 let invalidQueued=false;
 document.addEventListener("invalid",event=>{
   const field=event.target;
-  if(invalidQueued || !field.closest("form")) return;
+  if(!field.closest("form")) return;
+  field.setAttribute("aria-invalid","true");
+  if(invalidQueued) return;
   invalidQueued=true;
   queueMicrotask(()=>{invalidQueued=false;});
   const label=field.getAttribute("aria-label") || field.labels?.[0]?.textContent.trim().replace(/\s*\*\s*/g," ") || field.name || "";
   msg((label?label+"：":"")+uiText(field.validity.valueMissing?"此项必填":"请检查输入格式或数值范围"));
-  field.setAttribute("aria-invalid","true");
   field.focus();
   field.scrollIntoView({block:"nearest"});
 },true);
@@ -1211,12 +1212,15 @@ async function invokeAccountFunction(name, body) {
 $("newEmployee").onsubmit = safe(async () => {
   const button=$("newEmployee").querySelector("button");
   if(button.disabled)return;
+  const accountField=$("newEmail");
+  accountField.value=accountField.value.trim();
+  if(!accountField.reportValidity()) return;
   button.disabled=true;
   try {
   await manage({
     action: "create",
     name: $("newName").value,
-    account: $("newEmail").value,
+    account: $("newEmail").value.trim(),
     team: me.is_admin ? null : $("creationTeam").value,
     password: $("newPassword").value,
   });
