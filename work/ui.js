@@ -6,10 +6,15 @@ export function createAction(label, handler, safe, variant = "secondary") {
   const button = styleButton(document.createElement("button"), variant);
   button.type = "button";
   button.textContent = label;
+  let busy = false;
   button.onclick = safe(async () => {
-    if (button.disabled) return;
-    button.disabled = true;
-    try { await handler(); } finally { button.disabled = false; }
+    if (button.disabled || busy) return;
+    busy = true;
+    button.setAttribute("aria-busy", "true");
+    try { await handler(); } finally {
+      busy = false;
+      button.removeAttribute("aria-busy");
+    }
   });
   return button;
 }
