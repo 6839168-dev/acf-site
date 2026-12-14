@@ -421,7 +421,7 @@ const copyDate = (d) => {
     const [y, m, day] = d.split("-");
     return m + "/" + day + "/" + y;
   },
-  fmtDate = (d) => language==="zh-CN" ? copyDate(d) : new Intl.DateTimeFormat(language,{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z")),
+  fmtDate = (d) => copyDate(d),
   fmtHours = (n) => String(Math.round(Number(n) * 100) / 100),
   sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
 let filterMode = "month",
@@ -531,6 +531,8 @@ async function load() {
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
   if (isTeam) {
+    $("total").textContent = uiText("共记录")+new Set(rows.map(r=>r.work_date)).size+uiText("天，")+ $("total").textContent;
+    const summary = $("total").textContent;
     const completed = rows.filter(r => r.status === "完成").length;
     $("total").append(node("div", uiText("完成 ") + completed + uiText("项，未完成 ") + (rows.length - completed) + uiText("项")));
     const grouped = new Map();
@@ -540,6 +542,9 @@ async function load() {
     }
     for (const [id, items] of grouped)
       $("total").append(node("div", (names[id] || id) + uiText("：共") + items.length + uiText("项，共") + sumHours(items) + uiText("小时")));
+    const details=node("details"), heading=node("summary",summary);
+    details.append(heading,...$("total").children);
+    $("total").replaceChildren(details);
   }
   renderDays($("items"), rows, isTeam);
   } catch (error) {
