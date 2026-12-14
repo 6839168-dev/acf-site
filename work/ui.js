@@ -10,11 +10,11 @@ export function createAction(label, handler, safe, variant = "secondary") {
   button.onclick = safe(async () => {
     if (button.disabled || busy) return;
     busy = true;
-    button.disabled = true;
+    button.setAttribute("aria-disabled", "true");
     button.setAttribute("aria-busy", "true");
     try { await handler(); } finally {
       busy = false;
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
       button.removeAttribute("aria-busy");
     }
   });
