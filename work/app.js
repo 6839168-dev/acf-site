@@ -134,13 +134,13 @@ function wordMode() {
 }
 $("wordMode").onchange = wordMode;
 function applyPersonalNavigation() {
-  const manager = me.is_admin || me.is_leader || systemOwner;
+  const manager = me.is_admin || me.is_leader || systemOwner || reportCapabilities.length > 0;
   $("entryTab").hidden = !me.can_write || (manager && prefs.show_work_entry === false);
   $("recordsTab").hidden = manager && prefs.show_my_records === false;
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
-  $("navigationPreferences").hidden = !(me.is_admin || me.is_leader || systemOwner);
+  $("navigationPreferences").hidden = !(me.is_admin || me.is_leader || systemOwner || reportCapabilities.length > 0);
   $("showWorkEntry").checked = prefs.show_work_entry !== false;
   $("showMyRecords").checked = prefs.show_my_records !== false;
   $("defaultShift").value = prefs.default_shift;
@@ -226,7 +226,7 @@ function safe(fn) {
     }
   };
 }
-function view(id) {
+function view(id, refresh = true) {
   for (const k of ["entry", "records", "admin", "preferences"])
     $(k).hidden = k !== id;
   for (const [k, v] of Object.entries({
@@ -239,7 +239,7 @@ function view(id) {
       "current",
       v === (id === "records" && team ? "team" : id),
     );
-  if (id === "entry") refreshDaily();
+  if (id === "entry" && refresh) refreshDaily();
 }
 function syncEntryDate(preferred = $("date").value) {
   const current = $("date");
@@ -324,7 +324,7 @@ async function init() {
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   applyPersonalNavigation();
   reset();
-  if (!$("entryTab").hidden) { view("entry"); await refreshDaily(); }
+  if (!$("entryTab").hidden) { view("entry", false); await refreshDaily(); }
   else if (!$("recordsTab").hidden) await openRecords(false);
   else if (!$("teamTab").hidden) await openRecords(true);
   else await loadAdmin();
@@ -1662,6 +1662,7 @@ async function requestEditor(date, previous) {
     if (submit.disabled) return;
     submit.disabled = cancel.disabled = true;
     try {
+      if (!await askConfirm(submit.textContent)) return;
       await sendRequest(
         date,
         base,
@@ -1859,6 +1860,7 @@ async function editDelegations(destination) {
   const labels = reportLabels;
   function field(label, choices) {
     const container = node("label",label), select = node("select");
+    select.add(new Option("—",""));
     for (const [id,name] of choices) select.add(new Option(name,id));
     container.append(select); panel.append(container); return select;
   }
@@ -1875,6 +1877,7 @@ async function editDelegations(destination) {
     check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:globalChoice()?recipient.value:subject.value,
       capability:permission.value,enabled:true}));
     await editDelegations(panel);
+    msg(uiText("权限已保存"));
   });
   function syncGrant(){
     const previous=subject.value;
@@ -1893,8 +1896,9 @@ async function editDelegations(destination) {
   for(const grant of grants){
     const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
     line.append(action(uiText("收回"),async()=>{
-      check(await db.rpc("set_report_delegation",{...grant,enabled:false}));
+      check(await db.rpc("set_report_delegation",{recipient:grant.recipient,subject:grant.subject,capability:grant.capability,enabled:false}));
       await editDelegations(panel);
+      msg(uiText("权限已保存"));
     }));
     panel.append(line);
   }
