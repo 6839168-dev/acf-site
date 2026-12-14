@@ -1,7 +1,5 @@
 -- Run only on an empty, isolated test database. This test exercises system reset.
 begin;
--- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
-alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 do $$begin
  if exists(select from public.profiles) or exists(select from auth.users) then
    raise exception '系统重置测试仅允许在无账号的隔离数据库运行';
@@ -10,7 +8,7 @@ end $$;
 create temporary table actors(employee uuid,leader uuid,outsider uuid,admin_id uuid,session_id uuid,d date,items jsonb);
 insert into actors select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today(),
  '[{"shift":"日班","area":"","line":"","job":"first","hours":2,"status":"完成","note":""},{"shift":"日班","area":"","line":"","job":"second","hours":3,"status":"完成","note":""}]'::jsonb;
-insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id]) from actors;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select unnest(array[employee,leader,outsider,admin_id]) from actors) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,is_admin) select employee,'test employee',false,false from actors union all select leader,'test supervisor',true,false from actors union all select outsider,'test outsider',true,false from actors union all select admin_id,'test administrator',false,true from actors;
 insert into acf_private.system_owner(user_id) select admin_id from actors;
 insert into public.team_members select leader,employee from actors;

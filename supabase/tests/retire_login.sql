@@ -1,6 +1,4 @@
 begin;
--- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
-alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table retirement_test(boss uuid,employee uuid,replacement uuid,d date);
 insert into retirement_test select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
 grant select on retirement_test to authenticated;

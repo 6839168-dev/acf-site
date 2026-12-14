@@ -1,10 +1,8 @@
 begin;
--- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
-alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 do $$
 declare boss uuid=gen_random_uuid(); a uuid=gen_random_uuid(); b uuid=gen_random_uuid(); outsider uuid=gen_random_uuid(); d date=acf_private.factory_today();
 begin
- insert into auth.users(id) values(boss),(a),(b),(outsider);
+ insert into auth.users(id,email) select id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (values(boss),(a),(b),(outsider)) as fixture_users(id);
  insert into public.profiles(id,display_name,is_leader,can_assign_tasks)
  select id,'测试',id=boss,id=boss from unnest(array[boss,a,b,outsider]) id;
  insert into public.team_members values(boss,a),(boss,b);

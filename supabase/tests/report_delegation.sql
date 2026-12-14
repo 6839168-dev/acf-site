@@ -1,9 +1,7 @@
 begin;
--- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
-alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table team(l1 uuid,l2 uuid,staff uuid,subject uuid);
 insert into team select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid();
-insert into auth.users(id) select unnest(array[l1,l2,staff,subject]) from team;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select unnest(array[l1,l2,staff,subject]) from team) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,can_view_team_reports)
  select id,'QA',id in(l1,l2),id in(l1,l2) from team cross join lateral unnest(array[l1,l2,staff,subject]) id;
 insert into public.team_members select l,e from team cross join lateral unnest(array[l1,l2]) l

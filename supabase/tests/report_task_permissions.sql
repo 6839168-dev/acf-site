@@ -1,10 +1,8 @@
 begin;
--- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
-alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table checks(employee uuid, leader uuid, admin_id uuid, d date, items jsonb);
 insert into checks select gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), acf_private.factory_today(),
  '[{"shift":"日班","job":"replace filter","hours":1,"status":"完成","area":"","line":"","note":""}]'::jsonb;
-insert into auth.users(id) select unnest(array[employee,leader,admin_id]) from checks;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select unnest(array[employee,leader,admin_id]) from checks) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_reports)
  select employee,'test employee',false,false,false from checks union all
  select leader,'test leader',true,false,true from checks union all
