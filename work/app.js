@@ -324,7 +324,7 @@ async function init() {
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   applyPersonalNavigation();
   reset();
-  if (!$("entryTab").hidden) view("entry");
+  if (!$("entryTab").hidden) { view("entry"); await refreshDaily(); }
   else if (!$("recordsTab").hidden) await openRecords(false);
   else if (!$("teamTab").hidden) await openRecords(true);
   else await loadAdmin();
@@ -963,8 +963,19 @@ async function allById(query,column) {
 function memberIds(leader) {
   return allById(()=>db.from("team_members").select("employee_id").eq("leader_id",leader),"employee_id");
 }
+let adminLoadPromise = null;
 async function loadAdmin() {
   view("admin");
+  if (adminLoadPromise) return adminLoadPromise;
+  const panel = $(me.is_admin ? "users" : "scopedEmployees");
+  panel.textContent = uiText("加载中…");
+  panel.setAttribute("aria-busy","true");
+  adminLoadPromise = loadAdminContent();
+  try { await adminLoadPromise; }
+  catch(error) { panel.textContent = translateError(error.message); throw error; }
+  finally { adminLoadPromise = null; panel.removeAttribute("aria-busy"); }
+}
+async function loadAdminContent() {
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
@@ -1409,6 +1420,9 @@ $("workForm").onsubmit = safe(async () => {
 async function refreshDaily() {
   if (!me?.can_write) return;
   const seq = ++dailySeq;
+  eligibleDrafts = [];
+  $("submitReports").disabled = true;
+  $("dailyItems").textContent = uiText("加载中…");
   try {
     const list = await fetchDrafts();
     if (seq !== dailySeq) return;
@@ -1475,6 +1489,7 @@ async function refreshDaily() {
       );
     });
   } catch (error) {
+    if (seq !== dailySeq) return;
     eligibleDrafts = [];
     $("submitReports").disabled = true;
     $("dailyItems").textContent = translateError(error.message);
