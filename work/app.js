@@ -815,61 +815,62 @@ function retireButton(id,name) {
     await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
   });
 }
+function employeeCard(name) {
+  const card=node("article");
+  const heading=node("div",name);
+  heading.className="account-name";
+  card.append(heading);
+  return card;
+}
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren();
-  if(me.is_leader) panel.append(action(uiText("授权员工"), async()=>{
-    await editDelegations(panel);
-  }));
-  if (teamPermission("can_retire_accounts")) {
+  if(me.is_leader) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
+  const people=new Map();
+  async function collect(rpc,kind) {
     for(let start=0;;start+=500){
-      const page=check(await db.rpc("retirable_accounts").order("employee_id").range(start,start+499));
+      const page=check(await db.rpc(rpc).order("employee_id").range(start,start+499));
       for(const person of page){
-        const row=node("article");
-        row.append(node("strong",person.display_name),retireButton(person.employee_id,person.display_name));
-        panel.append(row);
+        const item=people.get(person.employee_id)||{name:person.display_name};
+        item[kind]=person;
+        people.set(person.employee_id,item);
       }
       if(page.length<500) break;
     }
   }
-  if (teamPermission("can_set_employee_status")) {
-    const statuses=node("div");
-    panel.append(statuses);
-    for(let start=0;;start+=500){
-      const page=check(await db.rpc("employee_status_targets").order("employee_id").range(start,start+499));
-      for(const person of page){
-        const verb=person.active?uiText("停用"):uiText("启用");
-        const row=node("article");row.append(node("strong",person.display_name),node("span",person.active?uiText("已启用"):uiText("已停用")));
-        row.append(action(verb,async()=>{
-          if (!confirm(verb+uiText("员工「")+person.display_name+"」？")) return;
-          check(await db.rpc("set_managed_employee_status",{employee:person.employee_id,expected:person.active,enabled:!person.active}));
-          await loadScopedEmployees();
-        }));
-        statuses.append(row);
-      }
-      if(page.length<500) break;
+  if(teamPermission("can_retire_accounts")) await collect("retirable_accounts","retire");
+  if(teamPermission("can_set_employee_status")) await collect("employee_status_targets","status");
+  await collect("employee_admin_targets","account");
+  for(const [id,item] of people){
+    const card=employeeCard(item.name);
+    if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
+    if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
+    const details=node("details");
+    details.append(node("summary",uiText("修改")));
+    card.append(details);
+    if(item.status){
+      const person=item.status,verb=uiText(person.active?"停用":"启用");
+      details.append(action(verb,async()=>{
+        if(!confirm(verb+uiText("员工「")+item.name+"」？")) return;
+        check(await db.rpc("set_managed_employee_status",{employee:id,expected:person.active,enabled:!person.active}));
+        await loadScopedEmployees();
+      }));
     }
-  }
-  for(let start=0;;start+=500){
-    const page=check(await db.rpc("employee_admin_targets").order("employee_id").range(start,start+499));
-    for(const person of page){
-      const card=node("article");card.append(node("strong",person.display_name));
-      for(const [cap,label,key,initial] of [
-        ["rename_account",uiText("修改登录账号"),"account",person.login_account],
-        ["rename_name",uiText("修改姓名"),"name",person.display_name],
-        ["reset_password",uiText("重置密码"),"password",""],
-      ]){
-        if(!person[cap]) continue;
-        card.append(action(label,async()=>{
-          const value=prompt(label,initial);
-          if(value===null || value===initial) return;
-          await manage({action:cap==="reset_password"?"reset":cap,id:person.employee_id,[key]:value});
-          await loadScopedEmployees();msg(uiText("已保存"));
-        }));
-      }
-      panel.append(card);
+    if(item.account) for(const [cap,label,key,initial] of [
+      ["rename_account",uiText("修改登录账号"),"account",item.account.login_account],
+      ["rename_name",uiText("修改姓名"),"name",item.name],
+      ["reset_password",uiText("重置密码"),"password",""],
+    ]){
+      if(!item.account[cap]) continue;
+      details.append(action(label,async()=>{
+        const value=prompt(label,initial);
+        if(value===null||value===initial) return;
+        await manage({action:cap==="reset_password"?"reset":cap,id,[key]:value});
+        await loadScopedEmployees();msg(uiText("已保存"));
+      }));
     }
-    if(page.length<500) break;
+    if(item.retire) details.append(retireButton(id,item.name));
+    panel.append(card);
   }
 }
 async function allById(query,column) {
@@ -926,11 +927,7 @@ async function loadAdmin() {
     const start=visibleCount;
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
-      const a = document.createElement("article");
-      const name = document.createElement("div");
-      name.className = "account-name";
-      name.textContent = u.display_name;
-      a.append(name);
+      const a = employeeCard(u.display_name);
       if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent =
