@@ -13,7 +13,7 @@ begin
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  perform set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
  insert into public.work_drafts(user_id,work_date,shift,job,hours,status) values(f.employee,f.d,'日班','私有',1,'完成');
- insert into public.report_versions(user_id,work_date,revision,items,recorded_by) values(f.employee,f.d,1,sample,f.employee);
+ insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at) values(f.employee,f.d,1,sample,f.employee,now());
  insert into public.report_requests(user_id,work_date,base_revision,items) values(f.employee,f.d,1,sample);
  insert into public.report_tasks(user_id,work_date,requested_by,task_type) values(f.employee,f.d,f.boss,'revision');
 end $$;
