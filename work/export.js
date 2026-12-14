@@ -81,7 +81,7 @@ export function reportXlsx(records, from, to) {
     xml +
     '<styleSheet xmlns="' +
     ns +
-    '"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     [0, 1, 2, 0]
       .map(
         (font, i) =>
@@ -92,7 +92,7 @@ export function reportXlsx(records, from, to) {
           '" vertical="center" wrapText="1"/></xf>',
       )
       .join("") +
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" shrinkToFit="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   const mode = from === to ? "day" : "range",
     period = from === to ? from : from + "_" + to;
@@ -139,7 +139,7 @@ export function reportXlsx(records, from, to) {
       xml +
       '<worksheet xmlns="' +
       ns +
-      '"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' +
+      '"><sheetPr><pageSetUpPr fitToPage="' + (daily ? "0" : "1") + '"/></sheetPr><dimension ref="A1:' +
       last +
       rows.length +
       '"/><sheetViews><sheetView workbookViewId="0" showGridLines="0">' +
@@ -170,7 +170,7 @@ export function reportXlsx(records, from, to) {
           merges.map((x) => '<mergeCell ref="' + x + '"/>').join("") +
           "</mergeCells>"
         : "") +
-      '<pageMargins left="0.3" right="0.3" top="0.3" bottom="0.3" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' +
+      (daily ? '<pageMargins left="0.4" right="0.4" top="1" bottom="0.5" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="landscape" scale="85"/>' : '<pageMargins left="0.3" right="0.3" top="0.3" bottom="0.3" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="0"/>') +
       (breaks.length
         ? '<rowBreaks count="' +
           breaks.length +
@@ -258,7 +258,7 @@ export function reportXlsx(records, from, to) {
         2,
         62,
       );
-      for (const r of rs.flatMap(printRows))
+      for (const r of rs.flatMap(record => printRows(record)))
         row(
           [
             r.date,
@@ -278,14 +278,14 @@ export function reportXlsx(records, from, to) {
   }
   // Excel limits row height. Put overflow text on continuation rows so print
   // previews show the complete job and notes without duplicating work hours.
-  function printRows(record) {
+  function printRows(record, lineLimit = 18) {
     function split(value, width) {
       const chunks = [];
       let chunk = "", columns = 0, lines = 1;
       for (const char of String(value ?? "")) {
         const size = char.codePointAt(0) > 127 ? 2 : 1;
         if (char === "\n" || columns + size > width) {
-          if (++lines > 18) {
+          if (++lines > lineLimit) {
             chunks.push(chunk);
             chunk = "";
             lines = 1;
@@ -346,13 +346,15 @@ export function reportXlsx(records, from, to) {
       people.get(key).push(r);
     }
     const ordered = [...people.values()].flat(),
-      names = [...people.values()].map(group => group[0].person).join("、"),
+      allNames = [...people.values()].map(group => group[0].person).join("、"),
+      names = allNames.length > 96 ? "见姓名栏 / See names below / Ver nombres" : allNames,
       infoHeight = Math.max(50, Math.ceil(names.length / 32) * 16),
-      budget = Math.max(380, 590 - infoHeight),
+      // Landscape Letter: 504 printable points at 85%, less headers, footer and safety margin.
+      budget = Math.floor(504 / 0.85) - 58 - infoHeight - 62 - 22 - 24,
       pages = [];
     let page = [],
       used = 0;
-    for (const r of ordered.flatMap(printRows)) {
+    for (const r of ordered.flatMap(record => printRows(record, Math.min(24, Math.floor((budget - 8) / 15))))) {
       const h = height(r);
       if (page.length && used + h > budget) {
         pages.push(page);
@@ -369,7 +371,7 @@ export function reportXlsx(records, from, to) {
         " · 周" + "日一二三四五六"[new Date(date + "T12:00:00").getDay()];
     makeSheet(
       date,
-      [7, 14, 9, 13, 10, 55, 11, 12, 14],
+      [7, 12, 9, 13, 10, 57, 11, 12, 14],
       true,
       (row, merges, breaks, rows) => {
         let seq = 0;
@@ -420,7 +422,7 @@ export function reportXlsx(records, from, to) {
           for (const { r, h } of pages[p]) {
             row(
               [
-                r.continuation ? "续" : ++seq,
+                r.continuation ? seq + "（续）" : ++seq,
                 r.person,
                 r.shift,
                 r.area,
@@ -430,7 +432,7 @@ export function reportXlsx(records, from, to) {
                 r.status,
                 r.notes,
               ],
-              [1, 4, 1, 1, 1, 4, 1, 1, 4],
+              [1, 6, 1, 1, 1, 4, 1, 1, 4],
               h,
             );
             remaining -= h;

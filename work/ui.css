@@ -58,7 +58,7 @@ button[data-variant][aria-busy="true"]::after { content:" …"; }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--ui-red); outline:2px solid var(--ui-red); outline-offset:1px; }
 
-.teamDateSection { margin:14px 0; }
+.teamDateSection { margin:16px 0 0; padding:12px 0 0; border:0; border-top:1px solid #b8cff0; border-radius:0; background:transparent; }
 .teamDateSection .teamDateHead { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
 .teamDateSection .dayCard .dailyHead strong { font-size:inherit; font-weight:400; }
 .teamDateSection .dayCard .dailyHead { font-size:13px; }
