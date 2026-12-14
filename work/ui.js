@@ -32,3 +32,25 @@ export function setDisclosure(button, content, expanded) {
   content.hidden = !expanded;
   button.closest(".uiDisclosure")?.classList.toggle("expanded", expanded);
 }
+
+export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary"}={}) {
+  const dialog=document.createElement("dialog"), form=document.createElement("form");
+  dialog.className="managementDialog";
+  form.method="dialog";
+  const heading=document.createElement("h3"), detail=document.createElement("p");
+  heading.textContent=title; detail.textContent=description;
+  detail.style.whiteSpace="pre-wrap";
+  const cancel=styleButton(document.createElement("button"),"neutral");
+  cancel.type="button"; cancel.textContent=cancelLabel;
+  const submit=styleButton(document.createElement("button"),variant);
+  submit.type="submit"; submit.textContent=confirmLabel;
+  form.append(heading,detail,...fields);
+  if(reason) form.append(reason);
+  form.append(cancel,submit); dialog.append(form); document.body.append(dialog);
+  cancel.onclick=()=>dialog.close("cancel");
+  form.onsubmit=e=>{e.preventDefault();dialog.close("confirm");};
+  return new Promise((resolve,reject)=>{
+    dialog.addEventListener("close",()=>{const ok=dialog.returnValue==="confirm";dialog.remove();resolve(ok);},{once:true});
+    try{dialog.showModal();cancel.focus();}catch(e){dialog.remove();reject(e);}
+  });
+}
