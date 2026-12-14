@@ -320,6 +320,8 @@ async function init() {
   }
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
+  const identityRole = $("personalIdentity").children[1];
+  identityRole.textContent = uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader||reportCapabilities.length?"领导":"员工");
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   applyPersonalNavigation();
@@ -1000,7 +1002,7 @@ async function loadAdminContent() {
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
 
-  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id);
+  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id).sort((a,b)=>a.display_name.localeCompare(b.display_name,language,{numeric:true})||a.id.localeCompare(b.id));
   const accounts = new Map();
   for (let start = 0; ; start += 500) {
     const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
@@ -1580,6 +1582,7 @@ function editItem(container, item, baseIds) {
       field.add(new Option(item[key], item[key]));
     field.value = item[key] ?? field.value;
     const label = node("label", labels[key]);
+    if(field.required){const marker=node("span","*");marker.className="requiredMark";label.append(" ",marker);}
     if (key === "hours") {
       const row = node("div"); row.className = "requestHours";
       const hint = node("small"); hint.setAttribute("aria-live", "polite");
@@ -1652,7 +1655,7 @@ async function requestEditor(date, previous) {
   });
   form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   cancel.className = "secondary";
-  const add = action(uiText("增加工作项"), () => editItem(items, blank, baseIds));
+  const add = action(uiText("增加工作项"), () => editItem(items, {...blank, shift:items.lastElementChild?.readItem().shift || blank.shift}, baseIds));
   add.className = "secondary requestAdd";
   const actions = node("div"); actions.className = "requestActions";
   actions.append(submit, cancel);
@@ -1943,6 +1946,7 @@ async function assignTasks() {
     try {
       check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
       sent = true;
+      msg(uiText("已通知员工"));
       await openRecords(true);
       msg(uiText("已通知员工"));
     } finally { sending = false; sync(); }
