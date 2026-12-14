@@ -1830,15 +1830,30 @@ async function editDelegations(destination) {
   panel.replaceChildren(node("h3",uiText("授权员工")));
   const recipient=field(uiText("获得权限的员工"),namesById);
   const subject=field(uiText("可管理哪位员工的报表"),namesById);
-  const permission=field(uiText("授权事项"),reportCapabilities.map(k=>[k,labels[k]]));
+  const permission=field(uiText("授权事项"),reportCapabilities.filter(k=>labels[k]).map(k=>[k,labels[k]]));
   const globalChoice=()=>["can_set_deadline","can_edit_catalog","can_create_employees"].includes(permission.value);
-  permission.onchange=()=>{subject.parentElement.hidden=globalChoice();};
-  permission.onchange();
-  panel.append(action(uiText("授予权限"),async()=>{
+  const hint=node("p");
+  const grantButton=action(uiText("授予权限"),async()=>{
+    if(!recipient.value || !permission.value || (!globalChoice() && (!subject.value || recipient.value===subject.value))) {
+      msg(uiText("请选择不同的员工")); return;
+    }
     check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:globalChoice()?recipient.value:subject.value,
       capability:permission.value,enabled:true}));
     await editDelegations(panel);
-  }));
+  });
+  function syncGrant(){
+    const previous=subject.value;
+    const choices=[...namesById].filter(([id])=>id!==recipient.value);
+    subject.replaceChildren(...choices.map(([id,name])=>new Option(name,id)));
+    if(choices.some(([id])=>id===previous))subject.value=previous;
+    subject.parentElement.hidden=globalChoice();
+    hint.textContent=!recipient.value?uiText("暂无符合条件的授权人员"):globalChoice()?"":uiText("授权人员不能管理自己的报表，请选择另一位员工。");
+    hint.hidden=!hint.textContent;
+    grantButton.disabled=!recipient.value||!permission.value||(!globalChoice()&&!subject.value);
+  }
+  recipient.onchange=permission.onchange=syncGrant;
+  panel.append(hint,grantButton);
+  syncGrant();
   const grants=check(await db.rpc("sent_report_grants"));
   for(const grant of grants){
     const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
