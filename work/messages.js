@@ -27,6 +27,8 @@ export const messages = {
   "个人记录、云端同步、团队报表": ["Personal records, cloud sync and team reports", "Registros personales, sincronización y reportes del equipo"],
   "ACF · 工作管理": ["ACF · Work Management", "ACF · Gestión del trabajo"],
   "首页": ["Home", "Inicio"],
+  "返回首页": ["Back to home", "Volver al inicio"],
+  "退出登录": ["Sign out", "Cerrar sesión"],
   "员工登录": ["Employee sign-in", "Acceso del personal"],
   "登录账号": ["Account", "Cuenta"],
   "密码": ["Password", "Contraseña"],

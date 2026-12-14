@@ -9,21 +9,6 @@
   <main>
     <header class="pageHeader">
       <h2>ACF · 工作管理</h2>
-      <a class="homeLink" href="/" aria-label="首页" title="首页"
-        ><svg
-          width="21"
-          height="21"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path
-            d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"
-          /></svg
-      ></a>
     <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
     <p id="msg" role="status"></p>
     <section id="login">
@@ -62,6 +47,7 @@
         ><button>登录</button>
       </form>
       <a id="ownerRecovery" hidden href="./recover.html">管理员找回密码</a>
+      <p><a href="/">返回首页</a></p>
     </section>
     <div id="app" hidden>
       <div id="appHeader">
@@ -87,8 +73,7 @@
               <path
                 d="m10 2-.6 3-2 .9-2.6-1.7-2 3.5L5 10v4l-2.2 2.3 2 3.5 2.6-1.7 2 .9.6 3h4l.6-3 2-.9 2.6 1.7 2-3.5L19 14v-4l2.2-2.3-2-3.5-2.6 1.7-2-.9L14 2z"
               />
-            </svg></button
-          ><button id="logout" class="secondary">退出</button>
+            </svg></button>
         </div>
       </div>
       <nav>
@@ -220,6 +205,10 @@
           ><button>保存个人设置</button>
         </form>
         <button id="changePassword" class="secondary">修改密码</button>
+        <div class="personalActions">
+          <a href="/">返回首页</a>
+          <button id="logout" type="button">退出登录</button>
+        </div>
       </section>
       <section id="admin" hidden><div id="scopedEmployees" hidden></div>
         <details id="createEmployeePanel"><summary>员工管理</summary><form id="newEmployee">
