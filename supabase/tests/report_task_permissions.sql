@@ -2,14 +2,14 @@ begin;
 create temporary table checks(employee uuid, leader uuid, admin_id uuid, d date, items jsonb);
 insert into checks select gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), acf_private.factory_today(),
  '[{"shift":"日班","job":"replace filter","hours":1,"status":"完成","area":"","line":"","note":""}]'::jsonb;
-insert into auth.users(id) select unnest(array[employee,leader,admin_id]) from checks;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select unnest(array[employee,leader,admin_id]) from checks) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_reports)
  select employee,'test employee',false,false,false from checks union all
  select leader,'test leader',true,false,true from checks union all
  select admin_id,'test admin',false,true,false from checks;
 update public.profiles set can_assign_tasks=true where id=(select leader from checks);
 insert into public.team_members select leader,employee from checks;
-insert into public.report_versions select employee,d,1,items,now(),employee from checks;
+insert into public.report_versions select employee,d,1,items,now(),employee,now() from checks;
 update checks c set items=(select v.items from public.report_versions v where v.user_id=c.employee);
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true)
 from acf_private.report_system_state;

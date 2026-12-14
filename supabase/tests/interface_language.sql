@@ -1,7 +1,7 @@
 begin;
 create temporary table language_test(id uuid);
 insert into language_test values(gen_random_uuid());
-insert into auth.users(id) select id from language_test;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select id from language_test) as fixture_users(id);
 insert into public.profiles(id,display_name) select id,'三语测试' from language_test;
 select set_config('request.jwt.claim.sub',id::text,true) from language_test;
 set local role authenticated;

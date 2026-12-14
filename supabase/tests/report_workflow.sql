@@ -2,7 +2,7 @@
 begin;
 create temporary table fixture(employee uuid,leader uuid,outsider uuid,admin_id uuid, d date);
 insert into fixture select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
-insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id]) from fixture;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select unnest(array[employee,leader,outsider,admin_id]) from fixture) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,is_admin,can_approve_reports)
  select employee,'Workflow test employee',false,false,false from fixture union all
  select leader,'Workflow test leader',true,false,true from fixture union all

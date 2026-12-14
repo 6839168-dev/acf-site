@@ -1,7 +1,7 @@
 begin;
 create temporary table staff(leader uuid,worker uuid);
 insert into staff values(gen_random_uuid(),gen_random_uuid());
-insert into auth.users(id) select leader from staff union all select worker from staff;
+insert into auth.users(id,email) select fixture_users.id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (select leader from staff union all select worker from staff) as fixture_users(id);
 insert into public.profiles(id,display_name,is_leader,can_set_deadline)
  select leader,'领导',true,true from staff union all select worker,'员工',false,false from staff;
 insert into public.team_members select leader,worker from staff;

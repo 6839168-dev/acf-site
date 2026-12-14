@@ -9,13 +9,20 @@ localizePage();
 let invalidQueued=false;
 document.addEventListener("invalid",event=>{
   const field=event.target;
-  if(invalidQueued || !field.closest("form")) return;
+  if(!field.closest("form")) return;
+  field.setAttribute("aria-invalid","true");
+  if(invalidQueued) return;
   invalidQueued=true;
   queueMicrotask(()=>{invalidQueued=false;});
   const label=field.getAttribute("aria-label") || field.labels?.[0]?.textContent.trim().replace(/\s*\*\s*/g," ") || field.name || "";
   msg((label?label+"：":"")+uiText(field.validity.valueMissing?"此项必填":"请检查输入格式或数值范围"));
   field.focus();
+  field.scrollIntoView({block:"nearest"});
 },true);
+for (const eventName of ["input","change"]) document.addEventListener(eventName,event=>{
+  const field=event.target;
+  if(field.matches?.("[aria-invalid=true]") && field.validity?.valid) field.removeAttribute("aria-invalid");
+});
 const askConfirm=(message,variant="primary")=>confirmDialog(uiText("确认"),message,{cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),variant});
 async function askInput(message, initial="", type="text"){
   const field=document.createElement("input");
@@ -36,11 +43,11 @@ const requestOptions = {
 };
 const db = createClient(projectUrl, publishableKey, { global: requestOptions });
 const $ = (id) => document.getElementById(id),
-  msg = (message) => {
+  msg = (message, persistent = false) => {
     const toast = $("msg");
     clearTimeout(msg.timer);
     toast.textContent = message;
-    if (!message) return;
+    if (!message || persistent) return;
     const duration = message.length > 30 ? 6000 : 2500;
     msg.timer = setTimeout(() => {
       toast.textContent = "";
@@ -84,13 +91,15 @@ function renderOptions() {
   options("area", ["", ...settings.areas]);
   options("line", ["", ...settings.lines]);
   $("quick").replaceChildren();
+  const presetWords = new Set(["检查", "维修", "更换", "调整", "清理", "恢复正常"]);
   for (const w of prefs.quick_words ?? settings.quick_words) {
+    const label = prefs.quick_words == null && presetWords.has(w) ? uiText(w) : w;
     const b = document.createElement("button");
     b.type = "button";
     b.className = "secondary";
-    b.textContent = w;
+    b.textContent = label;
     b.onclick = () => {
-      $("job").value += ($("job").value ? " " : "") + w;
+      $("job").value += ($("job").value ? " " : "") + label;
     };
     $("quick").append(b);
   }
@@ -126,14 +135,17 @@ function wordMode() {
   $("customLabel").hidden = $("wordMode").value !== "custom";
 }
 $("wordMode").onchange = wordMode;
+function hasManagementRole() {
+  return systemOwner || me.is_admin || me.is_leader || reportCapabilities.some(permission => Object.hasOwn(reportLabels, permission) && permission !== "can_write");
+}
 function applyPersonalNavigation() {
-  const manager = me.is_admin || me.is_leader || systemOwner;
+  const manager = hasManagementRole();
   $("entryTab").hidden = !me.can_write || (manager && prefs.show_work_entry === false);
   $("recordsTab").hidden = manager && prefs.show_my_records === false;
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
-  $("navigationPreferences").hidden = !(me.is_admin || me.is_leader || systemOwner);
+  $("navigationPreferences").hidden = !(hasManagementRole());
   $("showWorkEntry").checked = prefs.show_work_entry !== false;
   $("showMyRecords").checked = prefs.show_my_records !== false;
   $("defaultShift").value = prefs.default_shift;
@@ -219,7 +231,7 @@ function safe(fn) {
     }
   };
 }
-function view(id) {
+function view(id, refresh = true) {
   for (const k of ["entry", "records", "admin", "preferences"])
     $(k).hidden = k !== id;
   for (const [k, v] of Object.entries({
@@ -232,7 +244,7 @@ function view(id) {
       "current",
       v === (id === "records" && team ? "team" : id),
     );
-  if (id === "entry") refreshDaily();
+  if (id === "entry" && refresh) refreshDaily();
 }
 function syncEntryDate(preferred = $("date").value) {
   const current = $("date");
@@ -311,15 +323,15 @@ async function init() {
     location.reload();
     return;
   }
-  $("login").hidden = true;
-  $("app").hidden = false;
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
+  const identityRole = $("personalIdentity").children[1];
+  identityRole.textContent = uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":hasManagementRole()?"领导":"员工");
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
   $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
   applyPersonalNavigation();
   reset();
-  if (!$("entryTab").hidden) view("entry");
+  if (!$("entryTab").hidden) { view("entry", false); await refreshDaily(); }
   else if (!$("recordsTab").hidden) await openRecords(false);
   else if (!$("teamTab").hidden) await openRecords(true);
   else await loadAdmin();
@@ -328,6 +340,8 @@ async function init() {
   if (["recordsTab","teamTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
     $(previous).click();
   await pending();
+  $("login").hidden = true;
+  $("app").hidden = false;
 }
 $("togglePassword").onclick = () => {
   const p = $("password"),
@@ -350,9 +364,11 @@ $("loginForm").onsubmit = safe(async () => {
   loginBusy=true;
   const button=$("loginForm").querySelector("button[type=submit],button:not([type])");
   if(button) button.disabled=true;
+  const loginFields=[$("email"),$("password")];
+  loginFields.forEach(field=>field.readOnly=true);
   try {
   clearLoginHelp();
-  msg(uiText("正在登录…"));
+  msg(uiText("正在登录…"), true);
   const attempt = loginAttempt;
   const account = $("email").value.trim();
   const password = $("password").value;
@@ -372,7 +388,7 @@ $("loginForm").onsubmit = safe(async () => {
   hasTypedInput = false;
   await init();
   msg(uiText("登录成功"));
-  } finally {loginBusy=false;if(button) button.disabled=false;}
+  } finally {loginBusy=false;loginFields.forEach(field=>field.readOnly=false);if(button) button.disabled=false;}
 });
 $("logout").onclick = safe(async () => {
   check(await db.auth.signOut());
@@ -410,7 +426,7 @@ const copyDate = (d) => {
     const [y, m, day] = d.split("-");
     return m + "/" + day + "/" + y;
   },
-  fmtDate = (d) => language==="zh-CN" ? copyDate(d) : new Intl.DateTimeFormat(language,{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(d+"T12:00:00Z")),
+  fmtDate = (d) => copyDate(d),
   fmtHours = (n) => String(Math.round(Number(n) * 100) / 100),
   sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
 let filterMode = "month",
@@ -497,6 +513,7 @@ async function load() {
   $("items").textContent = uiText("加载中…");
   $("total").textContent = "";
   rows = [];
+  try {
   const localNames = isTeam
     ? Object.fromEntries(
         (await loadEmployeeNames()).map((p) => [
@@ -514,11 +531,13 @@ async function load() {
   }
   if (seq !== loadSeq) return;
   names = localNames;
-  rows = list.flatMap(expandReport);
+  rows = list.sort((a,b)=>b.work_date.localeCompare(a.work_date)||Date.parse(a.effective_submitted_at ?? a.submitted_at)-Date.parse(b.effective_submitted_at ?? b.submitted_at)||a.user_id.localeCompare(b.user_id)).flatMap(expandReport);
   $("export").disabled = $("shareReport").disabled = !rows.length;
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
   if (isTeam) {
+    $("total").textContent = uiText("共记录")+new Set(rows.map(r=>r.work_date)).size+uiText("天，")+ $("total").textContent;
+    const summary = $("total").textContent;
     const completed = rows.filter(r => r.status === "完成").length;
     $("total").append(node("div", uiText("完成 ") + completed + uiText("项，未完成 ") + (rows.length - completed) + uiText("项")));
     const grouped = new Map();
@@ -528,8 +547,18 @@ async function load() {
     }
     for (const [id, items] of grouped)
       $("total").append(node("div", (names[id] || id) + uiText("：共") + items.length + uiText("项，共") + sumHours(items) + uiText("小时")));
+    const details=node("details"), heading=node("summary",summary);
+    details.append(heading,...$("total").children);
+    $("total").replaceChildren(details);
   }
   renderDays($("items"), rows, isTeam);
+  } catch (error) {
+    if (seq !== loadSeq) return;
+    rows = [];
+    $("total").textContent = "";
+    $("items").textContent = translateError(error.message);
+    throw error;
+  }
 }
 function reportText(list, name) {
   const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
@@ -639,6 +668,17 @@ function renderDays(target, list, showTeam = false) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
   }
+  const daySections = new Map();
+  if (showTeam) {
+    const byDate = new Map();
+    for (const item of list) { if (!byDate.has(item.work_date)) byDate.set(item.work_date, []); byDate.get(item.work_date).push(item); }
+    for (const [date, items] of byDate) {
+      const section=node("section"); section.className="teamDateSection";
+      const heading=node("div"); heading.className="dailyHead teamDateHead";
+      heading.append(node("strong",fmtDate(date)),node("small",uiText("共")+new Set(items.map(r=>r.user_id)).size+uiText("人，共")+items.length+uiText("项，共")+sumHours(items)+uiText("小时")));
+      section.append(heading); target.append(section); daySections.set(date,section);
+    }
+  }
   for (const group of groups.values()) {
     const name =
       group[0].user_id === me.id
@@ -674,7 +714,7 @@ function renderDays(target, list, showTeam = false) {
     );
     bindCopy(card, reportText(group, name));
     wrap.append(card);
-    target.append(wrap);
+    (showTeam ? daySections.get(group[0].work_date) : target).append(wrap);
   }
 }
 function recordItem(r, i, showTeam, mixed) {
@@ -946,8 +986,19 @@ async function allById(query,column) {
 function memberIds(leader) {
   return allById(()=>db.from("team_members").select("employee_id").eq("leader_id",leader),"employee_id");
 }
+let adminLoadPromise = null;
 async function loadAdmin() {
   view("admin");
+  if (adminLoadPromise) return adminLoadPromise;
+  const panel = $(me.is_admin ? "users" : "scopedEmployees");
+  panel.textContent = uiText("加载中…");
+  panel.setAttribute("aria-busy","true");
+  adminLoadPromise = loadAdminContent();
+  try { await adminLoadPromise; }
+  catch(error) { panel.textContent = translateError(error.message); throw error; }
+  finally { adminLoadPromise = null; panel.removeAttribute("aria-busy"); }
+}
+async function loadAdminContent() {
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
@@ -972,7 +1023,7 @@ async function loadAdmin() {
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
 
-  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id);
+  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id).sort((a,b)=>a.display_name.localeCompare(b.display_name,language,{numeric:true})||a.id.localeCompare(b.id));
   const accounts = new Map();
   for (let start = 0; ; start += 500) {
     const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
@@ -1205,12 +1256,15 @@ async function invokeAccountFunction(name, body) {
 $("newEmployee").onsubmit = safe(async () => {
   const button=$("newEmployee").querySelector("button");
   if(button.disabled)return;
+  const accountField=$("newEmail");
+  accountField.value=accountField.value.trim();
+  if(!accountField.reportValidity()) return;
   button.disabled=true;
   try {
   await manage({
     action: "create",
     name: $("newName").value,
-    account: $("newEmail").value,
+    account: $("newEmail").value.trim(),
     team: me.is_admin ? null : $("creationTeam").value,
     password: $("newPassword").value,
   });
@@ -1307,6 +1361,7 @@ function expandReport(report) {
   return report.items.map((item) => ({
     ...item,
     work_date: report.work_date,
+    effective_submitted_at: report.effective_submitted_at ?? report.submitted_at,
     user_id: report.user_id,
   }));
 }
@@ -1389,6 +1444,9 @@ $("workForm").onsubmit = safe(async () => {
 async function refreshDaily() {
   if (!me?.can_write) return;
   const seq = ++dailySeq;
+  eligibleDrafts = [];
+  $("submitReports").disabled = true;
+  $("dailyItems").textContent = uiText("加载中…");
   try {
     const list = await fetchDrafts();
     if (seq !== dailySeq) return;
@@ -1455,6 +1513,7 @@ async function refreshDaily() {
       );
     });
   } catch (error) {
+    if (seq !== dailySeq) return;
     eligibleDrafts = [];
     $("submitReports").disabled = true;
     $("dailyItems").textContent = translateError(error.message);
@@ -1545,6 +1604,7 @@ function editItem(container, item, baseIds) {
       field.add(new Option(item[key], item[key]));
     field.value = item[key] ?? field.value;
     const label = node("label", labels[key]);
+    if(field.required){const marker=node("span","*");marker.className="requiredMark";label.append(" ",marker);}
     if (key === "hours") {
       const row = node("div"); row.className = "requestHours";
       const hint = node("small"); hint.setAttribute("aria-live", "polite");
@@ -1617,7 +1677,7 @@ async function requestEditor(date, previous) {
   });
   form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   cancel.className = "secondary";
-  const add = action(uiText("增加工作项"), () => editItem(items, blank, baseIds));
+  const add = action(uiText("增加工作项"), () => editItem(items, {...blank, shift:items.lastElementChild?.readItem().shift || blank.shift}, baseIds));
   add.className = "secondary requestAdd";
   const actions = node("div"); actions.className = "requestActions";
   actions.append(submit, cancel);
@@ -1627,6 +1687,7 @@ async function requestEditor(date, previous) {
     if (submit.disabled) return;
     submit.disabled = cancel.disabled = true;
     try {
+      if (!await askConfirm(submit.textContent)) return;
       await sendRequest(
         date,
         base,
@@ -1824,6 +1885,7 @@ async function editDelegations(destination) {
   const labels = reportLabels;
   function field(label, choices) {
     const container = node("label",label), select = node("select");
+    select.add(new Option("—",""));
     for (const [id,name] of choices) select.add(new Option(name,id));
     container.append(select); panel.append(container); return select;
   }
@@ -1840,6 +1902,7 @@ async function editDelegations(destination) {
     check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:globalChoice()?recipient.value:subject.value,
       capability:permission.value,enabled:true}));
     await editDelegations(panel);
+    msg(uiText("权限已保存"));
   });
   function syncGrant(){
     const previous=subject.value;
@@ -1858,8 +1921,9 @@ async function editDelegations(destination) {
   for(const grant of grants){
     const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
     line.append(action(uiText("收回"),async()=>{
-      check(await db.rpc("set_report_delegation",{...grant,enabled:false}));
+      check(await db.rpc("set_report_delegation",{recipient:grant.recipient,subject:grant.subject,capability:grant.capability,enabled:false}));
       await editDelegations(panel);
+      msg(uiText("权限已保存"));
     }));
     panel.append(line);
   }
@@ -2000,7 +2064,7 @@ async function showRecordActions() {
   if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
   if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
-  if (!me.is_admin && teamPermission("can_purge_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
+  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));

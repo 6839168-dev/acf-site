@@ -3,12 +3,12 @@ do $$
 declare boss uuid=gen_random_uuid(); emp uuid=gen_random_uuid(); d date=acf_private.factory_today(); info jsonb; gen uuid;
  seed_items jsonb='[{"shift":"日班","area":"测试","line":"","job":"清理","hours":1,"status":"完成","note":""},{"shift":"日班","area":"正常","line":"","job":"保留","hours":1,"status":"完成","note":""}]';
 begin
- insert into auth.users(id) values(boss),(emp);
+ insert into auth.users(id,email) select id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (values(boss),(emp)) as fixture_users(id);
  insert into public.profiles(id,display_name,is_leader,can_clean_test_data) values(boss,'领导',true,true),(emp,'员工',false,false);
  insert into public.team_members values(boss,emp);
  select generation into gen from acf_private.report_system_state;
  perform set_config('request.headers',jsonb_build_object('x-report-generation',gen)::text,true);
- insert into public.report_versions values(emp,d,1,seed_items,now(),emp),(emp,d-1,1,seed_items,now(),emp);
+ insert into public.report_versions values(emp,d,1,seed_items,now(),emp,now()),(emp,d-1,1,seed_items,now(),emp,now());
  insert into public.work_drafts(user_id,work_date,shift,area,job,hours,status) values(emp,d,'日班','测试','草稿',1,'完成');
  perform set_config('request.jwt.claim.sub',emp::text,true);
  begin perform public.preview_catalog_cleanup(emp,d,'area','测试');raise exception 'unauthorized preview';

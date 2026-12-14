@@ -3,7 +3,7 @@ do $$
 declare employee uuid=gen_random_uuid(); receipt uuid=gen_random_uuid(); token uuid;
  item jsonb=jsonb_build_object('work_date',acf_private.factory_today(),'shift','日班','job','检修','hours',1.5,'status','完成','note','','area','','line','');
 begin
- insert into auth.users(id) values(employee);
+ insert into auth.users(id,email) select id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (values(employee)) as fixture_users(id);
  insert into public.profiles(id,display_name) values(employee,'测试员工');
  perform set_config('request.jwt.claim.sub',employee::text,true);
  perform set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);

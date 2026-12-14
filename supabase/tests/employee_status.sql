@@ -2,7 +2,7 @@ begin;
 do $$
 declare boss uuid=gen_random_uuid(); worker uuid=gen_random_uuid(); subject uuid=gen_random_uuid();
 begin
- insert into auth.users(id) values(boss),(worker),(subject);
+ insert into auth.users(id,email) select id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from (values(boss),(worker),(subject)) as fixture_users(id);
  insert into public.profiles(id,display_name,is_leader,can_set_employee_status) values(boss,'领导',true,true),(worker,'受托人',false,false),(subject,'员工',false,false);
  insert into public.team_members values(boss,worker),(boss,subject);
  perform set_config('request.jwt.claim.sub',boss::text,true);
