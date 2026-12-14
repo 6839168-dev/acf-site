@@ -4,7 +4,7 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   /><meta name="robots" content="noindex" /><title>ACF 工作管理</title
-  ><link rel="stylesheet" href="./work/styles.css" />
+  ><link rel="stylesheet" href="./work/styles.css" /><link rel="stylesheet" href="./work/ui.css" />
   <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/aa-180.png"><link rel="icon" href="/icons/aa-192.png"><link rel="stylesheet" href="/work/install.css"><script type="module" src="/work/install.js"></script>
   <main>
     <header class="pageHeader">
@@ -90,7 +90,7 @@
           <p id="submissionSummary"></p>
           <p>提交后不能直接修改、删除或撤回。</p>
           <div>
-            <button value="cancel" class="secondary" autofocus>取消</button
+            <button value="cancel" data-variant="neutral" class="secondary" autofocus>取消</button
             ><button value="submit">确认提交</button>
           </div>
         </form>
@@ -149,14 +149,14 @@
           <label class="inline"
             ><span>备注</span><input id="note" placeholder="选填" /></label
           ><button type="submit">保存草稿</button
-          ><button type="button" id="cancelEdit" class="secondary" hidden>
+          ><button type="button" id="cancelEdit" data-variant="neutral" class="secondary" hidden>
             取消修改
           </button>
         </form>
         <div id="dailyRecords">
           <p id="draftNotice" class="warning"></p>
           <div id="dailyItems"></div>
-          <button id="submitReports" disabled>提交报表</button>
+          <button id="submitReports" data-variant="primary" disabled>提交报表</button>
         </div>
       </section>
       <section id="records" hidden>
@@ -177,8 +177,8 @@
           </div>
           <input id="from" type="hidden" /><input id="to" type="hidden" />
           <div id="teamExports" hidden>
-            <button id="export">下载 Excel</button
-            ><button id="shareReport">分享 Excel</button>
+            <button id="export" data-variant="secondary">下载 Excel</button
+            ><button id="shareReport" data-variant="secondary">分享 Excel</button>
           </div>
           <p id="total"></p>
           <div id="items"></div>
@@ -202,7 +202,7 @@
             >个人快捷词（每行一个，按行排序）<textarea
               id="customWords"
             ></textarea></label
-          ><button type="button" id="copyWords" class="secondary">
+          ><button type="button" id="copyWords" data-variant="neutral" class="secondary">
             复制系统默认词</button
           ><div id="navigationPreferences" hidden>
             <h4>功能显示</h4>
@@ -244,11 +244,11 @@
                 <option value="">不限制</option>
               </select></label><button>保存提交期限</button></form></details>
         <details><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
-        <details><summary>报表管理</summary><button id="manageReports">管理正式报表</button><button id="manageRecycle">回收站</button></details>
-        <details><summary>数据管理</summary><button id="manageClear">按范围清理报表</button><button id="catalogCleanup">清理关联测试资料</button><form id="cleanupForm" hidden>
+        <details><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">回收站</button></details>
+        <details><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
 <label>员工<select id="cleanupEmployee" required></select></label><label>日期<input id="cleanupDay" type="date" required></label>
 <label>资料类型<select id="cleanupKind"><option value="area">工序</option><option value="line">线号</option></select></label>
-<label>完整资料名称<input id="cleanupValue" required></label><button>预览影响范围</button></form><button id="manageReset" hidden>重置报表系统</button></details>
+<label>完整资料名称<input id="cleanupValue" required></label><button>预览影响范围</button></form><button id="manageReset" data-variant="danger" hidden>重置报表系统</button></details>
       </section>
     </div>
   </main>
