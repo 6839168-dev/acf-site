@@ -1,4 +1,7 @@
 export const messages = {
+  "请检查输入格式或数值范围": ["Check the input format or value range.","Compruebe el formato o el rango del valor."],
+  "此项必填": ["This field is required.","Este campo es obligatorio."],
+  "正在登录…": ["Signing in…","Iniciando sesión…"],
   "总管理员邮箱": ["System administrator email","Correo del administrador principal"],
   "设置新密码": ["Set a new password","Crear una nueva contraseña"],
   "链接已失效，请输入邮箱重新申请。": ["Link expired. Enter your email to request another.","El enlace ha caducado. Introduce tu correo para solicitar otro."],
