@@ -639,7 +639,10 @@ function renderDays(target, list, showTeam = false) {
     if (showTeam) {
       const person = document.createElement("small");
       person.className = "dayPerson";
-      person.textContent = name + "，" + shifts.map(uiText).join(", ");
+      const employee = node("strong", name);
+      employee.className = "employeeName";
+      person.append(employee);
+      if (shifts.length) person.append(document.createTextNode("，" + shifts.map(uiText).join(", ")));
       card.append(person);
     }
     group.forEach((r, i) =>
