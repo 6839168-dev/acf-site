@@ -55,3 +55,5 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 button[data-variant][aria-busy="true"] { opacity:.65; cursor:wait; pointer-events:none; }
 button[data-variant][aria-busy="true"]::after { content:" …"; }
 @media (prefers-reduced-motion: reduce) { button[aria-busy="true"] { animation:none; } }
+
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--ui-red); outline:2px solid var(--ui-red); outline-offset:1px; }
