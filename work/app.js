@@ -223,9 +223,21 @@ function syncEntryDate(preferred = $("date").value) {
   }
   field.disabled = locked;
 }
+function updateHoursHint() {
+  const hours = $("hours");
+  const minutes = Math.round(hours.valueAsNumber * 60);
+  const whole = Math.floor(minutes / 60), rest = minutes % 60;
+  $("hoursHint").textContent = hours.value && hours.validity.valid
+    ? (Number.isInteger(hours.valueAsNumber * 60) ? "" : "约") +
+      (whole ? whole + "小时" : "") + (rest ? rest + "分钟" : "")
+    : "";
+}
+$("hours").addEventListener("input",updateHoursHint);
+
 function reset() {
   edit = null;
   $("workForm").reset();
+  updateHoursHint();
   syncEntryDate(today());
   $("shift").value = prefs.default_shift;
   shiftStyle();
@@ -307,6 +319,7 @@ function editRecord(r) {
     }
     $(k).value = r[k];
   }
+  updateHoursHint();
   syncEntryDate(r.work_date);
   shiftStyle();
   $("cancelEdit").hidden = false;
@@ -820,6 +833,21 @@ async function loadScopedEmployees() {
     if(page.length<500) break;
   }
 }
+async function allById(query,column) {
+  const rows=[];
+  let last=null;
+  for (;;) {
+    let pageQuery=query().order(column).limit(500);
+    if(last!==null) pageQuery=pageQuery.gt(column,last);
+    const page=check(await pageQuery);
+    if(!page.length) return rows;
+    rows.push(...page);
+    last=page[page.length-1][column];
+  }
+}
+function memberIds(leader) {
+  return allById(()=>db.from("team_members").select("employee_id").eq("leader_id",leader),"employee_id");
+}
 async function loadAdmin() {
   view("admin");
   $("scopedEmployees").hidden=me.is_admin;
@@ -843,7 +871,7 @@ async function loadAdmin() {
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
 
-  const users = check(await db.from("profiles").select("*"));
+  const users = await allById(()=>db.from("profiles").select("*"),"id");
   const accounts = new Map();
   for (let start = 0; ; start += 500) {
     const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
@@ -851,149 +879,166 @@ async function loadAdmin() {
     if (page.length < 500) break;
   }
   $("users").replaceChildren();
-  for (const u of users) {
-    const a = document.createElement("article");
-    const name = document.createElement("div");
-    name.className = "account-name";
-    name.textContent = u.display_name;
-    a.append(name);
-    if(u.retired_at){a.append(node("small","账号已删除 · 历史记录保留"));$("users").append(a);continue;}
-    const summary = document.createElement("div");
-    summary.textContent =
-      (u.is_admin ? "管理员" : u.is_leader ? "领导" : "员工") +
-      " · " +
-      (u.active ? "启用" : "停用") +
-      " · " +
-      [
-        u.can_write ? "工作录入" : "",
-        (u.is_leader && u.can_view_team_reports) || u.is_admin ? "团队报表" : "",
-        u.is_admin || (u.is_leader && u.can_manage_reports) ? "报表管理" : "",
-        u.is_admin || (u.is_leader && u.can_approve_reports) ? "报表审批" : "",
-      ]
-        .filter(Boolean)
-        .join(" / ");
-    a.append(summary);
-    const details = document.createElement("details");
-    const heading = document.createElement("summary");
-    heading.textContent = "修改";
-    details.append(heading);
-    a.append(details);
-    details.ontoggle = () => {
-      if (details.open)
-        for (const other of $("users").querySelectorAll("details"))
-          if (other !== details) other.open = false;
-    };
-    const perms = document.createElement("div");
-    perms.className = "permissions";
-    details.append(perms);
-    const fields = {};
-    for (const [k, t] of Object.entries({
-      active: "启用",
-      is_leader: "领导",
-      can_view_team_reports: "团队报表查看",
-      can_export_reports: "导出团队报表",
-      can_assign_tasks: "发送修改或补交任务",
-      can_write: "工作录入",
-      can_manage_reports: "删除报表",
-      can_restore_reports: "恢复报表",
-      can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_retire_accounts:"删除登录账号",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
-      can_approve_reports: "报表审批",
-      can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
-    })) {
-      const l = document.createElement("label"),
-        c = document.createElement("input");
-      c.type = "checkbox";
-      c.style.width = "auto";
-      c.checked = u[k];
-      c.disabled = u.id === me.id && k === "active";
-      fields[k] = c;
-      l.append(c, t);
-      perms.append(l);
-    }
-    const applyTemplate = async () => {
-      const defaults = check(await db.rpc("report_permission_template", {target_role:fields.is_leader.checked?"leader":"employee"}));
-      for (const key of Object.keys(reportLabels)) fields[key].checked=defaults.includes(key);
-    };
-    fields.is_leader.onchange=safe(applyTemplate);
-    details.append(action("恢复角色默认权限",applyTemplate));
-    const b = document.createElement("button");
-    b.textContent = "保存权限";
-    b.onclick = safe(async () => {
-      check(
-        await db
-          .from("profiles")
-          .update(
-            Object.fromEntries(
-              Object.entries(fields).map(([k, c]) => [k, c.checked]),
-            ),
-          )
-          .eq("id", u.id)
-          .select("id")
-          .single(),
-      );
-      msg("权限已保存");
-      await loadAdmin();
-    });
-    details.append(b);
-    details.append(node("p", "登录账号：" + (accounts.get(u.id) || "—")));
-    if (!u.is_admin && u.id !== me.id) {
-      for (const [label, key, initial] of [
-        ["修改登录账号", "account", accounts.get(u.id)],
-        ["修改员工姓名", "name", u.display_name],
-      ]) {
-        details.append(action(label, async () => {
-          const value = prompt(label, initial);
-          if (value === null || value.trim() === initial) return;
-          await manage({action: "rename_" + key, id: u.id, [key]: value});
-          await loadAdmin();
-          msg("已保存");
-        }));
+  let visibleCount=0;
+  function showNextEmployees() {
+    const start=visibleCount;
+    visibleCount=Math.min(start+50,users.length);
+    for (const u of users.slice(start,visibleCount)) {
+      const a = document.createElement("article");
+      const name = document.createElement("div");
+      name.className = "account-name";
+      name.textContent = u.display_name;
+      a.append(name);
+      if(u.retired_at){a.append(node("small","账号已删除 · 历史记录保留"));$("users").append(a);continue;}
+      const summary = document.createElement("div");
+      summary.textContent =
+        (u.is_admin ? "管理员" : u.is_leader ? "领导" : "员工") +
+        " · " +
+        (u.active ? "启用" : "停用") +
+        " · " +
+        [
+          u.can_write ? "工作录入" : "",
+          (u.is_leader && u.can_view_team_reports) || u.is_admin ? "团队报表" : "",
+          u.is_admin || (u.is_leader && u.can_manage_reports) ? "报表管理" : "",
+          u.is_admin || (u.is_leader && u.can_approve_reports) ? "报表审批" : "",
+        ]
+          .filter(Boolean)
+          .join(" / ");
+      a.append(summary);
+      const details = document.createElement("details");
+      const heading = document.createElement("summary");
+      heading.textContent = "修改";
+      details.append(heading);
+      a.append(details);
+      const perms = document.createElement("div");
+      perms.className = "permissions";
+      details.append(perms);
+      const fields = {};
+      for (const [k, t] of Object.entries({
+        active: "启用",
+        is_leader: "领导",
+        can_view_team_reports: "团队报表查看",
+        can_export_reports: "导出团队报表",
+        can_assign_tasks: "发送修改或补交任务",
+        can_write: "工作录入",
+        can_manage_reports: "删除报表",
+        can_restore_reports: "恢复报表",
+        can_set_deadline:"设置全厂提交期限",can_edit_catalog:"维护全厂基础资料",can_create_employees:"创建团队员工",can_set_employee_status:"启用或停用员工",can_retire_accounts:"删除登录账号",can_clean_test_data:"清理关联测试资料",can_read_logs:"查看报表操作日志",can_purge_reports:"永久删除回收记录",
+        can_approve_reports: "报表审批",
+        can_rename_accounts:"修改员工账号",can_rename_employees:"修改员工姓名",can_reset_passwords:"重置员工密码",
+      })) {
+        const l = document.createElement("label"),
+          c = document.createElement("input");
+        c.type = "checkbox";
+        c.style.width = "auto";
+        c.checked = u[k];
+        c.disabled = u.id === me.id && k === "active";
+        fields[k] = c;
+        l.append(c, t);
+        perms.append(l);
       }
-      const reset = document.createElement("button");
-      reset.textContent = "重置密码";
-      reset.onclick = safe(async () => {
-        const password = prompt("输入至少6位新密码");
-        if (password === null) return;
-        await manage({ action: "reset", id: u.id, password });
-        msg("密码已重置");
+      const applyTemplate = async () => {
+        const defaults = check(await db.rpc("report_permission_template", {target_role:fields.is_leader.checked?"leader":"employee"}));
+        for (const key of Object.keys(reportLabels)) fields[key].checked=defaults.includes(key);
+      };
+      fields.is_leader.onchange=safe(applyTemplate);
+      details.append(action("恢复角色默认权限",applyTemplate));
+      const b = document.createElement("button");
+      b.textContent = "保存权限";
+      b.onclick = safe(async () => {
+        check(
+          await db
+            .from("profiles")
+            .update(
+              Object.fromEntries(
+                Object.entries(fields).map(([k, c]) => [k, c.checked]),
+              ),
+            )
+            .eq("id", u.id)
+            .select("id")
+            .single(),
+        );
+        msg("权限已保存");
+        await loadAdmin();
       });
-      details.append(reset,retireButton(u.id,u.display_name));
-    }
-    const members = check(
-      await db.from("team_members").select("employee_id").eq("leader_id", u.id),
-    );
-    const memberList = document.createElement("div");
-    memberList.className = "member-list";
-    details.append(memberList);
-    for (const v of users.filter((v) => v.id !== u.id)) {
-      const l = document.createElement("label"),
-        c = document.createElement("input");
-      c.type = "checkbox";
-      c.style.width = "auto";
-      c.checked = members.some((m) => m.employee_id === v.id);
-      c.onchange = safe(async () => {
-        try {
-          check(
-            await (c.checked
-              ? db
-                  .from("team_members")
-                  .insert({ leader_id: u.id, employee_id: v.id })
-              : db
-                  .from("team_members")
-                  .delete()
-                  .eq("leader_id", u.id)
-                  .eq("employee_id", v.id)),
-          );
-        } catch (e) {
-          c.checked = !c.checked;
-          throw e;
+      details.append(b);
+      details.append(node("p", "登录账号：" + (accounts.get(u.id) || "—")));
+      if (!u.is_admin && u.id !== me.id) {
+        for (const [label, key, initial] of [
+          ["修改登录账号", "account", accounts.get(u.id)],
+          ["修改员工姓名", "name", u.display_name],
+        ]) {
+          details.append(action(label, async () => {
+            const value = prompt(label, initial);
+            if (value === null || value.trim() === initial) return;
+            await manage({action: "rename_" + key, id: u.id, [key]: value});
+            await loadAdmin();
+            msg("已保存");
+          }));
         }
+        const reset = document.createElement("button");
+        reset.textContent = "重置密码";
+        reset.onclick = safe(async () => {
+          const password = prompt("输入至少6位新密码");
+          if (password === null) return;
+          await manage({ action: "reset", id: u.id, password });
+          msg("密码已重置");
+        });
+        details.append(reset,retireButton(u.id,u.display_name));
+      }
+      const memberList=node("div");
+      memberList.className="member-list";
+      details.append(memberList);
+      let loading=false;
+      details.ontoggle=safe(async()=>{
+        if(!details.open) return;
+        for(const other of $("users").querySelectorAll("details")) if(other!==details) other.open=false;
+        if(loading) return;
+        loading=true;
+        memberList.textContent="正在读取下属名单…";
+        try {
+          const members=new Set((await memberIds(u.id)).map(row=>row.employee_id));
+          memberList.replaceChildren();
+          for (const v of users.filter((v) => v.id !== u.id)) {
+            const l = document.createElement("label"),
+              c = document.createElement("input");
+            c.type = "checkbox";
+            c.style.width = "auto";
+            c.checked = members.has(v.id);
+            c.onchange = safe(async () => {
+              try {
+                check(
+                  await (c.checked
+                    ? db
+                        .from("team_members")
+                        .insert({ leader_id: u.id, employee_id: v.id })
+                    : db
+                        .from("team_members")
+                        .delete()
+                        .eq("leader_id", u.id)
+                        .eq("employee_id", v.id)),
+                );
+              } catch (e) {
+                c.checked = !c.checked;
+                throw e;
+              }
+            });
+            l.append(c, "下属：" + v.display_name);
+            memberList.append(l);
+          }
+        } catch(error) {
+          memberList.textContent="读取失败，请收起后重试";
+          throw error;
+        } finally { loading=false; }
       });
-      l.append(c, "下属：" + v.display_name);
-      memberList.append(l);
+      $("users").append(a);
     }
-    $("users").append(a);
+    if(visibleCount<users.length) {
+      const more=action("显示更多员工",()=>{more.remove();showNextEmployees();});
+      $("users").append(more);
+    }
   }
+  showNextEmployees();
 }
 $("adminTab").onclick = safe(loadAdmin);
 function manage(body) {
@@ -1101,6 +1146,28 @@ async function fetchDrafts(date) {
     if (page.length < 500) return list;
   }
 }
+let pendingDraftSave = null;
+async function saveNewDraft(item) {
+  const storageKey = "acf.pendingDraft."+me.id+"."+generation;
+  const bytes = new TextEncoder().encode(JSON.stringify(item));
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+    byte=>byte.toString(16).padStart(2,"0")).join("");
+  let attempt = pendingDraftSave?.key === storageKey ? pendingDraftSave : null;
+  if (!attempt) {
+    try { attempt=JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
+  }
+  if (attempt && attempt.digest !== digest &&
+      !confirm("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？")) {
+    throw Error("已保留当前输入");
+  }
+  if (!attempt || attempt.digest !== digest) attempt={key:storageKey,digest,id:crypto.randomUUID()};
+  pendingDraftSave=attempt;
+  try { sessionStorage.setItem(storageKey,JSON.stringify(attempt)); } catch {}
+  const id=check(await db.rpc("save_new_work_draft",{request_id:attempt.id,item}));
+  pendingDraftSave=null;
+  try { sessionStorage.removeItem(storageKey); } catch {}
+  return id;
+}
 $("workForm").onsubmit = safe(async () => {
   const button = $("workForm").querySelector("[type=submit]");
   if (button.disabled) return;
@@ -1115,9 +1182,9 @@ $("workForm").onsubmit = safe(async () => {
     }
     const item = { ...itemValues((key) => $(key).value), work_date };
     const drafts = db.from("work_drafts");
-    const saved = check(await (edit
-      ? drafts.update(item).eq("change_token",edit)
-      : drafts.insert(item)).select("id").maybeSingle());
+    const saved = edit
+      ? check(await drafts.update(item).eq("change_token",edit).select("id").maybeSingle())
+      : await saveNewDraft(item);
     if (!saved) {
       await refreshDaily();
       throw Error("云端草稿已变动，本次输入仍保留。请核对下方最新草稿再修改。");
@@ -1520,7 +1587,7 @@ async function sentTasks() {
 
 async function editDelegations(destination) {
   const panel = destination instanceof HTMLElement ? destination : $("workflowPanel");
-  const members = check(await db.from("team_members").select("employee_id").eq("leader_id",me.id));
+  const members = await memberIds(me.id);
   const ids = new Set(members.map(m => m.employee_id));
   const people = (await loadEmployeeNames(true)).filter(p => ids.has(p.id));
   const namesById = new Map(people.map(p => [p.id,p.display_name]));
