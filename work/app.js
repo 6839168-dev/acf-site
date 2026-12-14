@@ -1,10 +1,19 @@
-import { createAction, styleButton, sortButton, setDisclosure } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx } from "./export.js";
 
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
 import { createReportManagement } from "./management.js";
 localizePage();
+const askConfirm=(message,variant="primary")=>confirmDialog(uiText("确认"),message,{cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),variant});
+async function askInput(message, initial="", type="text"){
+  const field=document.createElement("input");
+  field.type=type;field.value=initial??"";field.required=true;
+  field.setAttribute("aria-label",message);
+  if(type==="password"){field.autocomplete="new-password";field.minLength=6;}
+  const ok=await confirmDialog(uiText("确认"),message,{fields:[field],cancelLabel:uiText("取消"),confirmLabel:uiText("确认")});
+  return ok?field.value:null;
+}
 import { projectUrl, publishableKey } from "./config.js";
 let generation = null;
 const requestOptions = {
@@ -787,7 +796,7 @@ function renderCatalog() {
     function controls(label,change,variant="secondary") {
       return action(label,async()=>{
         try {
-          if(change()!==false) await save();
+          if(await change()!==false) await save();
         } catch(e) {renderCatalog(); throw e;}
       },variant);
     }
@@ -796,8 +805,8 @@ function renderCatalog() {
       values.forEach((value,index)=>{
         const row=node("div");row.className="catalogRow"+(enabled?"":" catalogInactive");list.append(row);
         const buttons=node("div"); buttons.className="catalogActions";
-        row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),()=>{
-          const renamed=prompt(uiText("修改")+title,value)?.trim();
+        row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
+          const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
           if ([...active,...disabled].includes(renamed)) throw Error(uiText("该名称已存在"));
           if(renamed.length>100) throw Error(uiText("名称不能超过100个字符"));
@@ -819,7 +828,7 @@ function renderCatalog() {
               uiText("，版本 ")+count.versions+uiText("，申请 ")+count.requests+uiText("，回收记录 ")+count.recycled);
             return;
           }
-          if (!confirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"))) return;
+          if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"))) return;
           check(await db.rpc("remove_inactive_catalog_value",args));
           await loadAdmin();
         }, "danger"));
@@ -840,7 +849,7 @@ function renderCatalog() {
 
 function retireButton(id,name) {
   return action(uiText("删除登录账号"),async()=>{
-    const confirmation=prompt(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"));
+    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"));
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
     await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
@@ -882,7 +891,7 @@ async function loadScopedEmployees() {
     if(item.status){
       const person=item.status,verb=uiText(person.active?"停用":"启用");
       details.append(action(verb,async()=>{
-        if(!confirm(verb+uiText("员工「")+item.name+"」？")) return;
+        if(!await askConfirm(verb+uiText("员工「")+item.name+"」？")) return;
         check(await db.rpc("set_managed_employee_status",{employee:id,expected:person.active,enabled:!person.active}));
         await loadScopedEmployees();
       }));
@@ -894,7 +903,7 @@ async function loadScopedEmployees() {
     ]){
       if(!item.account[cap]) continue;
       details.append(action(label,async()=>{
-        const value=prompt(label,initial);
+        const value=await askInput(label,initial,key==="password"?"password":"text");
         if(value===null||value===initial) return;
         await manage({action:cap==="reset_password"?"reset":cap,id,[key]:value});
         await loadScopedEmployees();msg(uiText("已保存"));
@@ -1080,7 +1089,7 @@ async function loadAdmin() {
           [uiText("修改员工姓名"), "name", u.display_name],
         ]) {
           const rename = action(label, async () => {
-            const value = prompt(label, initial);
+            const value = await askInput(label, initial);
             if (value === null || value.trim() === initial) return;
             await manage({action: "rename_" + key, id: u.id, [key]: value});
             await loadAdmin();
@@ -1092,7 +1101,7 @@ async function loadAdmin() {
         const reset = document.createElement("button");
         reset.textContent = uiText("重置密码");
         reset.onclick = safe(async () => {
-          const password = prompt(uiText("输入至少6位新密码"));
+          const password = await askInput(uiText("输入至少6位新密码"),"","password");
           if (password === null) return;
           await manage({ action: "reset", id: u.id, password });
           msg(uiText("密码已重置"));
@@ -1312,7 +1321,7 @@ async function saveNewDraft(item) {
     try { attempt=JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
   }
   if (attempt && attempt.digest !== digest &&
-      !confirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"))) {
+      !await askConfirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"))) {
     throw Error(uiText("已保留当前输入"));
   }
   if (!attempt || attempt.digest !== digest) attempt={key:storageKey,digest,id:crypto.randomUUID()};
@@ -1406,7 +1415,7 @@ async function refreshDaily() {
         badge,
         reason,
         action(uiText("申请补交"), async () => {
-          if (!confirm(uiText("确认申请补交 ") + fmtDate(date) + uiText(" 的报表？"))) return;
+          if (!await askConfirm(uiText("确认申请补交 ") + fmtDate(date) + uiText(" 的报表？"))) return;
           const current = await effectiveReport(date);
           await sendRequest(
             date,
@@ -1579,11 +1588,11 @@ async function requestEditor(date, previous) {
   form.className = "requestForm";
   const snapshot = () => JSON.stringify([reason.value, [...items.querySelectorAll("input,select,textarea")].map(field => field.value)]);
   const initial = snapshot();
-  const cancel = action(uiText("取消"), () => {
-    if (snapshot() !== initial && !confirm(uiText("当前内容尚未提交，确定取消吗？"))) return;
+  const cancel = action(uiText("取消"), async () => {
+    if (snapshot() !== initial && !await askConfirm(uiText("当前内容尚未提交，确定取消吗？"))) return;
     closeRecordAction();
   });
-  form.canLeave = () => !submit.disabled && (snapshot() === initial || confirm(uiText("当前内容尚未提交，确定取消吗？")));
+  form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   cancel.className = "secondary";
   const add = action(uiText("增加工作项"), () => editItem(items, blank, baseIds));
   add.className = "secondary requestAdd";
@@ -1713,6 +1722,7 @@ async function applications(review, filter = "", requestId = null) {
       application.items,
     );
     const decide = async (decision, reason = null) => {
+      if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请")))) return;
       check(
         await db.rpc("decide_report_request", {
           request_id: application.id,
@@ -1843,7 +1853,7 @@ async function assignTasks() {
   const dateInputs = () => [...dates.querySelectorAll("input")];
   let sending = false, sent = false;
   const cancel = action(uiText("取消"), async () => {
-    if (!form.canLeave()) return;
+    if (!(await form.canLeave())) return;
     await openRecords(true);
   }, "neutral");
   const submit = action(uiText("发送通知"), async () => {
@@ -1875,7 +1885,7 @@ async function assignTasks() {
     remove.setAttribute("aria-label",uiText("移除日期"));
     row.append(input,remove); dates.append(row); sync();
   }
-  form.canLeave=()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||dateInputs().length>1||dateInputs().some(input=>input.value!==today())) || confirm(uiText("当前内容尚未提交，确定取消吗？")));
+  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||dateInputs().length>1||dateInputs().some(input=>input.value!==today())) || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
@@ -1895,7 +1905,7 @@ $("teamActionToggle").onclick = safe(async () => {
   const expanded = $("teamActionToggle").getAttribute("aria-expanded") === "true";
   if (!expanded) { setTeamDisclosure(true); return; }
   const form = $("workflowPanel").querySelector(".requestForm");
-  if (form?.canLeave && !form.canLeave()) return;
+  if (form?.canLeave && !(await form.canLeave())) return;
   if (!teamPermission("can_view_team_reports")) return;
   if (activeRecordAction) await openRecords(true);
   else setTeamDisclosure(false);
@@ -1921,7 +1931,7 @@ function closeRecordAction() {
 function recordAction(key, label, handler) {
   const button = action(label, async () => {
     const form = $("workflowPanel").querySelector(".requestForm");
-    if (form?.canLeave && !form.canLeave()) return;
+    if (form?.canLeave && !(await form.canLeave())) return;
     if (activeRecordAction === key) {
       if (team) return openRecords(true);
       closeRecordAction(); return;
@@ -2000,7 +2010,7 @@ async function refreshApprovalNotice() {
 }
 $("approvalNotice").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");
-  if (form?.canLeave && !form.canLeave()) return;
+  if (form?.canLeave && !(await form.canLeave())) return;
   await openRecords(true);
   showApprovalPanel();
   await applications(true);
@@ -2110,8 +2120,8 @@ $("cleanupForm").onsubmit=safe(async()=>{
   if(!(p.drafts+p.versions+p.requests+p.recycled)){msg(uiText("该范围没有匹配记录"));return;}
   const impact=select.selectedOptions[0].text+" · "+args.day+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
-  if(!confirm(impact)) return;
-  const confirmation=prompt(uiText("输入「确认清理」执行本次清理"));
+  if(!await askConfirm(impact)) return;
+  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"));
   if(confirmation!==uiText("确认清理")) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
@@ -2174,7 +2184,7 @@ document.addEventListener("input", event => {
 });
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
-  if (hasTypedInput && !confirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
+  if (hasTypedInput && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
     picker.value=language;
     return;
   }
