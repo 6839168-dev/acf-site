@@ -717,22 +717,32 @@ function downloadReport(f) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
-$("export").onclick = safe(async () => {
-  downloadReport(await makeReport());
-});
-$("shareReport").onclick = safe(async () => {
-  const f = await makeReport();
-  if (navigator.canShare?.({ files: [f] })) {
+let exporting = false;
+async function runExport(share) {
+  if (exporting) return;
+  exporting = true;
+  const buttons = [$("export"), $("shareReport")];
+  buttons.forEach(button=>button.setAttribute("aria-busy","true"));
+  try {
+    const f = await makeReport();
+    if (!share) { downloadReport(f); return; }
     try {
-      await navigator.share({ files: [f], title: f.name });
+      if (navigator.canShare?.({files:[f]})) {
+        await navigator.share({files:[f],title:f.name});
+        return;
+      }
     } catch (e) {
-      if (e.name !== "AbortError") throw e;
+      if (e.name === "AbortError") return;
     }
-  } else {
     downloadReport(f);
     msg(uiText("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。"));
+  } finally {
+    exporting = false;
+    buttons.forEach(button=>button.removeAttribute("aria-busy"));
   }
-});
+}
+$("export").onclick = safe(()=>runExport(false));
+$("shareReport").onclick = safe(()=>runExport(true));
 const reportLabels = {
   can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
@@ -1876,7 +1886,7 @@ function setTeamDisclosure(expanded) {
   const toggle = $("teamActionToggle"), group = $("recordActionGroup");
   toggle.hidden = !team;
   group.classList.toggle("uiDisclosure", team);
-  if (!team) { $("recordActions").hidden = false; return; }
+  if (!team) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); $("recordActions").hidden = false; return; }
   setDisclosure(toggle, $("recordActions"), expanded);
 }
 $("teamActionToggle").onclick = safe(async () => {
@@ -1945,21 +1955,13 @@ async function showRecordActions() {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
     return;
   }
-  const result = await db
-    .from("report_requests")
-    .select("id", { count: "exact", head: true })
-    .eq("status", "pending")
-    .neq("user_id", me.id);
-  check(result);
-  $("teamActionCount").textContent = result.count || "";
-  $("teamActionCount").hidden = !result.count;
-  bar.append(
-    recordAction("approval", uiText("报表审批（") + result.count + "）", () => {
-      showApprovalPanel();
-      return applications(true);
-    }),
-  );
+  bar.append(recordAction("approval", uiText("报表审批（") + (approvalOwner === me.id ? approvalCount : 0) + "）", () => {
+    showApprovalPanel();
+    return applications(true);
+  }));
+  $("teamActionCount").hidden = !(approvalOwner === me.id && approvalCount);
   if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
+  await refreshApprovalNotice();
 }
 function showApprovalPanel() {
   $("managementPanel").hidden = true;
@@ -1976,18 +1978,20 @@ async function openManagement(section) {
   await showRecordActions();
   await management[section]();
 }
-let approvalRefresh = 0;
+let approvalRefresh = 0, approvalCount = 0, approvalOwner = null;
 async function refreshApprovalNotice() {
   const serial = ++approvalRefresh;
   const panel = $("approvalNotice");
-  if (!me || !teamPermission("can_approve_reports")) { panel.hidden = true; return; }
+  if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; $("teamActionCount").hidden = true; return; }
+  const owner = me.id;
   const result = await db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", me.id);
   check(result);
-  if (serial !== approvalRefresh) return;
+  if (serial !== approvalRefresh || me?.id !== owner || !teamPermission("can_approve_reports")) return;
+  approvalOwner = owner; approvalCount = result.count || 0;
   panel.hidden = !result.count;
   $("approvalCount").textContent = result.count || "";
   $("teamActionCount").textContent = result.count || "";
-  $("teamActionCount").hidden = !result.count;
+  $("teamActionCount").hidden = !team || !result.count;
   const approval = $("recordActions").querySelector('[data-record-action="approval"]');
   if (team && approval) approval.textContent = uiText("报表审批（") + result.count + "）";
 }
