@@ -663,6 +663,17 @@ function renderDays(target, list, showTeam = false) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
   }
+  const daySections = new Map();
+  if (showTeam) {
+    const byDate = new Map();
+    for (const item of list) { if (!byDate.has(item.work_date)) byDate.set(item.work_date, []); byDate.get(item.work_date).push(item); }
+    for (const [date, items] of byDate) {
+      const section=node("section"); section.className="teamDateSection";
+      const heading=node("div"); heading.className="dailyHead teamDateHead";
+      heading.append(node("strong",fmtDate(date)),node("small",uiText("共")+new Set(items.map(r=>r.user_id)).size+uiText("人，共")+items.length+uiText("项，共")+sumHours(items)+uiText("小时")));
+      section.append(heading); target.append(section); daySections.set(date,section);
+    }
+  }
   for (const group of groups.values()) {
     const name =
       group[0].user_id === me.id
@@ -698,7 +709,7 @@ function renderDays(target, list, showTeam = false) {
     );
     bindCopy(card, reportText(group, name));
     wrap.append(card);
-    target.append(wrap);
+    (showTeam ? daySections.get(group[0].work_date) : target).append(wrap);
   }
 }
 function recordItem(r, i, showTeam, mixed) {
