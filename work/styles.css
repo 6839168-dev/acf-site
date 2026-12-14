@@ -751,3 +751,19 @@ button {overflow-wrap:anywhere}
 .requestHours { display: flex; align-items: center; gap: 8px; }
 .requestHours input { flex: 1; min-width: 0; }
 .recordFilters input { min-width: 0; width: 100%; box-sizing: border-box; }
+
+/* Consistent expandable functional regions */
+#recordActionGroup { min-width: 0; margin-bottom: 14px; }
+#recordActionGroup.expanded { border: 1px solid #175bc5; border-radius: 12px; padding: 10px; }
+#recordActionGroup:not(.expanded) #recordActions { margin-bottom: 0; }
+#recordList { min-width: 0; }
+.recordFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.recordFilters input[type="month"], .recordFilters input[type="date"] { display: block; appearance: none; -webkit-appearance: none; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; overflow: hidden; }
+.recordFilters input[hidden] { display: none; }
+.recordFilters input::-webkit-date-and-time-value { min-width: 0; }
+.requestDateLabel { font-size: 13px; color: #64748b; }
+.requestDateLabel input { font-size: 16px; }
+.requestNext { width: 100%; margin: 0; }
+#recordActionGroup.expanded .requestForm { border: 0; padding: 0; margin: 12px 0 0; }
+#admin details[open], #users details[open] { border: 1px solid #175bc5; border-radius: 12px; }
+.managementCard:has(.managementDetail:not([hidden])) { border: 1px solid #175bc5; border-radius: 12px; }
