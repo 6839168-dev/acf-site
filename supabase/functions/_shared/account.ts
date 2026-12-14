@@ -17,7 +17,6 @@ export function cleanAccount(value: unknown) {
 }
 export async function authAddress(account: string) {
   const key = account.toLowerCase();
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/u.test(key) && /^[\x21-\x7E]+$/.test(key)) return key;
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("") + "@login.acf.invalid";
 }

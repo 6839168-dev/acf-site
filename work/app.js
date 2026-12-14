@@ -296,15 +296,30 @@ $("togglePassword").onclick = () => {
   b.setAttribute("aria-pressed", String(show));
   $("eyeSlash").style.display = show ? "" : "none";
 };
+let loginAttempt = 0;
+function clearLoginHelp() {
+  loginAttempt++;
+  $("ownerRecovery").hidden = true;
+  msg("");
+}
+$("loginForm").addEventListener("input", clearLoginHelp);
 $("loginForm").onsubmit = safe(async () => {
+  clearLoginHelp();
+  const attempt = loginAttempt;
   const account = $("email").value.trim();
   const password = $("password").value;
-  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(account) && /^[\x21-\x7e]+$/.test(account)
-      && !account.toLowerCase().endsWith("@login.acf.invalid")) {
-    check(await db.auth.signInWithPassword({email: account.toLowerCase(), password}));
-  } else {
-    check(await db.auth.setSession(await invokeAccountFunction("acf-login", {account, password})));
+  let session;
+  try {
+    session = await invokeAccountFunction("acf-login", {account, password});
+  } catch (error) {
+    if (attempt !== loginAttempt) return;
+    if (error.message !== "账号或密码错误") throw error;
+    $("ownerRecovery").hidden = !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(account);
+    msg(uiText("账号或密码不正确，请重新输入。忘记密码请联系直属领导或管理员重置。"));
+    return;
   }
+  if (attempt !== loginAttempt) return;
+  check(await db.auth.setSession(session));
   $("password").value = "";
   await init();
   msg(uiText("登录成功"));
@@ -1068,6 +1083,8 @@ async function invokeAccountFunction(name, body) {
     try {
       detail = await r.error.context.json();
     } catch {}
+    if (r.error.context?.status === 429) throw Error("尝试过于频繁，请稍后重试");
+    if (r.error.name === "FunctionsFetchError") throw Error("网络连接失败，请稍后重试。");
     throw Error(detail?.error || r.error.message);
   }
   return r.data;

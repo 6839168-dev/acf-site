@@ -65,10 +65,10 @@ if (fragment.size || new URLSearchParams(location.search).has("error")) {
   } else expired();
 }
 handle("request", async () => {
-  if (!el("address").validity.valid) return fieldError("address","请输入有效邮箱。 / Enter a valid email address. / Introduce un correo válido.");
+  if (!el("address").validity.valid || el("address").value.trim().toLowerCase().endsWith("@login.acf.invalid")) return fieldError("address","请输入有效邮箱。 / Enter a valid email address. / Introduce un correo válido.");
   const {error} = await db.auth.resetPasswordForEmail(el("address").value.trim(), {redirectTo: location.origin + location.pathname});
   if (error) throw error;
-  status("如邮箱已注册，请查看重置邮件。 / If registered, check your inbox for a reset link. / Si el correo está registrado, revisa tu bandeja de entrada.");
+  status("如该邮箱可用于找回，请查看邮件。 / If eligible, check your inbox. / Si el correo permite la recuperación, revisa tu bandeja de entrada.");
 });
 handle("reset", async () => {
   if (el("first").value.length < 6) return fieldError("first","密码至少需要 6 个字符。 / Use at least 6 characters. / Usa al menos 6 caracteres.");

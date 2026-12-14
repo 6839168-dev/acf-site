@@ -1,4 +1,7 @@
 export const messages = {
+  "管理员找回密码": ["Administrator password recovery","Recuperar contraseña de administrador"],
+  "登录服务暂时不可用，请稍后重试": ["Sign-in is temporarily unavailable. Try again later.","El acceso no está disponible. Inténtalo más tarde."],
+  "账号或密码不正确，请重新输入。忘记密码请联系直属领导或管理员重置。": ["Incorrect account or password. Try again. If you forgot your password, contact your supervisor or administrator.","La cuenta o la contraseña es incorrecta. Inténtalo de nuevo. Si olvidaste tu contraseña, contacta con tu supervisor o administrador."],
 "忘记密码": ["Forgot password", "Olvidé mi contraseña"],
 "注册邮箱": ["Registered email", "Correo registrado"],
 "发送重置邮件": ["Send reset email", "Enviar correo de recuperación"],
