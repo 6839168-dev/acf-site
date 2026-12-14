@@ -1,4 +1,5 @@
 export const messages = {
+  "管理功能": ["Management functions", "Funciones de gestión"],
   "已选": ["Selected", "Seleccionados"],
   "恢复默认权限": ["Restore defaults", "Restaurar permisos"],
   "下一步": ["Next", "Siguiente"],
