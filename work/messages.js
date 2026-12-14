@@ -1,4 +1,10 @@
 export const messages = {
+  "检查": ["Inspect","Inspeccionar"],
+  "维修": ["Repair","Reparar"],
+  "更换": ["Replace","Reemplazar"],
+  "调整": ["Adjust","Ajustar"],
+  "清理": ["Clean","Limpiar"],
+  "恢复正常": ["Back to normal","Funcionamiento normal"],
   "正在加载…": ["Loading…","Cargando…"],
   "天，": [" days, "," días, "],
   "共记录": ["Total: ","Total: "],
