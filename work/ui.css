@@ -37,3 +37,7 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 #teamActionToggle[aria-expanded="true"] .disclosureArrow { transform:rotate(180deg); }
 #teamActionCount { background:#dc2626; color:#fff; border-radius:999px; padding:2px 8px; margin-left:auto; }
 #teamActionToggle[aria-expanded="true"] + #recordActions { margin-top:10px; }
+
+/* Shared employee identity emphasis */
+.employeeName { color:#174ea6; font-size:16px; font-weight:700; overflow-wrap:anywhere; }
+.dayPerson { color:#526174; font-size:13px; }
