@@ -1787,11 +1787,19 @@ async function applications(review, filter = "", requestId = null) {
       wrapper.append(details);
       panel.append(wrapper);
       if (application.status !== "pending") {
-        wrapper.append(action(uiText("清除"), async () => {
+        const clear = action(uiText("清除这条信息"), async () => {
           check(await db.rpc("hide_report_request", {request_id: application.id}));
           await applications(false, filter);
           await pending();
-        }));
+        });
+        Object.assign(clear.style, {
+          display: "block", width: "fit-content", minHeight: "0",
+          height: "auto", padding: "3px 0", margin: "2px 0 0",
+          border: "0", background: "transparent", boxShadow: "none",
+          color: "#c46b6b", fontSize: "0.85rem", fontWeight: "400",
+          lineHeight: "1.3", textAlign: "left", alignSelf: "flex-start"
+        });
+        wrapper.append(clear);
       }
     }
     card.append(
