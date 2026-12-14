@@ -343,6 +343,7 @@ $("loginForm").onsubmit = safe(async () => {
   if (attempt !== loginAttempt) return;
   check(await db.auth.setSession(session));
   $("password").value = "";
+  hasTypedInput = false;
   await init();
   msg(uiText("登录成功"));
 });
@@ -1384,7 +1385,6 @@ async function refreshDaily() {
         element.append(
           action(uiText("修改"), () => editRecord(draft)),
           action(uiText("删除"), async () => {
-            if (!confirm(uiText("删除这项草稿？"))) return;
             check(
               await db
                 .from("work_drafts")
@@ -1638,7 +1638,10 @@ const requestStates = {
   returned: uiText("已退回"),
   cancelled: uiText("已取消"),
 };
+let applicationRenderSeq = 0;
 async function applications(review, filter = "", requestId = null) {
+  const seq = ++applicationRenderSeq;
+  const owner = me.id;
   setRecordAction(review ? "approval" : "applications");
   const panel = $("workflowPanel");
   let query = db
@@ -1657,8 +1660,11 @@ async function applications(review, filter = "", requestId = null) {
     list.push(...page);
     if (page.length < 500) break;
   }
+  const people = review ? await loadEmployeeNames() : [];
+  const current = () => seq === applicationRenderSeq && me?.id === owner && activeRecordAction === (review ? "approval" : "applications");
+  if (!current()) return;
+  for (const p of people) names[p.id] = p.display_name;
   panel.replaceChildren(node("h3", review ? uiText("报表审批") : uiText("我的申请")));
-  if (review) for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
   if (!review) {
     const status = node("select");
     status.setAttribute("aria-label", uiText("申请状态"));
@@ -1669,6 +1675,7 @@ async function applications(review, filter = "", requestId = null) {
   }
   if (!list.length) panel.append(node("p", uiText("暂无申请")));
   for (const application of list) {
+    if (!current()) return;
     const card = node("div");
     card.className = "workflowCard";
     panel.append(card);
@@ -1696,6 +1703,7 @@ async function applications(review, filter = "", requestId = null) {
       const original = check(
         await db.rpc("review_original_items", {request_id: application.id}),
       );
+      if (!current()) return;
       appendReport(card, uiText("原报表"), application, original);
     }
     appendReport(
@@ -1903,6 +1911,7 @@ function setRecordAction(key) {
   }
 }
 function closeRecordAction() {
+  applicationRenderSeq++;
   $("workflowPanel").replaceChildren();
   $("managementPanel").replaceChildren();
   $("managementPanel").hidden = true;
@@ -2161,7 +2170,7 @@ db.auth.getSession().then((result) => {
 
 let hasTypedInput = false;
 document.addEventListener("input", event => {
-  if (event.target.matches("input, textarea, select") && event.target.id !== "interfaceLanguage") hasTypedInput = true;
+  if (me && event.target.closest("#workForm, .requestForm, #newEmployee") && event.target.matches("input, textarea, select")) hasTypedInput = true;
 });
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
