@@ -992,15 +992,44 @@ async function loadAdmin() {
         l.append(c, t);
         perms.append(l);
       }
+      let templateVersion = 0;
+      let saving = false;
+      let applying = false;
+      const resetFields = () => {
+        templateVersion++;
+        applying = false;
+        for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
+        b.disabled = false;
+      };
       const applyTemplate = async () => {
+        const version = ++templateVersion;
+        applying = true;
+        b.disabled = true;
+        try {
         const defaults = check(await db.rpc("report_permission_template", {target_role:fields.is_leader.checked?"leader":"employee"}));
+        if (version !== templateVersion || !details.open) return;
         for (const key of Object.keys(reportLabels)) fields[key].checked=defaults.includes(key);
+        } finally { if (version === templateVersion) { applying = false; b.disabled = saving; } }
       };
       fields.is_leader.onchange=safe(applyTemplate);
-      details.append(action(uiText("恢复角色默认权限"),applyTemplate));
+      details.classList.add("employeePermissionEditor");
+      const permissionActions = node("div");
+      permissionActions.className = "permissionActions";
+      const restore = action(uiText("恢复默认权限"),applyTemplate);
+      restore.className = "neutral";
+      const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
+      cancel.className = "neutral";
+      permissionActions.append(restore, cancel);
       const b = document.createElement("button");
       b.textContent = uiText("保存权限");
+      b.type = "button";
       b.onclick = safe(async () => {
+        if (saving || applying) return;
+        saving = true;
+        b.disabled = cancel.disabled = restore.disabled = true;
+        const disabledBefore = Object.values(fields).map(c => c.disabled);
+        Object.values(fields).forEach(c => c.disabled = true);
+        try {
         check(
           await db
             .from("profiles")
@@ -1013,23 +1042,36 @@ async function loadAdmin() {
             .select("id")
             .single(),
         );
+        for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
+        details.open = false;
         msg(uiText("权限已保存"));
         await loadAdmin();
+        } finally {
+          saving = false;
+          b.disabled = cancel.disabled = restore.disabled = false;
+          Object.values(fields).forEach((c,i) => c.disabled = disabledBefore[i]);
+        }
       });
-      details.append(b);
+      permissionActions.append(b);
+      details.append(permissionActions);
 
       if (!u.is_admin && u.id !== me.id) {
+        const accountActions = node("div");
+        accountActions.className = "employeeAccountActions";
+        details.append(accountActions);
         for (const [label, key, initial] of [
           [uiText("修改登录账号"), "account", accounts.get(u.id)],
           [uiText("修改员工姓名"), "name", u.display_name],
         ]) {
-          details.append(action(label, async () => {
+          const rename = action(label, async () => {
             const value = prompt(label, initial);
             if (value === null || value.trim() === initial) return;
             await manage({action: "rename_" + key, id: u.id, [key]: value});
             await loadAdmin();
             msg(uiText("已保存"));
-          }));
+          });
+          rename.className = "secondary";
+          accountActions.append(rename);
         }
         const reset = document.createElement("button");
         reset.textContent = uiText("重置密码");
@@ -1039,15 +1081,19 @@ async function loadAdmin() {
           await manage({ action: "reset", id: u.id, password });
           msg(uiText("密码已重置"));
         });
-        details.append(reset,retireButton(u.id,u.display_name));
+        reset.type = "button";
+        reset.className = "secondary";
+        const retire = retireButton(u.id,u.display_name);
+        retire.className = "dangerOutline";
+        accountActions.append(reset,retire);
       }
       const memberList=node("div");
       memberList.className="member-list";
       details.append(memberList);
       let loading=false;
       details.ontoggle=safe(async()=>{
-        if(!details.open) return;
-        memberList.hidden=!fields.is_leader.checked;
+        if(!details.open) { if (!saving) resetFields(); return; }
+        memberList.hidden=!u.is_leader;
         for(const other of $("users").querySelectorAll("details")) if(other!==details) other.open=false;
         if(loading) return;
         loading=true;
