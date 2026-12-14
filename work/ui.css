@@ -41,3 +41,12 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 /* Shared employee identity emphasis */
 .employeeName { color:#174ea6; font-size:16px; font-weight:700; overflow-wrap:anywhere; }
 .dayPerson { color:#526174; font-size:13px; }
+
+.reminderEmployees { display:flex; flex-wrap:wrap; gap:8px 16px; border:1px solid #cbd5e1; border-radius:8px; padding:10px; min-width:0; }
+.reminderEmployees label { display:inline-flex; align-items:center; gap:6px; margin:0; min-width:0; }
+.reminderEmployees input[type=checkbox] { width:auto; margin:0; flex:none; }
+.reminderDateRow { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+.reminderDateRow input { flex:1; min-width:0; margin:0; }
+.reminderDateRow button { margin:0; }
+.reminderDateRow button[hidden] { display:none!important; }
+.reminderActions { display:flex; justify-content:flex-end; gap:8px; }
