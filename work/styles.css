@@ -723,3 +723,9 @@ button {overflow-wrap:anywhere}
 .pageHeader {flex-wrap:wrap}
 .pageHeader .interfaceLanguage {margin-left:auto}
 
+
+#admin > details { border: 1px solid #dce2ea; border-radius: 12px; padding: 12px; margin: 0 0 10px; }
+#admin > details > summary { cursor: pointer; font-weight: 700; }
+#admin > details[open] > summary { margin-bottom: 12px; }
+#personalIdentity { margin-bottom: 16px; overflow-wrap: anywhere; }
+#personalIdentity p { margin: 6px 0; }

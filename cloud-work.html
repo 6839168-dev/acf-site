@@ -80,7 +80,7 @@
         <button id="entryTab">工作录入</button
         ><button id="recordsTab">我的记录</button
         ><button id="teamTab" hidden>团队报表</button
-        ><button id="adminTab" hidden>权限管理</button>
+        ><button id="adminTab" hidden>后台管理</button>
       </nav>
       <div id="pendingNotice" hidden></div>
       <dialog id="submissionDialog" aria-labelledby="submissionTitle">
@@ -185,6 +185,7 @@
       </section>
       <section id="preferences" hidden>
         <h3>个人设置</h3>
+        <div id="personalIdentity"></div>
         <form id="prefForm">
           <label
             >默认班次<select id="defaultShift">
@@ -210,8 +211,8 @@
           <button id="logout" type="button">退出登录</button>
         </div>
       </section>
-      <section id="admin" hidden><div id="scopedEmployees" hidden></div>
-        <details id="createEmployeePanel"><summary>员工管理</summary><form id="newEmployee">
+      <section id="admin" hidden>
+        <details id="employeeManagement"><summary>员工管理</summary><details id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
             <label id="creationTeamLabel" hidden>所属领导<select id="creationTeam"></select></label>
             <label>姓名<input id="newName" required /></label
             ><label>登录账号<input id="newEmail" type="text" placeholder="留空则使用姓名" autocapitalize="none" spellcheck="false" /></label
@@ -223,8 +224,8 @@
                 required
                 autocomplete="new-password" /></label
             ><button>创建账号</button>
-          </form></details>
-        <details><summary>权限管理</summary><details id="permissionTemplates" hidden></details><div id="users"></div></details>
+          </form></details><div id="users"></div><div id="scopedEmployees" hidden></div></details>
+        <details id="defaultPermissions"><summary>默认权限设置</summary><details id="permissionTemplates" hidden></details></details>
         <details><summary>系统设置</summary><form id="systemForm">            <label
               >报表提交期限<select id="deadline">
                 <option value="1">仅当天</option>

@@ -1,4 +1,11 @@
 export const messages = {
+  "全部权限（固定）": ["All permissions (fixed)","Todos los permisos (fijos)"],
+  "账号权限": ["Account permissions","Permisos de cuenta"],
+  "登录邮箱": ["Sign-in email","Correo de acceso"],
+  "总管理员": ["System owner","Administrador principal"],
+  "账号角色": ["Account role","Rol de cuenta"],
+  "默认权限设置": ["Default permissions","Permisos predeterminados"],
+  "后台管理": ["Administration","Administración"],
   "添加到桌面": ["Add to home screen", "Añadir a la pantalla de inicio"],
   "在 Safari 中点「分享」→「添加到主屏幕」→「添加」。": ["In Safari, tap Share → Add to Home Screen → Add.", "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir."],
   "打开浏览器菜单，选择「安装应用」或「添加到主屏幕」。": ["Open the browser menu and choose Install app or Add to Home screen.", "Abre el menú del navegador y selecciona Instalar aplicación o Añadir a la pantalla de inicio."],

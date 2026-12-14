@@ -258,7 +258,10 @@ async function init() {
     throw Error(uiText("账号尚未授权或已停用，请联系管理员"));
   }
   generation = check(await db.rpc("report_generation"));
-  $("manageReset").hidden = !check(await db.rpc("is_system_owner"));
+  const owner = check(await db.rpc("is_system_owner"));
+  $("manageReset").hidden = !owner;
+  $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader?"领导":"员工")));
+  if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
   await loadSettings();
   const chosen=sessionStorage.getItem("acf.loginLanguage");
   if (chosen || !prefs.interface_language) {
@@ -811,7 +814,7 @@ function retireButton(id,name) {
 }
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
-  panel.replaceChildren(node("h3",uiText("员工管理")));
+  panel.replaceChildren();
   if(me.is_leader) panel.append(action(uiText("授权员工"), async()=>{
     await editDelegations(panel);
   }));
@@ -884,7 +887,10 @@ function memberIds(leader) {
 async function loadAdmin() {
   view("admin");
   $("scopedEmployees").hidden=me.is_admin;
+  $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
+  $("employeeManagement").hidden=false;
+  $("defaultPermissions").hidden=$("manageReset").hidden;
   settings=check(await db.from("system_settings").select("*").eq("id",1).single());
   $("deadline").value=settings.submission_deadline_days ?? "";
   $("systemForm").closest("details").hidden=!teamPermission("can_set_deadline");
@@ -904,7 +910,7 @@ async function loadAdmin() {
   $("permissionTemplates").hidden = $("manageReset").hidden;
   if (!$("permissionTemplates").hidden) await templateEditor();
 
-  const users = await allById(()=>db.from("profiles").select("*"),"id");
+  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id);
   const accounts = new Map();
   for (let start = 0; ; start += 500) {
     const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
@@ -1026,6 +1032,7 @@ async function loadAdmin() {
       let loading=false;
       details.ontoggle=safe(async()=>{
         if(!details.open) return;
+        memberList.hidden=!fields.is_leader.checked;
         for(const other of $("users").querySelectorAll("details")) if(other!==details) other.open=false;
         if(loading) return;
         loading=true;
@@ -1033,7 +1040,7 @@ async function loadAdmin() {
         try {
           const members=new Set((await memberIds(u.id)).map(row=>row.employee_id));
           memberList.replaceChildren();
-          for (const v of users.filter((v) => v.id !== u.id)) {
+          for (const v of users.filter((v) => v.id !== u.id && !v.retired_at)) {
             const l = document.createElement("label"),
               c = document.createElement("input");
             c.type = "checkbox";
