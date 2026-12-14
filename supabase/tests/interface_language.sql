@@ -1,4 +1,6 @@
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table language_test(id uuid);
 insert into language_test values(gen_random_uuid());
 insert into auth.users(id) select id from language_test;

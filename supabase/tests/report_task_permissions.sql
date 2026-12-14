@@ -1,4 +1,6 @@
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table checks(employee uuid, leader uuid, admin_id uuid, d date, items jsonb);
 insert into checks select gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), acf_private.factory_today(),
  '[{"shift":"日班","job":"replace filter","hours":1,"status":"完成","area":"","line":"","note":""}]'::jsonb;

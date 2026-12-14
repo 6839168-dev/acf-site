@@ -1,4 +1,6 @@
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table retirement_test(boss uuid,employee uuid,replacement uuid,d date);
 insert into retirement_test select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
 grant select on retirement_test to authenticated;
@@ -6,7 +8,7 @@ do $$
 declare f retirement_test; sample jsonb='[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]';
 begin
  select * into f from retirement_test;
- insert into auth.users(id,email) values(f.boss,f.boss||'@example.invalid'),(f.employee,f.employee||'@example.invalid');
+ insert into auth.users(id,email) values(f.boss,encode(sha256(f.boss::text::bytea),'hex')||'@login.acf.invalid'),(f.employee,encode(sha256(f.employee::text::bytea),'hex')||'@login.acf.invalid');
  insert into public.profiles(id,display_name,is_leader,can_retire_accounts,can_view_team_reports,can_export_reports)
  values(f.boss,'测试领导',true,true,true,true),(f.employee,'同名员工',false,false,false,false);
  insert into public.team_members values(f.boss,f.employee);
@@ -39,7 +41,7 @@ declare f retirement_test;
 begin
  select * into f from retirement_test;
  if exists(select from auth.users where id=f.employee) or not exists(select from public.profiles where id=f.employee and not active and retired_at is not null and display_name='同名员工') or not exists(select from public.work_drafts where user_id=f.employee) or not exists(select from public.report_requests where user_id=f.employee) or not exists(select from public.report_tasks where user_id=f.employee) then raise exception 'identity or retention mismatch';end if;
- insert into auth.users(id,email) values(f.replacement,f.employee||'@example.invalid');
+ insert into auth.users(id,email) values(f.replacement,encode(sha256(f.employee::text::bytea),'hex')||'@login.acf.invalid');
  insert into public.profiles(id,display_name) values(f.replacement,'同名员工');
  if exists(select from public.work_reports where user_id=f.replacement) then raise exception 'old reports transferred';end if;
 end $$;

@@ -1,4 +1,6 @@
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 do $$
 declare
  boss uuid=gen_random_uuid(); worker uuid=gen_random_uuid(); other uuid=gen_random_uuid(); new_id uuid=gen_random_uuid();

@@ -1,5 +1,7 @@
 -- Run inside a transaction and roll back. Fixtures never touch existing employees.
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table fixture(employee uuid,leader uuid,outsider uuid,admin_id uuid, d date);
 insert into fixture select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
 insert into auth.users(id) select unnest(array[employee,leader,outsider,admin_id]) from fixture;

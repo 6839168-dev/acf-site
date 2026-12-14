@@ -1,4 +1,6 @@
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 create temporary table team(l1 uuid,l2 uuid,staff uuid,subject uuid);
 insert into team select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid();
 insert into auth.users(id) select unnest(array[l1,l2,staff,subject]) from team;

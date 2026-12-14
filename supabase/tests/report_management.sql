@@ -1,5 +1,7 @@
 -- Run only on an empty, isolated test database. This test exercises system reset.
 begin;
+-- Supply a distinct internal mailbox for each synthetic Auth user in this transaction.
+alter table auth.users alter column email set default (encode(sha256(gen_random_uuid()::text::bytea),'hex') || '@login.acf.invalid');
 do $$begin
  if exists(select from public.profiles) or exists(select from auth.users) then
    raise exception '系统重置测试仅允许在无账号的隔离数据库运行';
