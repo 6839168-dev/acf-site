@@ -1,4 +1,5 @@
 export const messages = {
+  "已选": ["Selected", "Seleccionados"],
   "恢复默认权限": ["Restore defaults", "Restaurar permisos"],
   "下一步": ["Next", "Siguiente"],
   "选择你要修改或补交的日期": ["Select the date to revise or submit late", "Selecciona la fecha que deseas corregir o presentar tarde"],
