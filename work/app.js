@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id),
     const n = $("msg");
     n.textContent = s;
     clearTimeout(msg.timer);
-    if ([uiText("登录成功"),uiText("已保存"),uiText("草稿已保存"),uiText("已通知员工"),uiText("申请已提交"),uiText("提交成功")].includes(s))
+    if ([uiText("登录成功"),uiText("已保存"),uiText("草稿已保存"),uiText("已通知员工"),uiText("申请已提交"),uiText("提交成功"),uiText("员工账号已创建")].includes(s))
       msg.timer = setTimeout(() => {
         n.textContent = "";
       }, 2500);
@@ -937,6 +937,7 @@ async function loadAdmin() {
           .filter(Boolean)
           .join(" / ");
       a.append(summary);
+      if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
       const details = document.createElement("details");
       const heading = document.createElement("summary");
       heading.textContent = uiText("修改");
@@ -994,7 +995,7 @@ async function loadAdmin() {
         await loadAdmin();
       });
       details.append(b);
-      details.append(node("p", uiText("登录账号：") + (accounts.get(u.id) || "—")));
+
       if (!u.is_admin && u.id !== me.id) {
         for (const [label, key, initial] of [
           [uiText("修改登录账号"), "account", accounts.get(u.id)],
