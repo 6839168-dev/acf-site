@@ -372,6 +372,8 @@ export const messages = {
   "该日期范围没有工作记录": ["No work records in this date range.", "No hay registros de trabajo en este rango."],
   "审批中": ["Under review", "En revisión"],
   "已完成": ["Completed", "Completado"],
+  "切换语言": ["Change language", "Cambiar idioma"],
+  "切换语言会刷新页面，未保存的输入将丢失。继续吗？": ["Changing language reloads the page. Unsaved input will be lost. Continue?", "Cambiar el idioma recarga la página. Se perderán los datos sin guardar. ¿Continuar?"],
   "语言": ["Language", "Idioma"],
   "不能修改本人姓名": ["You cannot change your own name here.", "No puede cambiar su propio nombre aquí."],
   "人员不在管理范围内": ["Employee outside your scope.", "Empleado fuera de su ámbito."],

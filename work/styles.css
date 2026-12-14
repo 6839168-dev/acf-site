@@ -724,3 +724,7 @@ button:disabled {
 .interfaceLanguage select {width:auto;margin:0}
 nav {flex-wrap:wrap}
 button {overflow-wrap:anywhere}
+
+.pageHeader {flex-wrap:wrap}
+.pageHeader .interfaceLanguage {margin-left:auto}
+.pageHeader .homeLink {order:1}

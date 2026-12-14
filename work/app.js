@@ -270,7 +270,6 @@ async function init() {
   }
   $("login").hidden = true;
   $("app").hidden = false;
-  $("preferences").insertBefore($("interfaceLanguage").closest("label"), $("prefForm"));
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
@@ -282,6 +281,10 @@ async function init() {
   } else {
     view("entry");
   }
+  const previous = sessionStorage.getItem("acf.languageReturnTab");
+  sessionStorage.removeItem("acf.languageReturnTab");
+  if (["recordsTab","teamTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
+    $(previous).click();
   await pending();
 }
 $("togglePassword").onclick = () => {
@@ -1877,11 +1880,23 @@ db.auth.getSession().then((result) => {
     init().catch((error) => msg(translateError(error.message)));
 });
 
+let hasTypedInput = false;
+document.addEventListener("input", event => {
+  if (event.target.matches("input, textarea, select") && event.target.id !== "interfaceLanguage") hasTypedInput = true;
+});
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
+  if (hasTypedInput && !confirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
+    picker.value=language;
+    return;
+  }
   try {
     if(me) check(await db.rpc("set_interface_language",{selected:picker.value}));
     else sessionStorage.setItem("acf.loginLanguage",picker.value);
+    if (me) {
+      const tab = $("preferences").hidden ? document.querySelector("nav button.current")?.id : "preferencesTab";
+      if (tab) sessionStorage.setItem("acf.languageReturnTab",tab);
+    }
     rememberLanguage(picker.value);
     location.reload();
   } catch(e){picker.value=language;throw e;}
