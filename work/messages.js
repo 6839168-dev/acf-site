@@ -1,4 +1,11 @@
 export const messages = {
+  "添加到桌面": ["Add to home screen", "Añadir a la pantalla de inicio"],
+  "在 Safari 中点「分享」→「添加到主屏幕」→「添加」。": ["In Safari, tap Share → Add to Home Screen → Add.", "En Safari, toca Compartir → Añadir a pantalla de inicio → Añadir."],
+  "打开浏览器菜单，选择「安装应用」或「添加到主屏幕」。": ["Open the browser menu and choose Install app or Add to Home screen.", "Abre el menú del navegador y selecciona Instalar aplicación o Añadir a la pantalla de inicio."],
+  "在 Safari 的「文件」菜单中选择「添加到程序坞」。": ["In Safari, choose File → Add to Dock.", "En Safari, selecciona Archivo → Añadir al Dock."],
+  "在 Edge 菜单中打开「应用」，选择安装此网站。": ["In the Edge menu, open Apps and choose to install this site.", "En el menú de Edge, abre Aplicaciones y selecciona instalar este sitio."],
+  "在 Chrome 菜单中打开「投放、保存和分享」，选择安装网页应用或创建快捷方式。": ["In the Chrome menu, open Cast, save and share, then choose Install page as app or Create shortcut.", "En el menú de Chrome, abre Enviar, guardar y compartir y selecciona instalar la página como aplicación o crear un acceso directo."],
+  "可使用 Chrome 或 Edge 打开 ACF，再点「添加到桌面」。": ["Open ACF in Chrome or Edge, then select Add to home screen.", "Abre ACF en Chrome o Edge y selecciona Añadir a la pantalla de inicio."],
   "管理员找回密码": ["Administrator password recovery","Recuperar contraseña de administrador"],
   "登录服务暂时不可用，请稍后重试": ["Sign-in is temporarily unavailable. Try again later.","El acceso no está disponible. Inténtalo más tarde."],
   "账号或密码不正确，请重新输入。忘记密码请联系直属领导或管理员重置。": ["Incorrect account or password. Try again. If you forgot your password, contact your supervisor or administrator.","La cuenta o la contraseña es incorrecta. Inténtalo de nuevo. Si olvidaste tu contraseña, contacta con tu supervisor o administrador."],
