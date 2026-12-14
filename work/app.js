@@ -14,8 +14,14 @@ document.addEventListener("invalid",event=>{
   queueMicrotask(()=>{invalidQueued=false;});
   const label=field.getAttribute("aria-label") || field.labels?.[0]?.textContent.trim().replace(/\s*\*\s*/g," ") || field.name || "";
   msg((label?label+"：":"")+uiText(field.validity.valueMissing?"此项必填":"请检查输入格式或数值范围"));
+  field.setAttribute("aria-invalid","true");
   field.focus();
+  field.scrollIntoView({block:"nearest"});
 },true);
+for (const eventName of ["input","change"]) document.addEventListener(eventName,event=>{
+  const field=event.target;
+  if(field.matches?.("[aria-invalid=true]") && field.validity?.valid) field.removeAttribute("aria-invalid");
+});
 const askConfirm=(message,variant="primary")=>confirmDialog(uiText("确认"),message,{cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),variant});
 async function askInput(message, initial="", type="text"){
   const field=document.createElement("input");
@@ -36,11 +42,11 @@ const requestOptions = {
 };
 const db = createClient(projectUrl, publishableKey, { global: requestOptions });
 const $ = (id) => document.getElementById(id),
-  msg = (message) => {
+  msg = (message, persistent = false) => {
     const toast = $("msg");
     clearTimeout(msg.timer);
     toast.textContent = message;
-    if (!message) return;
+    if (!message || persistent) return;
     const duration = message.length > 30 ? 6000 : 2500;
     msg.timer = setTimeout(() => {
       toast.textContent = "";
@@ -311,8 +317,6 @@ async function init() {
     location.reload();
     return;
   }
-  $("login").hidden = true;
-  $("app").hidden = false;
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
@@ -328,6 +332,8 @@ async function init() {
   if (["recordsTab","teamTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
     $(previous).click();
   await pending();
+  $("login").hidden = true;
+  $("app").hidden = false;
 }
 $("togglePassword").onclick = () => {
   const p = $("password"),
@@ -352,7 +358,7 @@ $("loginForm").onsubmit = safe(async () => {
   if(button) button.disabled=true;
   try {
   clearLoginHelp();
-  msg(uiText("正在登录…"));
+  msg(uiText("正在登录…"), true);
   const attempt = loginAttempt;
   const account = $("email").value.trim();
   const password = $("password").value;
