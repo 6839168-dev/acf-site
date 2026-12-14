@@ -1,4 +1,13 @@
 export const messages = {
+  "日期不能重复": ["Dates must be unique","Las fechas no pueden repetirse"],
+  "移除日期": ["Remove date","Quitar fecha"],
+  "选择要求员工修改或补交的日期": ["Select dates for employees to revise or submit late","Selecciona las fechas para corregir o presentar tarde"],
+  "暂无可选择的员工": ["No eligible employees","No hay empleados disponibles"],
+  "发送通知": ["Send notice","Enviar aviso"],
+  "取消催办": ["Cancel reminder","Cancelar recordatorio"],
+  "暂无催办记录": ["No reminders sent","No hay recordatorios"],
+  "催办记录": ["Reminder history","Historial de recordatorios"],
+  "报表催办": ["Report reminders","Recordatorios de informes"],
   "管理功能": ["Management functions", "Funciones de gestión"],
   "已选": ["Selected", "Seleccionados"],
   "恢复默认权限": ["Restore defaults", "Restaurar permisos"],
