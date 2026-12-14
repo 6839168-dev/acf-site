@@ -357,6 +357,8 @@ $("loginForm").onsubmit = safe(async () => {
   loginBusy=true;
   const button=$("loginForm").querySelector("button[type=submit],button:not([type])");
   if(button) button.disabled=true;
+  const loginFields=[$("email"),$("password")];
+  loginFields.forEach(field=>field.readOnly=true);
   try {
   clearLoginHelp();
   msg(uiText("正在登录…"), true);
@@ -379,7 +381,7 @@ $("loginForm").onsubmit = safe(async () => {
   hasTypedInput = false;
   await init();
   msg(uiText("登录成功"));
-  } finally {loginBusy=false;if(button) button.disabled=false;}
+  } finally {loginBusy=false;loginFields.forEach(field=>field.readOnly=false);if(button) button.disabled=false;}
 });
 $("logout").onclick = safe(async () => {
   check(await db.auth.signOut());
@@ -504,6 +506,7 @@ async function load() {
   $("items").textContent = uiText("加载中…");
   $("total").textContent = "";
   rows = [];
+  try {
   const localNames = isTeam
     ? Object.fromEntries(
         (await loadEmployeeNames()).map((p) => [
@@ -537,6 +540,13 @@ async function load() {
       $("total").append(node("div", (names[id] || id) + uiText("：共") + items.length + uiText("项，共") + sumHours(items) + uiText("小时")));
   }
   renderDays($("items"), rows, isTeam);
+  } catch (error) {
+    if (seq !== loadSeq) return;
+    rows = [];
+    $("total").textContent = "";
+    $("items").textContent = translateError(error.message);
+    throw error;
+  }
 }
 function reportText(list, name) {
   const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
