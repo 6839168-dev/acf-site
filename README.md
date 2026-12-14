@@ -52,4 +52,4 @@
 
 登录页的「忘记密码」向已绑定的邮箱发送重置链接。Supabase Auth 的 Redirect URLs 需允许 https://acf.openaa.com/recover.html。收到邮件后打开链接，输入两次新密码，再返回登录。只有内部登录名的员工仍由管理人员重置密码。
 
-密码找回页同时显示中文、英文和西班牙文，两个密码框可分别查看。Supabase 的 Reset password 邮件正文使用 supabase/templates/recovery.html，主题为「ACF · 重置密码 / Reset password / Restablecer contraseña」。模板需同步到托管项目后才影响发出的邮件。
+密码找回页同时显示中文、英文和西班牙文，两个密码框可分别查看。重置邮件使用 Supabase 默认主题和正文。
