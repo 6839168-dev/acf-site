@@ -228,11 +228,11 @@ function syncEntryDate(preferred = $("date").value) {
   }
   field.disabled = locked;
 }
-function updateHoursHint() {
-  const hours = $("hours");
+function updateHoursHint(hours = $("hours"), hint = $("hoursHint")) {
+  if (!(hours instanceof HTMLInputElement)) hours = $("hours");
   const minutes = Math.round(hours.valueAsNumber * 60);
   const whole = Math.floor(minutes / 60), rest = minutes % 60;
-  $("hoursHint").textContent = hours.value && hours.validity.valid
+  hint.textContent = hours.value && hours.validity.valid
     ? (Number.isInteger(hours.valueAsNumber * 60) ? "" : uiText("约")) +
       (whole ? whole + uiText("小时") : "") + (rest ? rest + uiText("分钟") : "")
     : "";
@@ -1432,8 +1432,14 @@ function editItem(container, item, baseIds) {
     note: uiText("备注"),
   };
   for (const key of itemFields) {
-    const field = $(key).cloneNode(true);
-    field.removeAttribute("id");
+    const source = $(key);
+    const field = document.createElement(source.tagName.toLowerCase());
+    for (const attr of ["type", "min", "max", "step", "maxlength", "placeholder"]) {
+      if (source.hasAttribute(attr)) field.setAttribute(attr, source.getAttribute(attr));
+    }
+    field.required = source.required;
+    if (source.tagName === "SELECT") field.append(...[...source.options].map(option => option.cloneNode(true)));
+    if (key === "hours") field.inputMode = "decimal";
     if (
       field.tagName === "SELECT" &&
       item[key] &&
@@ -1442,16 +1448,32 @@ function editItem(container, item, baseIds) {
       field.add(new Option(item[key], item[key]));
     field.value = item[key] ?? field.value;
     const label = node("label", labels[key]);
-    label.append(field);
+    if (key === "hours") {
+      const row = node("div"); row.className = "requestHours";
+      const hint = node("small"); hint.setAttribute("aria-live", "polite");
+      row.append(field, node("span", uiText("小时")));
+      label.append(row, hint);
+      field.addEventListener("input", () => updateHoursHint(field, hint));
+      updateHoursHint(field, hint);
+    } else label.append(field);
     section.append(label);
     fields[key] = field;
   }
-  section.append(action(uiText("删除此项"), () => section.remove()));
+  const remove = action(uiText("删除此项"), () => {
+    if (container.children.length > 1) section.remove();
+    syncRequestRemove(container);
+  });
+  remove.className = "requestRemove";
+  section.prepend(remove);
   section.readItem = () => ({
     ...itemValues((key) => fields[key].value),
     ...(baseIds.has(item.item_id) ? { item_id: item.item_id } : {}),
   });
   container.append(section);
+  syncRequestRemove(container);
+}
+function syncRequestRemove(container) {
+  for (const button of container.querySelectorAll(".requestRemove")) button.hidden = container.children.length <= 1;
 }
 async function requestEditor(date, previous) {
   const current = await effectiveReport(date);
@@ -1488,17 +1510,24 @@ async function requestEditor(date, previous) {
   reason.value = previous?.request_reason ?? "";
   const submit = node("button", current?uiText("提交修改申请"):uiText("提交补交申请"));
   submit.type = "submit";
-  form.append(
-    node("h3", fmtDate(date) + uiText(" · 申请") + kind),
-    items,
-    action(uiText("增加工作项"), () => editItem(items, blank, baseIds)),
-    reason,
-    submit,
-  );
+  form.className = "requestForm";
+  const snapshot = () => JSON.stringify([reason.value, [...items.querySelectorAll("input,select,textarea")].map(field => field.value)]);
+  const initial = snapshot();
+  const cancel = action(uiText("取消"), () => {
+    if (snapshot() !== initial && !confirm(uiText("当前内容尚未提交，确定取消吗？"))) return;
+    panel.replaceChildren();
+    $("recordList").hidden = false;
+  });
+  cancel.className = "secondary";
+  const add = action(uiText("增加工作项"), () => editItem(items, blank, baseIds));
+  add.className = "secondary requestAdd";
+  const actions = node("div"); actions.className = "requestActions";
+  actions.append(submit, cancel);
+  form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
   panel.append(form);
   form.onsubmit = safe(async () => {
     if (submit.disabled) return;
-    submit.disabled = true;
+    submit.disabled = cancel.disabled = true;
     try {
       await sendRequest(
         date,
@@ -1509,7 +1538,7 @@ async function requestEditor(date, previous) {
       );
       await applications(false);
     } finally {
-      submit.disabled = false;
+      submit.disabled = cancel.disabled = false;
     }
   });
 }
