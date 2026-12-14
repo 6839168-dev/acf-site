@@ -21,3 +21,9 @@ export function sortButton(button, direction, label, disabled) {
   button.disabled = disabled;
   return button;
 }
+
+export function setDisclosure(button, content, expanded) {
+  button.setAttribute("aria-expanded", String(expanded));
+  content.hidden = !expanded;
+  button.closest(".uiDisclosure")?.classList.toggle("expanded", expanded);
+}
