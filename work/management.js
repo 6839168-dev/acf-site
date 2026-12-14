@@ -13,6 +13,7 @@ export function createReportManagement({
   reauthenticate,
   notify,
   onReset,
+  onChanged,
 }) {
   const panel = document.getElementById("managementPanel");
   const operations = {
@@ -123,6 +124,7 @@ export function createReportManagement({
         scope_action: scope ? "scope" : "selection",
       }),
     );
+    await onChanged();
     notify(uiText("已移入回收站"));
     await refresh();
   }
@@ -291,6 +293,7 @@ export function createReportManagement({
         targets: rows.map((row) => ({ id: row.id })),
       }),
     );
+    await onChanged();
     notify(uiText("已恢复"));
     await recycle();
   }
@@ -341,6 +344,7 @@ export function createReportManagement({
             ],
           }),
         );
+        await onChanged();
         await recycle();
       }),
     );
@@ -360,6 +364,7 @@ export function createReportManagement({
         clear_bin: all,
       }),
     );
+    await onChanged();
     if (profile().is_admin) await recycle();
     else await purgePanel();
   }
@@ -432,13 +437,10 @@ export function createReportManagement({
     for (const row of rows) {
       const entry = node("article");
       entry.append(
-        node("strong", operations[row.operation] || row.operation),
+        node("strong", operations[row.operation] || row.operation || "—"),
         node(
           "p",
-          row.actor_name +
-            " · " +
-            new Date(row.occurred_at).toLocaleString(language) +
-            uiText(" · 成功"),
+          [row.actor_name, row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? new Date(row.occurred_at).toLocaleString(language) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
         ),
       );
       if (row.employee_name)
@@ -454,9 +456,9 @@ export function createReportManagement({
             "small",
             row.report_count +
               uiText("份，") +
-              row.item_count +
+              (row.item_count ?? "—") +
               uiText("项，") +
-              Number(row.total_hours) +
+              (row.total_hours != null && Number.isFinite(Number(row.total_hours)) ? Number(row.total_hours) : "—") +
               uiText("小时"),
           ),
         );
