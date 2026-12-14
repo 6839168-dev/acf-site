@@ -739,3 +739,15 @@ button {overflow-wrap:anywhere}
 .passwordActions button { flex: 1; }
 .passwordError { color: #b42318; margin: 0; }
 .passwordError:empty { display: none; }
+
+/* Shared required markers and request editor layout */
+.requiredMark { color: #dc2626; }
+.requestForm { border: 1px solid #dce2ea; border-radius: 12px; padding: 12px; margin: 12px 0 20px; }
+.requestActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.requestActions button, .requestAdd { margin: 0; }
+.requestAdd { width: 100%; margin-bottom: 10px; }
+.requestEditor .requestRemove { justify-self: end; background: transparent; border: 0; color: #b42318; padding: 4px; margin: 0; }
+.requestRemove[hidden] { display: none; }
+.requestHours { display: flex; align-items: center; gap: 8px; }
+.requestHours input { flex: 1; min-width: 0; }
+.recordFilters input { min-width: 0; width: 100%; box-sizing: border-box; }
