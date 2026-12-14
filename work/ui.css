@@ -57,3 +57,10 @@ button[data-variant][aria-busy="true"]::after { content:" …"; }
 @media (prefers-reduced-motion: reduce) { button[aria-busy="true"] { animation:none; } }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--ui-red); outline:2px solid var(--ui-red); outline-offset:1px; }
+
+.teamDateSection { margin:14px 0; }
+.teamDateSection .teamDateHead { display:flex; align-items:center; justify-content:space-between; gap:4px; flex-wrap:wrap; }
+.teamDateSection .dayCard .dailyHead strong { font-size:inherit; font-weight:400; }
+.teamDateSection .dayCard .dailyHead { font-size:13px; }
+.teamDateSection .dayCard .dailyHead small { font-size:inherit; }
+.teamDateHead small { white-space:nowrap; font-size:12px; }
