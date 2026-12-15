@@ -30,8 +30,9 @@ Deno.serve(async req => {
       const name=typeof b.name==="string"?b.name.trim():"";
       if (!name || name.length>100) return reply({error:"请检查员工姓名"},400);
       const account=cleanAccount(b.account || b.email || name);
-      const created=await db.auth.admin.createUser({email:await authAddress(account),password:b.password,
-        email_confirm:true,app_metadata:{acf_account:account,acf_provision:{actor:user.id,team,name}}});
+      const address = await authAddress(account);
+      const created=await db.auth.admin.createUser({email:address,password:b.password,
+        email_confirm:true,app_metadata:{acf_account:account,acf_auth_address:address,acf_provision:{actor:user.id,team,name}}});
       if (created.error) throw created.error;
       return reply({ok:true});
     }
