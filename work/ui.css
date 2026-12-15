@@ -64,3 +64,14 @@ input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="
 .teamDateSection .dayCard .dailyHead { font-size:13px; }
 .teamDateSection .dayCard .dailyHead small { font-size:inherit; }
 .teamDateHead small { white-space:nowrap; font-size:12px; }
+
+#installInstructions { margin: 8px 14px; }
+html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
+@media (max-width:600px) {
+  html:not([lang="zh-CN"]) button { white-space:normal; overflow-wrap:anywhere; max-width:100%; min-width:0; }
+  html:not([lang="zh-CN"]) nav { flex-wrap:wrap; }
+}
+#monthField { position:relative; padding:.55rem; border:1px solid #ccd3df; border-radius:8px; }
+#monthField[hidden] { display:none; }
+#monthField:focus-within { outline:2px solid #3569aa; }
+#monthField input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }

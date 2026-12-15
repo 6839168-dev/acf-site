@@ -11,7 +11,7 @@
       <h2>ACF · 工作管理</h2>
     <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
     <p id="msg" role="status"></p>
-    <section id="login">
+    <section id="login" hidden>
       <h3>员工登录</h3>
       <form id="loginForm">
         <label
@@ -168,7 +168,7 @@
             <button id="monthMode" type="button">按月查看</button
             ><button id="dateMode" type="button" class="secondary">
               指定日期</button
-            ><input id="monthPick" type="month" aria-label="选择月份" /><input
+            ><label id="monthField"><span id="monthDisplay" aria-hidden="true"></span><input id="monthPick" type="month" aria-label="选择月份" /></label><input
               id="dayPick"
               type="date"
               aria-label="指定日期"

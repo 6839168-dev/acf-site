@@ -65,7 +65,10 @@ function zipStore(files) {
     { type: xlsxMime },
   );
 }
-export function reportXlsx(records, from, to) {
+export function compareEmployees(nameA, idA, nameB, idB, locale) {
+  return nameA.localeCompare(nameB, locale, {numeric:true}) || String(idA).localeCompare(String(idB));
+}
+export function reportXlsx(records, from, to, locale = "zh-CN") {
   const esc = (v) =>
       String(v ?? "")
         .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "")
@@ -206,7 +209,7 @@ export function reportXlsx(records, from, to) {
         2,
         62,
       );
-      for (const items of people.values()) {
+      for (const items of [...people.values()].sort(([a],[b]) => compareEmployees(a.person,a.user_id,b.person,b.user_id,locale))) {
         const done = items.filter(
           (r) => r.status === "完成" || r.status === "已完成",
         ).length;

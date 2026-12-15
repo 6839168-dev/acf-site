@@ -27,7 +27,8 @@ window.addEventListener("appinstalled", () => {
   installPrompt = null;
   updateButton();
 });
-standalone.addEventListener("change", updateButton);
+if (standalone.addEventListener) standalone.addEventListener("change", updateButton);
+else standalone.addListener?.(updateButton);
 button.querySelector("span:last-child").textContent = uiText("添加到桌面");
 updateButton();
 button.onclick = async () => {
@@ -39,5 +40,13 @@ button.onclick = async () => {
       return;
     } catch { /* The browser menu is available if the native prompt expires. */ }
   }
-  window.alert(uiText(instructions()));
+  let help = document.getElementById("installInstructions");
+  if (!help) {
+    help = document.createElement("p");
+    help.id = "installInstructions";
+    help.setAttribute("role", "status");
+    button.closest("header").after(help);
+  }
+  help.textContent = uiText(instructions());
+  help.scrollIntoView({block:"nearest"});
 };

@@ -1,6 +1,6 @@
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
-import { reportXlsx } from "./export.js";
+import { reportXlsx, compareEmployees } from "./export.js";
 
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
 import { createReportManagement } from "./management.js";
@@ -74,12 +74,14 @@ let me = null,
   names = {};
 let prefs = { default_shift: "日班", quick_words: null },
   settings = null;
+const presetAreas = new Set(["混料","磨粉","挤出","挤出养生区","贴合下基材","贴合上基材","贴合码垛","贴合冷压","贴合养生区","开槽","包装","空压机","其它"]);
+function areaLabel(v) { return presetAreas.has(v) ? uiText(v) : v; }
 function options(id, values) {
   $(id).replaceChildren();
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = v || uiText("不填写");
+    o.textContent = (id === "area" ? areaLabel(v) : v) || uiText("不填写");
     $(id).append(o);
   }
 }
@@ -169,9 +171,9 @@ $("prefForm").onsubmit = async (e) => {
         .from("user_preferences")
         .upsert({
           user_id: me.id,
-          ...((me.is_admin || me.is_leader || systemOwner) ? {
+          ...(hasManagementRole() ? {
             show_work_entry: $("showWorkEntry").checked,
-            show_my_records: $("showMyRecords").checked || ($("teamTab").hidden && $("adminTab").hidden && (!me.can_write || !$("showWorkEntry").checked)),
+            show_my_records: $("showMyRecords").checked,
           } : {}),
           default_shift: $("defaultShift").value,
           quick_words:
@@ -435,12 +437,13 @@ async function range(mode) {
   filterMode = mode;
   $("monthMode").classList.toggle("secondary", mode !== "month");
   $("dateMode").classList.toggle("secondary", mode !== "day");
-  $("monthPick").hidden = mode !== "month";
+  $("monthField").hidden = mode !== "month";
   $("dayPick").hidden = mode !== "day";
   if (mode === "month") {
     const v = $("monthPick").value;
     if (!/^\d{4}-\d{2}$/.test(v)) return;
     const [y, m] = v.split("-").map(Number);
+    $("monthDisplay").textContent = new Intl.DateTimeFormat(language, {month:"long",year:"numeric"}).format(new Date(y,m-1,1));
     $("from").value = v + "-01";
     $("to").value = localDate(new Date(y, m, 0));
   } else {
@@ -545,7 +548,7 @@ async function load() {
       if (!grouped.has(row.user_id)) grouped.set(row.user_id, []);
       grouped.get(row.user_id).push(row);
     }
-    for (const [id, items] of grouped)
+    for (const [id, items] of [...grouped].sort(([a], [b]) => compareEmployees(names[a] || a, a, names[b] || b, b, language)))
       $("total").append(node("div", (names[id] || id) + uiText("：共") + items.length + uiText("项，共") + sumHours(items) + uiText("小时")));
     const details=node("details"), heading=node("summary",summary);
     details.append(heading,...$("total").children);
@@ -730,7 +733,7 @@ function recordItem(r, i, showTeam, mixed) {
   const meta = document.createElement("span");
   meta.textContent =
     "，" +
-    [fmtHours(r.hours) + uiText("小时"), mixed ? uiText(r.shift) : "", r.area, r.line]
+    [fmtHours(r.hours) + uiText("小时"), mixed ? uiText(r.shift) : "", areaLabel(r.area), r.line]
       .filter(Boolean)
       .join("，");
   head.append(num, status, meta);
@@ -769,7 +772,7 @@ async function makeReport() {
     if (page.length < 500) break;
   }
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
-  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to);
+  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language);
 }
 function downloadReport(f) {
   const u = URL.createObjectURL(f),
@@ -961,6 +964,7 @@ async function loadScopedEmployees() {
     ]){
       if(!item.account[cap]) continue;
       details.append(action(label,async()=>{
+        if (key === "account") return renameLogin(id, initial, loadScopedEmployees);
         const value=await askInput(label,initial,key==="password"?"password":"text");
         if(value===null||value===initial) return;
         await manage({action:cap==="reset_password"?"reset":cap,id,[key]:value});
@@ -1158,6 +1162,7 @@ async function loadAdminContent() {
           [uiText("修改员工姓名"), "name", u.display_name],
         ]) {
           const rename = action(label, async () => {
+            if (key === "account") return renameLogin(u.id, initial, loadAdmin);
             const value = await askInput(label, initial);
             if (value === null || value.trim() === initial) return;
             await manage({action: "rename_" + key, id: u.id, [key]: value});
@@ -1237,6 +1242,17 @@ async function loadAdminContent() {
   showNextEmployees();
 }
 $("adminTab").onclick = safe(loadAdmin);
+async function renameLogin(id, initial, refresh) {
+  const entered = await askInput(uiText("修改登录账号"), initial);
+  if (entered === null) return;
+  const account = entered.trim();
+  if (!account || account === initial) throw Error(uiText("请填写不同的新登录账号"));
+  await manage({action:"rename_account", id, account});
+  const result = await db.rpc("employee_admin_targets").eq("employee_id", id).maybeSingle();
+  if (result.error || result.data?.login_account !== account) throw Error(uiText("账号修改结果未能核实，请刷新列表。"));
+  msg(uiText("登录账号已修改"));
+  try { await refresh(); } catch { msg(uiText("已保存，列表刷新失败。")); }
+}
 function manage(body) {
   return invokeAccountFunction("manage-employees", body);
 }
@@ -1834,19 +1850,33 @@ async function applications(review, filter = "", requestId = null) {
       application,
       application.items,
     );
+    let deciding = false;
     const decide = async (decision, reason = null) => {
-      if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请")))) return;
-      check(
-        await db.rpc("decide_report_request", {
-          request_id: application.id,
-          decision,
-          reason,
-        }),
-      );
-      await showRecordActions();
-      await applications(review, filter);
-      await load();
-      await pending();
+      if (deciding) return;
+      deciding = true;
+      const controls = [...card.querySelectorAll("button")].filter(button => !button.disabled);
+      controls.forEach(button => button.disabled = true);
+      let committed = false;
+      try {
+        if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请")))) return;
+        check(
+          await db.rpc("decide_report_request", {
+            request_id: application.id,
+            decision,
+            reason,
+          }),
+        );
+        committed = true;
+        await showRecordActions();
+        await applications(review, filter);
+        await load();
+        await pending();
+      } finally {
+        if (!committed) {
+          controls.forEach(button => button.disabled = false);
+          deciding = false;
+        }
+      }
     };
     if (review) {
       const reason = reasonField(uiText("退回原因"));
@@ -1939,7 +1969,7 @@ async function editDelegations(destination) {
     subject.replaceChildren(...choices.map(([id,name])=>new Option(name,id)));
     if(choices.some(([id])=>id===previous))subject.value=previous;
     subject.parentElement.hidden=globalChoice();
-    hint.textContent=!recipient.value?uiText("暂无符合条件的授权人员"):globalChoice()?"":uiText("授权人员不能管理自己的报表，请选择另一位员工。");
+    hint.textContent=!recipient.value?uiText("暂无符合条件的授权人员"):globalChoice()||choices.length?"":uiText("授权人员和报表所属员工不能是同一人，请重新选择报表所属员工。");
     hint.hidden=!hint.textContent;
     grantButton.disabled=!recipient.value||!permission.value||(!globalChoice()&&!subject.value);
   }
@@ -2305,10 +2335,11 @@ setInterval(() => {
   entryCalendarDay = day;
   refreshVisibleReports().catch((error) => msg(translateError(error.message)));
 }, 30000);
-db.auth.getSession().then((result) => {
-  if (result.data.session)
-    init().catch((error) => msg(translateError(error.message)));
-});
+db.auth.getSession().then(async result => {
+  if (result.error) throw result.error;
+  if (result.data.session) await init();
+  if ($("app").hidden) $("login").hidden = false;
+}).catch(error => { $("login").hidden = false; msg(translateError(error.message)); });
 
 let hasTypedInput = false;
 document.addEventListener("input", event => {
