@@ -188,4 +188,25 @@ begin
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
  if not exists(select 1 from public.report_versions where user_id=t.subject and recorded_by=target) then raise exception 'historical actor reference lost'; end if;
 end $$;
+set local role authenticated;
+do $$
+declare t actors; actor uuid;
+begin
+ select * into t from actors;
+ foreach actor in array array[t.staff,t.leader] loop
+  perform set_config('request.jwt.claim.sub',actor::text,true);
+  begin
+   perform public.employee_removal_backup(t.subject);
+   raise exception 'unauthorized backup accepted';
+  exception when others then
+   if sqlerrm <> '无权完全删除该员工' then raise; end if;
+  end;
+  begin
+   perform public.permanently_remove_employee(t.subject,'{}'::jsonb,'wrong');
+   raise exception 'unauthorized purge accepted';
+  exception when insufficient_privilege then null;
+  end;
+ end loop;
+end $$;
+reset role;
 rollback;

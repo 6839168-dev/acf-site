@@ -146,7 +146,9 @@ begin
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_requests x where x.user_id=employee),
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_tasks x where x.user_id=employee),
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_recycle_bin x where x.user_id=employee),
- (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.user_preferences x where x.user_id=employee)
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.user_preferences x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_task_history x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from acf_private.operation_grants x where x.holder=employee)
  )::text,'UTF8')),'hex'),
  'reports',(select count(*) from public.work_reports where user_id=employee),
  'versions',(select count(*) from public.report_versions where user_id=employee),
@@ -154,6 +156,8 @@ begin
  'requests',(select count(*) from public.report_requests where user_id=employee),
  'tasks',(select count(*) from public.report_tasks where user_id=employee),
  'recycle',(select count(*) from public.report_recycle_bin where user_id=employee),
+ 'task_history',(select count(*) from public.report_task_history where user_id=employee),
+ 'grants',(select count(*) from acf_private.operation_grants where holder=employee),
  'preferences',(select count(*) from public.user_preferences where user_id=employee),
  'other_report_versions',(select count(*) from public.report_versions where recorded_by=employee and user_id<>employee),
  'other_reviews',(select count(*) from public.report_requests where reviewed_by=employee and user_id<>employee),
@@ -217,7 +221,7 @@ begin
  if not acf_private.allowed('admin') then raise exception '无权完全删除该员工'; end if;
  lock table public.profiles, public.report_versions, public.work_drafts,
  public.report_requests, public.report_tasks, public.report_recycle_bin,
- public.user_preferences, acf_private.operation_grants in share row exclusive mode;
+ public.user_preferences, public.report_task_history, acf_private.operation_grants in share row exclusive mode;
  select * into target from public.profiles where id=employee for update;
  preview:=public.employee_removal_check(employee,expected);
  if target.retired_at is not null then
@@ -229,6 +233,7 @@ begin
  delete from acf_private.draft_save_receipts d where d.employee=permanently_remove_employee.employee;
  delete from public.report_requests where user_id=employee;
  delete from public.report_tasks where user_id=employee;
+ delete from public.report_task_history where user_id=employee;
  delete from public.report_recycle_bin where user_id=employee;
  delete from public.work_drafts where user_id=employee;
  delete from public.report_versions where user_id=employee;
@@ -264,6 +269,8 @@ begin
  'report_requests',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_requests x where x.user_id=employee),
  'report_tasks',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_tasks x where x.user_id=employee),
  'report_recycle_bin',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_recycle_bin x where x.user_id=employee),
+ 'report_task_history',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_task_history x where x.user_id=employee),
+ 'operation_grants',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.operation_grants x where x.holder=employee),
  'user_preferences',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.user_preferences x where x.user_id=employee)
  );
 end $$;
