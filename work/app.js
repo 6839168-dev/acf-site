@@ -1010,11 +1010,6 @@ async function loadAdminContent() {
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
-  $("creationTeamLabel").hidden=me.is_admin;
-  if (!me.is_admin && teamPermission("can_create_employees")) {
-    const teams=check(await db.rpc("employee_creation_teams"));
-    $("creationTeam").replaceChildren(...teams.map(t=>new Option(t.display_name,t.leader_id)));
-  }
   $("manageClear").closest("details").hidden=!teamPermission("can_clean_test_data");
   $("manageClear").hidden=!me.is_admin;
   $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
@@ -1277,7 +1272,6 @@ $("newEmployee").onsubmit = safe(async () => {
     action: "create",
     name: $("newName").value,
     account: $("newEmail").value.trim(),
-    team: me.is_admin ? null : $("creationTeam").value,
     password: $("newPassword").value,
   });
   $("newEmployee").reset();
