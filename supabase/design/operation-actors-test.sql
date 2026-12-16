@@ -108,6 +108,18 @@ begin
  exception when others then
   if sqlerrm <> '无权完全删除该员工' then raise; end if;
  end;
+ declare
+ preview jsonb:=public.employee_removal_preview(created);
+begin
+ perform public.employee_removal_check(created,preview);
+ update public.profiles set display_name='QA changed-'||created::text where id=created;
+ begin
+  perform public.employee_removal_check(created,preview);
+  raise exception 'stale removal preview accepted';
+ exception when others then
+  if sqlerrm <> '员工数据已变化，请重新检查并备份' then raise; end if;
+ end;
+end;
  perform public.retire_employee_account(created,'删除账号');
  if not exists(select 1 from public.work_reports where user_id=created and revision=1) then raise exception 'retired report missing'; end if;
  if exists(select 1 from auth.users where id=created) then raise exception 'retired login remains'; end if;
