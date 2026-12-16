@@ -140,6 +140,14 @@ begin
  preview:=public.employee_removal_preview(target);
  if public.employee_removal_backup(target)->'preview' is distinct from preview then raise exception 'backup preview mismatch'; end if;
  if jsonb_array_length(public.employee_removal_backup(target)->'report_versions')<>1 then raise exception 'backup report missing'; end if;
+ declare backup jsonb:=public.employee_removal_backup(target); k text;
+ begin
+ foreach k in array array['report_versions','work_drafts','report_requests','report_tasks','report_recycle_bin','report_task_history','operation_grants','user_preferences'] loop
+  if jsonb_typeof(backup->k) is distinct from 'array' then raise exception 'backup section missing: %',k;end if;
+ end loop;
+ if backup->'employee'->>'id' is distinct from target::text then raise exception 'backup employee mismatch';end if;
+ if backup->'employee' ? 'login_user_id' then raise exception 'backup login identity exposed';end if;
+ end;
  if public.employee_removal_backup(target) ? 'auth' then raise exception 'backup auth data exposed'; end if;
  begin
   perform public.permanently_remove_employee(target,preview,'wrong');
