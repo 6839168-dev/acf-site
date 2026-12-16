@@ -1,6 +1,6 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
 
@@ -190,11 +190,11 @@ planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
 const personalPlansTitle=document.createElement("h3");
 personalPlansTitle.textContent=({"zh-CN":"我的正式计划",en:"My submitted plans",es:"Mis planes enviados"})[language]||"我的正式计划";
-const personalPlanMonth=document.createElement("input");
-personalPlanMonth.type="month";
-personalPlanMonth.setAttribute("aria-label",({"zh-CN":"选择月份",en:"Choose month",es:"Elegir mes"})[language]||"选择月份");
+const queryLabels=({"zh-CN":{month:"按月查看",day:"指定日期",range:"日期范围",start:"开始日期",end:"结束日期",invalid:"请选择有效日期范围（计划查询最多367天）"},en:{month:"By month",day:"Specific date",range:"Date range",start:"Start date",end:"End date",invalid:"Select a valid date range (plans: up to 367 days)"},es:{month:"Por mes",day:"Fecha específica",range:"Intervalo",start:"Fecha de inicio",end:"Fecha de fin",invalid:"Seleccione fechas válidas (planes: hasta 367 días)"}})[language];
+function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
+const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
 const personalPlanList=document.createElement("div");
-personalPlans.append(personalPlansTitle,personalPlanMonth,personalPlanList);
+personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanList);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
@@ -207,9 +207,9 @@ const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
 let personalPlanSeq=0;
 async function refreshPersonalPlans(){
- const seq=++personalPlanSeq,owner=me?.id,month=personalPlanMonth.value;
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
- const {start:from,end:to}=monthRange(month);
+ const seq=++personalPlanSeq,owner=me?.id;
+ const bounds=personalPlanQuery.read();if(!bounds){personalPlanList.replaceChildren();return;}
+ const {start:from,end:to}=bounds;
  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to}));
  if(seq!==personalPlanSeq||me?.id!==owner)return;
  personalPlanList.replaceChildren();
@@ -255,7 +255,7 @@ async function refreshPersonalPlans(){
   personalPlanList.append(card);
  }
 }
-personalPlanMonth.onchange=safe(refreshPersonalPlans);
+
 let planDraftSeq=0;
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
 function planItemCount(n){return planWord("共"+n+"项",n+(n===1?" item":" items"),n+(n===1?" elemento":" elementos"));}
@@ -361,7 +361,7 @@ personalPlanTab.onclick=safe(async()=>{
  if(!me?.active||personalPlanTab.hidden)return;
  team=false;
  view("personalPlans",false);
- personalPlanMonth.value=today().slice(0,7);
+ personalPlanQuery.reset(today());
  await refreshPersonalPlans();
 });
 
@@ -390,20 +390,19 @@ teamPlanTab.id="teamPlanTab";teamPlanTab.hidden=true;
 const teamPlanSection=document.createElement("section");
 teamPlanSection.id="teamPlans";teamPlanSection.hidden=true;
 planSection.after(teamPlanSection);
-const teamPlanMonth=document.createElement("input");teamPlanMonth.type="month";
-teamPlanMonth.setAttribute("aria-label",planWord("选择月份","Choose month","Elegir mes"));
+const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshTeamPlans())});
 const teamPlanEmployee=document.createElement("select");
 teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose employee","Elegir empleado"));
 const teamPlanList=document.createElement("div");
 const teamPlanMore=document.createElement("button");teamPlanMore.type="button";teamPlanMore.hidden=true;
 teamPlanMore.textContent=planWord("加载更多","Load more","Cargar más");
-teamPlanSection.append(teamPlanMonth,teamPlanEmployee,teamPlanList,teamPlanMore);
+teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanList,teamPlanMore);
 let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
- const seq=++teamPlanSeq,owner=me.id,month=teamPlanMonth.value;
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
- const {start:from,end:to}=monthRange(month);
+ const seq=++teamPlanSeq,owner=me.id;
+ const bounds=teamPlanQuery.read();if(!bounds){teamPlanList.replaceChildren();teamPlanMore.hidden=true;return;}
+ const {start:from,end:to}=bounds;
  const offset=append?teamPlanOffset:0;
  teamPlanMore.hidden=true;
  if(!append)teamPlanList.replaceChildren();
@@ -420,12 +419,12 @@ async function refreshTeamPlans(append=false){
  teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
 }
 teamPlanMore.onclick=safe(()=>refreshTeamPlans(true));
-for(const field of [teamPlanMonth,teamPlanEmployee])field.onchange=safe(()=>refreshTeamPlans());
+teamPlanEmployee.onchange=safe(()=>refreshTeamPlans());
 teamPlanTab.onclick=safe(async()=>{
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
  team=true;
  view("teamPlans",false);
- if(!teamPlanMonth.value)teamPlanMonth.value=today().slice(0,7);
+ teamPlanQuery.reset(today());
  const owner=me.id,people=await loadEmployeeNames();
  if(me?.id!==owner)return;
  teamPlanNames=new Map(people.map(p=>[p.id,p.display_name]));
@@ -780,25 +779,17 @@ const copyDate = (d) => {
   sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
 let filterMode = "month",
   loadSeq = 0;
+const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:planWord("请选择有效日期范围","Select valid dates","Seleccione fechas válidas")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
 async function range(mode) {
-  filterMode = mode;
-  $("monthMode").classList.toggle("secondary", mode !== "month");
-  $("dateMode").classList.toggle("secondary", mode !== "day");
-  $("monthField").hidden = mode !== "month";
-  $("dayPick").hidden = mode !== "day";
-  if (mode === "month") {
-    const v = $("monthPick").value;
-    if (!/^\d{4}-\d{2}$/.test(v)) return;
-    const {start,end}=monthRange(v);
-    const [y,m]=v.split("-").map(Number);
-    $("monthDisplay").textContent = new Intl.DateTimeFormat(language, {month:"long",year:"numeric"}).format(new Date(y,m-1,1));
-    $("from").value = start;
-    $("to").value = end;
-  } else {
-    const d = $("dayPick").value;
-    if (!d) return;
-    $("from").value = $("to").value = d;
+  filterMode=mode;
+  workReportQuery.select(mode);
+  const bounds=workReportQuery.read();
+  if(!bounds){++loadSeq;rows=[];$("items").replaceChildren();$("total").textContent="";$("export").disabled=$("shareReport").disabled=true;$("from").value=$("to").value="";return;}
+  if(mode==="month"){
+    const [y,m]=workReportQuery.month.value.split("-").map(Number);
+    $("monthDisplay").textContent=new Intl.DateTimeFormat(language,{month:"long",year:"numeric"}).format(new Date(y,m-1,1));
   }
+  $("from").value=bounds.start;$("to").value=bounds.end;
   await load();
 }
 let reportCapabilities = [];
@@ -840,8 +831,7 @@ async function openRecords(isTeam) {
     employeeFilter.replaceChildren(new Option(uiText("全部员工"), ""), ...people.map(p => new Option(p.display_name, p.id)));
   }
   $("teamExports").hidden = team && !teamPermission("can_export_reports");
-  $("monthPick").value = today().slice(0, 7);
-  $("dayPick").value = today();
+  workReportQuery.reset(today());
   view("records");
   await range("month");
 }
@@ -1092,10 +1082,7 @@ function recordItem(r, i, showTeam, mixed) {
 let dailySeq = 0;
 $("recordsTab").onclick = safe(() => openRecords(false));
 $("teamTab").onclick = safe(() => openRecords(true));
-$("monthMode").onclick = safe(() => range("month"));
-$("dateMode").onclick = safe(() => range("day"));
-$("monthPick").onchange = safe(() => range("month"));
-$("dayPick").onchange = safe(() => range("day"));
+
 async function makeReport() {
   if (team && !teamPermission("can_export_reports")) throw Error(uiText("没有导出权限"));
   const from = $("from").value, to = $("to").value;
