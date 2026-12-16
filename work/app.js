@@ -2006,7 +2006,7 @@ const requestStates = {
   cancelled: uiText("已取消"),
 };
 let applicationRenderSeq = 0;
-async function applications(review, filter = "", requestId = null) {
+async function applications(review, filter = "", requestId = null, business = "work") {
   const seq = ++applicationRenderSeq;
   const owner = me.id;
   setRecordAction(review ? "approval" : "applications");
@@ -2022,7 +2022,7 @@ async function applications(review, filter = "", requestId = null) {
   if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
-  for (let offset = 0; ; offset += 500) {
+  if(business==="work") for (let offset = 0; ; offset += 500) {
     const page = check(await query.range(offset, offset + 499));
     list.push(...page);
     if (page.length < 500) break;
@@ -2032,15 +2032,17 @@ async function applications(review, filter = "", requestId = null) {
   if (!current()) return;
   for (const p of people) names[p.id] = p.display_name;
   panel.replaceChildren(node("h3", review ? uiText("报表审批") : uiText("我的申请")));
+  const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
+  businessSwitch.select(business);panel.append(businessSwitch.root);
   if (!review) {
     const status = node("select");
     status.setAttribute("aria-label", uiText("申请状态"));
     status.append(new Option(uiText("全部状态"), ""), ...Object.entries(requestStates).map(([key, label]) => new Option(label, key)));
     status.value = filter;
-    status.onchange = safe(() => applications(false, status.value));
+    status.onchange = safe(() => applications(false, status.value,null,business));
     panel.append(status);
   }
-  if (!list.length) panel.append(node("p", uiText("暂无申请")));
+  if (business==="work"&&!list.length) panel.append(node("p", uiText("暂无申请")));
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
@@ -2146,9 +2148,9 @@ async function applications(review, filter = "", requestId = null) {
         ),
       );
   }
-  if(!requestId && current()){
+  if(business==="plan" && !requestId && current()){
     const planQueue=node("div");
-    planQueue.append(node("h3",planWord("工作计划申请","Work plan requests","Solicitudes de planes")));
+
     panel.append(planQueue);
     const plans=[];
     for(let offset=0;;offset+=100){
@@ -2159,7 +2161,7 @@ async function applications(review, filter = "", requestId = null) {
     if(!plans.length)planQueue.append(node("p",uiText("暂无申请")));
     const history=node("details");
     if(review){
-      history.append(node("summary",planWord("已处理计划","Reviewed plans","Planes revisados")));
+      history.append(node("summary",planWord("已审批","Reviewed","Revisados")));
       const completed=[];
       for(const status of ["approved","returned"]){
         for(let offset=0;;offset+=100){
@@ -2172,12 +2174,14 @@ async function applications(review, filter = "", requestId = null) {
       if(completed.length){
         const clearAll=action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
           if(!await askConfirm(planWord("清除所有已处理计划信息？","Clear all reviewed plan notices?","¿Ocultar todos los avisos de planes revisados?")))return;
-          check(await db.rpc("dismiss_all_plan_reviews"));await applications(true);
+          check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
         });
         history.append(clearAll);
       }else history.append(node("p",uiText("暂无申请")));
       plans.push(...completed);
     }
+    const pendingGroup=node("details");
+    if(review){pendingGroup.append(node("summary",planWord("待审批","Pending approval","Pendientes de aprobación")+"（"+plans.filter(q=>q.status==="pending").length+"）"));planQueue.append(pendingGroup);}
     for(const q of plans){
       const card=node("div");card.className="workflowCard";
       const details=node("details"),summary=node("summary");
@@ -2193,7 +2197,7 @@ async function applications(review, filter = "", requestId = null) {
           try{
             if(!await askConfirm(uiText(decision==="approved"?"同意":"退回")))return;
             check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:decision==="returned"?reason.value:null}));
-            await applications(true);await pending();
+            await applications(true,"",null,"plan");await pending();
           }finally{busy=false;}
         };
         details.append(action(uiText("同意"),()=>decide("approved"),"success"),reason,action(uiText("退回"),()=>decide("returned"),"danger"));
@@ -2202,18 +2206,18 @@ async function applications(review, filter = "", requestId = null) {
       if(!review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
           check(await db.rpc("dismiss_plan_result",{request_id:q.id}));
-          await applications(false,filter);await pending();
+          await applications(false,filter,null,"plan");await pending();
         });
         styleClearAction(clear);
         card.append(clear);
       }
       if(review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
-          check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true);
+          check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true,"",null,"plan");
         });
         styleClearAction(clear);
         card.append(clear);history.append(card);
-      }else planQueue.append(card);
+      }else (review?pendingGroup:planQueue).append(card);
     }
     if(review)planQueue.append(history);
   }
