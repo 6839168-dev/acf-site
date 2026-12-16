@@ -169,6 +169,39 @@ function canonicalPlanDate(kind,date){
 
 const planDraftList=document.createElement("div");
 planSection.append(planDraftList);
+
+const planDraftNotice=document.createElement("p");
+planDraftNotice.className="warning";
+planDraftList.before(planDraftNotice);
+const personalPlans=document.createElement("section");
+const personalPlansTitle=document.createElement("h3");
+personalPlansTitle.textContent=({"zh-CN":"我的正式计划",en:"My submitted plans",es:"Mis planes enviados"})[language]||"我的正式计划";
+const personalPlanMonth=document.createElement("input");
+personalPlanMonth.type="month";
+personalPlanMonth.setAttribute("aria-label",({"zh-CN":"选择月份",en:"Choose month",es:"Elegir mes"})[language]||"选择月份");
+const personalPlanList=document.createElement("div");
+personalPlans.append(personalPlansTitle,personalPlanMonth,personalPlanList);
+planSection.append(personalPlans);
+let personalPlanSeq=0;
+async function refreshPersonalPlans(){
+ const seq=++personalPlanSeq,owner=me?.id,month=personalPlanMonth.value;
+ if(!/^\d{4}-\d{2}$/.test(month))return;
+ const [y,m]=month.split("-").map(Number);
+ const from=month+"-01",to=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
+ const kind=planKind.value;
+ const versions=check(await db.rpc("my_plan_versions",{kind,from_date:kind==="week"?canonicalPlanDate(kind,from):from,to_date:to}));
+ if(seq!==personalPlanSeq||me?.id!==owner)return;
+ personalPlanList.replaceChildren();
+ if(!versions.length){personalPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");return;}
+ for(const v of versions){
+  const card=document.createElement("article");card.className="card";
+  const heading=document.createElement("h3");heading.textContent=fmtDate(v.period_start);card.append(heading);
+  for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;p.style.whiteSpace="pre-wrap";card.append(p);}
+  personalPlanList.append(card);
+ }
+}
+personalPlanMonth.onchange=safe(refreshPersonalPlans);
+planKind.onchange=safe(refreshPersonalPlans);
 let planDraftSeq=0;
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
 async function refreshPlanDrafts(){
@@ -176,6 +209,8 @@ async function refreshPlanDrafts(){
  const drafts=check(await db.rpc("my_plan_drafts"));
  if(seq!==planDraftSeq||me?.id!==owner)return;
  planDraftList.replaceChildren();
+ planDraftNotice.hidden=!drafts.length;
+ planDraftNotice.textContent=planWord("未提交草稿","Unsubmitted drafts","Borradores sin enviar")+"："+drafts.length;
  const groups=new Map();
  for(const d of drafts){
   const key=d.period_type+":"+d.period_start;
@@ -227,6 +262,7 @@ async function refreshPlanDrafts(){
      check(await db.rpc("submit_plan_drafts",{tokens}));
     }
     await refreshPlanDrafts();
+    await refreshPersonalPlans();
     msg(late?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
    }finally{submit.disabled=false;}
   });
@@ -254,7 +290,9 @@ planTab.onclick=safe(async()=>{
  if(!me||planTab.hidden)return;
  if(!planDate.value)planDate.value=today();
  view("planEntry",false);
+ if(!personalPlanMonth.value)personalPlanMonth.value=today().slice(0,7);
  await refreshPlanDrafts();
+ await refreshPersonalPlans();
 });
 
 function applyPersonalNavigation() {
