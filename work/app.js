@@ -327,7 +327,7 @@ planForm.onsubmit=safe(async()=>{
  }finally{planSave.disabled=false;}
 });
 planTab.onclick=safe(async()=>{
- if(!me||planTab.hidden)return;
+ if(!me?.active||planTab.hidden)return;
  if(!planDate.value)planDate.value=today();
  view("planEntry",false);
  if(!personalPlanMonth.value)personalPlanMonth.value=today().slice(0,7);
@@ -370,7 +370,7 @@ teamPlanKind.setAttribute("aria-label",planLabels[0]);
 teamPlanSection.append(teamPlanKind,teamPlanMonth,teamPlanEmployee,teamPlanList,teamPlanMore);
 let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
 async function refreshTeamPlans(append=false){
- if(!me||teamPlanTab.hidden)return;
+ if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
  const seq=++teamPlanSeq,owner=me.id,month=teamPlanMonth.value;
  if(!/^\d{4}-\d{2}$/.test(month))return;
  const [y,m]=month.split("-").map(Number),kind=teamPlanKind.value;
@@ -407,9 +407,9 @@ function applyPersonalNavigation() {
   const manager = hasManagementRole();
   $("entryTab").hidden = manager && prefs.show_personal_functions !== true;
   $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
-  planTab.hidden = $("recordsTab").hidden;
   teamPlanTab.hidden = !teamPermission("can_view_team_reports");
-  if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
+  if (["entryTab","recordsTab","teamTab","teamPlanTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
+  planTab.hidden = $("recordsTab").hidden || !me?.active;
 }
 $("preferencesTab").onclick = () => {
   for (const section of $("prefForm").querySelectorAll("details")) section.open=false;
@@ -657,7 +657,7 @@ async function init() {
   else await loadAdmin();
   const previous = sessionStorage.getItem("acf.languageReturnTab");
   sessionStorage.removeItem("acf.languageReturnTab");
-  if (["recordsTab","teamTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
+  if (["entryTab","recordsTab","planTab","teamTab","teamPlanTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
     $(previous).click();
   await pending();
   $("login").hidden = true;
@@ -2664,7 +2664,8 @@ document.addEventListener("input", event => {
 });
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
-  if (hasTypedInput && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
+  if(planSave.disabled){picker.value=language;return;}
+  if ((hasTypedInput||planContent.value.trim()) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
     picker.value=language;
     return;
   }
@@ -2676,6 +2677,7 @@ $("interfaceLanguage").onchange=safe(async()=>{
       if (tab) sessionStorage.setItem("acf.languageReturnTab",tab);
     }
     rememberLanguage(picker.value);
+    planContent.value="";planSaveAttempt=null;
     location.reload();
   } catch(e){picker.value=language;throw e;}
 });
