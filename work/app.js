@@ -221,10 +221,10 @@ async function refreshPersonalPlans(){
     if(!ok)return;
     if(fields.some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
     const proposed=fields.map(f=>({content:f.value.trim()}));
-    if(JSON.stringify(proposed)===JSON.stringify(v.items)){msg(planWord("内容没有变化","No changes","Sin cambios"));return;}
+    if(JSON.stringify(proposed.map(item=>item.content))===initialFields){msg(planWord("内容没有变化","No changes","Sin cambios"));return;}
     check(await db.rpc("request_plan_change",{kind:v.period_type,starts:v.period_start,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
     msg(planWord("已提交修改申请","Change request submitted","Solicitud de cambio enviada"));
-    await refreshPersonalPlans();
+    await refreshPersonalPlans();await pending();
    }finally{modify.disabled=false;}
   });
   card.append(modify);
@@ -283,12 +283,16 @@ async function refreshPlanDrafts(){
    if(submit.disabled)return;
    submit.disabled=true;
    try{
-    if(!await askConfirm(late?planWord("将本周期草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"):planWord("提交本周期全部草稿？提交后不能直接修改。","Submit all drafts for this period? Changes require approval.","¿Enviar todos los borradores del período? Los cambios requieren aprobación.")))return;
+    const reason=document.createElement("textarea");
+    reason.placeholder=planWord("补交原因（选填）","Reason for late submission (optional)","Motivo de entrega tardía (opcional)");
+    if(late){
+      if(!await confirmDialog(planWord("申请补交","Request late submission","Solicitar entrega tardía"),planWord("将本周期草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>!reason.value.trim()||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))}))return;
+    }else if(!await askConfirm(planWord("提交本周期全部草稿？提交后不能直接修改。","Submit all drafts for this period? Changes require approval.","¿Enviar todos los borradores del período? Los cambios requieren aprobación.")))return;
     const tokens=group.map(d=>d.change_token);
     if(late!==isPlanOverdue(first.period_type,first.period_start,today())){await refreshPlanDrafts();msg(planWord("日期已变化，请重新确认","Date changed; please confirm again","La fecha cambió; confirme de nuevo"));return;}
     if(late){
      const versions=check(await db.rpc("my_plan_versions",{kind:first.period_type,from_date:first.period_start,to_date:first.period_start}));
-     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions[0]?.revision||0}));
+     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions[0]?.revision||0,reason:reason.value.trim()||null}));
     }else{
      check(await db.rpc("submit_plan_drafts",{tokens}));
     }
