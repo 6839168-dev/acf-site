@@ -48,3 +48,31 @@ returns boolean language sql stable strict set search_path='' as $$
  select acf_private.plan_period_end(kind,starts)<acf_private.factory_today()
 $$;
 revoke all on function acf_private.plan_period_end(text,date),acf_private.plan_is_overdue(text,date) from public,anon,authenticated;
+
+-- Separate request namespaces, preserving existing work receipts.
+alter table acf_private.draft_save_receipts add column draft_kind text not null default 'work' check(draft_kind in ('work','plan'));
+alter table acf_private.draft_save_receipts drop constraint draft_save_receipts_pkey;
+alter table acf_private.draft_save_receipts add primary key(employee,draft_kind,request_id);
+create function acf_private.claim_draft_save(employee_id uuid, kind text, token uuid, payload jsonb)
+returns boolean language plpgsql set search_path='' as $$
+declare saved_hash text;
+begin
+ insert into acf_private.draft_save_receipts(employee,draft_kind,request_id,payload_hash) values(employee_id,kind,token,md5(payload::text)) on conflict do nothing;
+ if found then return true;end if;
+ select r.payload_hash into strict saved_hash from acf_private.draft_save_receipts r where r.employee=employee_id and r.draft_kind=kind and r.request_id=token;
+ if saved_hash<>md5(payload::text) then raise exception '保存内容已变化，请核对已有草稿';end if;
+ return false;
+end $$;
+revoke all on function acf_private.claim_draft_save(uuid,text,uuid,jsonb) from public,anon,authenticated;
+create or replace function public.save_new_work_draft(request_id uuid, item jsonb) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare employee_id uuid=auth.uid();
+begin
+ perform acf_private.check_generation();
+ if not acf_private.allowed('write') or request_id is null or item is null then raise exception '无法保存草稿';end if;
+ if not acf_private.claim_draft_save(employee_id,'work',request_id,item) then return request_id;end if;
+ insert into public.work_drafts(id,user_id,work_date,shift,area,line,job,hours,status,note)
+ values(request_id,employee_id,(item->>'work_date')::date,item->>'shift',item->>'area',item->>'line',
+ item->>'job',(item->>'hours')::numeric,item->>'status',item->>'note');
+ return request_id;
+end $$;
