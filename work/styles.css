@@ -195,40 +195,40 @@ nav button:not(.current) {
   padding: 10px;
   margin: 8px 0;
 }
-#workForm {
+:is(#workForm,#planForm) {
   display: grid;
   gap: 7px;
 }
-#workForm label {
+:is(#workForm,#planForm) label {
   font-size: 14px;
 }
-#workForm input,
-#workForm select,
-#workForm textarea {
+:is(#workForm,#planForm) input,
+:is(#workForm,#planForm) select,
+:is(#workForm,#planForm) textarea {
   font-size: 16px;
   margin: 0;
   padding: 8px;
   min-width: 0;
 }
-#workForm textarea {
+:is(#workForm,#planForm) textarea {
   min-height: 76px;
   resize: vertical;
 }
-#workForm .inline {
+:is(#workForm,#planForm) .inline {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
 }
-#workForm .inline span {
+:is(#workForm,#planForm) .inline span {
   white-space: nowrap;
 }
-#workForm .inline input,
-#workForm .inline select {
+:is(#workForm,#planForm) .inline input,
+:is(#workForm,#planForm) .inline select {
   flex: 1;
   width: 0;
 }
-#workForm .pair {
+:is(#workForm,#planForm) .pair {
   gap: 7px;
 }
 #quick {
@@ -243,7 +243,7 @@ nav button:not(.current) {
   margin: 0;
   flex-shrink: 0;
 }
-#workForm button[type="submit"] {
+:is(#workForm,#planForm) button[type="submit"] {
   margin: 0;
   width: 100%;
   padding: 11px;
@@ -348,28 +348,28 @@ nav button:not(.current) {
   padding: 12px;
   margin: 14px 0;
 }
-#workForm {
+:is(#workForm,#planForm) {
   gap: 8px;
 }
-#workForm .pair {
+:is(#workForm,#planForm) .pair {
   gap: 8px;
 }
-#workForm input,
-#workForm select,
-#workForm textarea {
+:is(#workForm,#planForm) input,
+:is(#workForm,#planForm) select,
+:is(#workForm,#planForm) textarea {
   border-color: #cbd5e1;
   background: #fff;
   color: #172033;
 }
-#workForm input,
-#workForm select {
+:is(#workForm,#planForm) input,
+:is(#workForm,#planForm) select {
   min-height: 40px;
 }
-#workForm select,
-#workForm input[type="date"] {
+:is(#workForm,#planForm) select,
+:is(#workForm,#planForm) input[type="date"] {
   background: #f6f7f9;
 }
-#workForm textarea {
+:is(#workForm,#planForm) textarea {
   display: block;
   margin-top: 4px;
   min-height: 76px;
@@ -392,10 +392,10 @@ nav button:not(.current) {
   color: #175bc5;
   min-height: 32px;
 }
-#workForm button[type="submit"] {
+:is(#workForm,#planForm) button[type="submit"] {
   min-height: 44px;
 }
-#workForm button:focus-visible,
+:is(#workForm,#planForm) button:focus-visible,
 .personalActions a:focus-visible,
 nav button:focus-visible,
 #appHeader button:focus-visible {
@@ -412,10 +412,10 @@ nav button:focus-visible,
   #entry {
     padding: 9px;
   }
-  #workForm .pair {
+  :is(#workForm,#planForm) .pair {
     gap: 5px;
   }
-  #workForm .inline {
+  :is(#workForm,#planForm) .inline {
     gap: 4px;
   }
 }
@@ -424,10 +424,10 @@ nav button:focus-visible,
   font-weight: 650;
   color: #172033;
 }
-#workForm .dateShift {
+:is(#workForm,#planForm) .dateShift {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-#workForm .dateShift label:last-child {
+:is(#workForm,#planForm) .dateShift label:last-child {
   gap: 5px;
 }
 #workForm #shift {
