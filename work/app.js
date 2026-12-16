@@ -166,6 +166,49 @@ function canonicalPlanDate(kind,date){
  if(kind==="week"){const day=new Date(date+"T00:00:00Z").getUTCDay();return addDays(date,-((day+6)%7));}
  return date;
 }
+
+const planDraftList=document.createElement("div");
+planSection.append(planDraftList);
+let planDraftSeq=0;
+const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
+async function refreshPlanDrafts(){
+ const seq=++planDraftSeq,owner=me?.id;
+ const drafts=check(await db.rpc("my_plan_drafts"));
+ if(seq!==planDraftSeq||me?.id!==owner)return;
+ planDraftList.replaceChildren();
+ const groups=new Map();
+ for(const d of drafts){
+  const key=d.period_type+":"+d.period_start;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(d);
+ }
+ for(const group of groups.values()){
+  const card=document.createElement("article");card.className="card";
+  const heading=document.createElement("h3");
+  heading.textContent=planLabels[["day","week","month"].indexOf(group[0].period_type)+1]+" · "+fmtDate(group[0].period_start);
+  card.append(heading);
+  for(const d of group){
+   const row=document.createElement("div"),content=document.createElement("p");
+   content.textContent=d.content;content.style.whiteSpace="pre-wrap";row.append(content);
+   const editButton=document.createElement("button");editButton.type="button";editButton.className="secondary";editButton.textContent=planWord("修改","Edit","Editar");
+   editButton.onclick=safe(async()=>{
+    const value=await askInput(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),d.content);
+    if(value===null||!value.trim())return;
+    check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_type:d.period_type,period_start:d.period_start,content:value.trim()}}));
+    await refreshPlanDrafts();
+   });
+   const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent=planWord("删除","Delete","Eliminar");
+   remove.onclick=safe(async()=>{
+    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
+    check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
+    await refreshPlanDrafts();
+   });
+   row.append(editButton,remove);card.append(row);
+  }
+  planDraftList.append(card);
+ }
+}
+
 let planSaveAttempt=null;
 planForm.onsubmit=safe(async()=>{
  if(planSave.disabled||!me||planTab.hidden)return;
@@ -177,6 +220,7 @@ planForm.onsubmit=safe(async()=>{
  try{
   check(await db.rpc("save_new_plan_draft",{request_id:planSaveAttempt.id,item}));
   planSaveAttempt=null;planContent.value="";
+  await refreshPlanDrafts();
   msg(({"zh-CN":"草稿已保存",en:"Draft saved",es:"Borrador guardado"})[language]||"草稿已保存");
  }finally{planSave.disabled=false;}
 });
@@ -184,6 +228,7 @@ planTab.onclick=safe(async()=>{
  if(!me||planTab.hidden)return;
  if(!planDate.value)planDate.value=today();
  view("planEntry",false);
+ await refreshPlanDrafts();
 });
 
 function applyPersonalNavigation() {
