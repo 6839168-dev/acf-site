@@ -183,7 +183,7 @@ create table acf_private.employee_purge_guard(employee_id uuid primary key, tran
 alter table acf_private.employee_purge_guard enable row level security;
 revoke all on acf_private.employee_purge_guard from public,anon,authenticated;
 create or replace function acf_private.preserve_retired_profile()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if old.retired_at is not null then
   if tg_op='DELETE' and exists(select 1 from acf_private.employee_purge_guard g where g.employee_id=old.id and g.transaction_id=txid_current()) then return old; end if;
@@ -191,7 +191,7 @@ begin
  end if;
  if tg_op='DELETE' then return old; end if;
  return new;
-end $;
+end $$;
 
 create function public.permanently_remove_employee(employee uuid, expected jsonb, confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
