@@ -364,3 +364,9 @@ begin
  order by coalesce(q.reviewed_at,q.requested_at) desc,q.id
  limit page_size offset page_offset;
 end $team_requests$;
+
+-- Query indexes for the effective plan and approval queues.
+create index plan_versions_team_period on public.plan_versions(period_type,period_start desc,user_id,revision desc);
+create index plan_requests_applicant_queue on public.plan_requests(user_id,status,(coalesce(reviewed_at,requested_at)) desc,id) where applicant_hidden_at is null;
+create index plan_requests_review_queue on public.plan_requests(status,(coalesce(reviewed_at,requested_at)) desc,id);
+create index plan_review_dismissals_request on acf_private.plan_review_dismissals(request_id);
