@@ -28,3 +28,8 @@ export function defaultPeriod(type, today) {
   const current = periodBounds(type,today);
   return periodBounds(type,addDays(current.end,1));
 }
+
+// Plans remain open through the last civil date of their selected period.
+export function isPlanOverdue(type, date, today) {
+  return periodBounds(type,date).end < today;
+}
