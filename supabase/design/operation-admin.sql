@@ -45,7 +45,7 @@ begin
  (p.is_admin or exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
  or exists(select 1 from acf_private.operation_grants g where g.holder=p.id and g.permission='can_create_employees')))
  then raise exception '没有创建员工的权限'; end if;
- insert into public.profiles(id,display_name,can_write) values(new.id,trim(provision->>'name'),true);
+ insert into public.profiles(id,display_name) values(new.id,trim(provision->>'name'));
  return new;
 end $$;
 revoke all on function public.operation_can_create_employee(),public.set_operation_grant(uuid,text,boolean),acf_private.operation_provision_employee() from public,anon,authenticated;
