@@ -40,3 +40,12 @@ export function defaultWorkPlanRange(today) {
 export function isWorkPlanOverdue(start,end,today) {
   return workPlanRange(start,end).end<today;
 }
+
+// Shared calendar month bounds for work reports and plan queries.
+export function monthRange(month) {
+  if(typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new RangeError("Invalid month");
+  const start=month+"-01";
+  const next=new Date(start+"T00:00:00Z");
+  next.setUTCMonth(next.getUTCMonth()+1);
+  return planRange(start,addDays(next.toISOString().slice(0,10),-1));
+}
