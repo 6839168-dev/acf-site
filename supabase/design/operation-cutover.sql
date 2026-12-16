@@ -221,7 +221,7 @@ begin
  if not acf_private.allowed('admin') then raise exception '无权完全删除该员工'; end if;
  lock table public.profiles, public.report_versions, public.work_drafts,
  public.report_requests, public.report_tasks, public.report_recycle_bin,
- public.user_preferences, public.report_task_history, acf_private.operation_grants in share row exclusive mode;
+ public.user_preferences, public.report_task_history, public.report_management_logs, acf_private.operation_grants in share row exclusive mode;
  select * into target from public.profiles where id=employee for update;
  preview:=public.employee_removal_check(employee,expected);
  if target.retired_at is not null then
@@ -230,6 +230,9 @@ begin
  and nullif(u.raw_app_meta_data->>'acf_account','')=confirmation)
  then raise exception '确认账号不匹配'; end if;
  -- Other employees retain their historical actor UUIDs and business records.
+ update public.report_recycle_bin set deleted_by_name='已删除员工' where deleted_by=employee and user_id<>employee;
+ update public.report_management_logs set actor_name='已删除员工' where actor_id=employee;
+ update public.report_management_logs set employee_name='已删除员工' where user_id=employee;
  delete from acf_private.draft_save_receipts d where d.employee=permanently_remove_employee.employee;
  delete from public.report_requests where user_id=employee;
  delete from public.report_tasks where user_id=employee;
@@ -242,7 +245,7 @@ begin
  insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
  select auth.uid(),employee,permission,false from removed;
  insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
- values(employee,auth.uid(),'employee_purged',target.display_name,null);
+ values(employee,auth.uid(),'employee_purged',null,null);
  insert into acf_private.employee_purge_guard values(employee,txid_current());
  delete from public.profiles where id=employee;
  if not found then raise exception '员工档案状态已变化'; end if;
