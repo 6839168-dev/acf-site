@@ -179,6 +179,20 @@ grant execute on function public.employee_removal_check(uuid,jsonb) to authentic
 
 -- Candidate permanent removal for active identities without cross-employee references.
 -- Retired identities remain protected until their dedicated removal path is implemented.
+create table acf_private.employee_purge_guard(employee_id uuid primary key, transaction_id bigint not null);
+alter table acf_private.employee_purge_guard enable row level security;
+revoke all on acf_private.employee_purge_guard from public,anon,authenticated;
+create or replace function acf_private.preserve_retired_profile()
+returns trigger language plpgsql security definer set search_path='' as $
+begin
+ if old.retired_at is not null then
+  if tg_op='DELETE' and exists(select 1 from acf_private.employee_purge_guard g where g.employee_id=old.id and g.transaction_id=txid_current()) then return old; end if;
+  raise exception '已注销员工档案不可修改或删除';
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end $;
+
 create function public.permanently_remove_employee(employee uuid, expected jsonb, confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
 declare target public.profiles; preview jsonb;
@@ -189,8 +203,9 @@ begin
  public.user_preferences, acf_private.operation_grants in share row exclusive mode;
  select * into target from public.profiles where id=employee for update;
  preview:=public.employee_removal_check(employee,expected);
- if target.retired_at is not null then raise exception '已注销档案暂不支持完全删除'; end if;
- if not exists(select 1 from auth.users u where u.id=employee
+ if target.retired_at is not null then
+  if not exists(select 1 from acf_private.retired_account_confirmation c where c.employee_id=employee and c.account_digest=sha256(convert_to(confirmation,'UTF8'))) then raise exception '确认账号不匹配'; end if;
+ elsif not exists(select 1 from auth.users u where u.id=employee
  and nullif(u.raw_app_meta_data->>'acf_account','')=confirmation)
  then raise exception '确认账号不匹配'; end if;
  if (preview->>'other_report_versions')::bigint+(preview->>'other_reviews')::bigint+
@@ -208,10 +223,15 @@ begin
  select auth.uid(),employee,permission,false from removed;
  insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
  values(employee,auth.uid(),'employee_purged',target.display_name,null);
+ insert into acf_private.employee_purge_guard values(employee,txid_current());
  delete from public.profiles where id=employee;
  if not found then raise exception '员工档案状态已变化'; end if;
- delete from auth.users where id=employee;
- if not found then raise exception '登录账号状态已变化'; end if;
+ delete from acf_private.employee_purge_guard g where g.employee_id=employee;
+ delete from acf_private.retired_account_confirmation c where c.employee_id=employee;
+ if target.retired_at is null then
+  delete from auth.users where id=employee;
+  if not found then raise exception '登录账号状态已变化'; end if;
+ end if;
 end $$;
 -- Keep unavailable to browser clients until account confirmation, backup and regression tests are complete.
 revoke all on function public.permanently_remove_employee(uuid,jsonb,text) from public,anon,authenticated;
