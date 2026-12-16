@@ -397,7 +397,7 @@ export function createReportManagement({
           node("strong", name(row) + " · " + row.work_date),
           node(
             "small",
-            row.deleted_by_name +
+            (row.deleted_by_name || uiText("已删除员工")) +
               uiText(" 删除于 ") +
               new Date(row.deleted_at).toLocaleString(language),
           ),
@@ -440,7 +440,7 @@ export function createReportManagement({
         node("strong", operations[row.operation] || row.operation || "—"),
         node(
           "p",
-          [row.actor_name, row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? new Date(row.occurred_at).toLocaleString(language) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
+          [row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? new Date(row.occurred_at).toLocaleString(language) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
         ),
       );
       if (row.employee_name)
