@@ -35,7 +35,25 @@ export function setDisclosure(button, content, expanded) {
   button.closest(".uiDisclosure")?.classList.toggle("expanded", expanded);
 }
 
-export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary"}={}) {
+export function attachDialogClose(dialog, heading, {label="Close", canClose=()=>true, onClose=()=>dialog.close("cancel")}={}){
+  const header=document.createElement("div");
+  header.style.cssText="display:flex;align-items:flex-start;justify-content:space-between;gap:12px";
+  const close=styleButton(document.createElement("button"),"icon");
+  close.type="button";close.textContent="×";close.setAttribute("aria-label",label);close.title=label;
+  close.style.cssText="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;font-size:24px;line-height:1";
+  heading.before(header);header.append(heading,close);
+  let closing=false;
+  const requestClose=async()=>{
+    if(closing||!dialog.open)return;
+    closing=true;
+    try{if(await canClose())onClose();}finally{closing=false;}
+  };
+  close.onclick=requestClose;
+  dialog.addEventListener("cancel",event=>{event.preventDefault();void requestClose();});
+  return close;
+}
+
+export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose}={}) {
   const dialog=document.createElement("dialog"), form=document.createElement("form");
   dialog.className="managementDialog";
   form.method="dialog";
@@ -49,7 +67,9 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   form.append(heading,detail,...fields);
   if(reason) form.append(reason);
   form.append(cancel,submit); dialog.append(form); document.body.append(dialog);
-  cancel.onclick=()=>dialog.close("cancel");
+  const lang=document.documentElement.lang;
+  const close=attachDialogClose(dialog,heading,{label:closeLabel||(lang.startsWith("zh")?"关闭":lang.startsWith("es")?"Cerrar":"Close"),canClose});
+  cancel.onclick=()=>close.click();
   form.onsubmit=e=>{e.preventDefault();dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
     dialog.addEventListener("close",()=>{const ok=dialog.returnValue==="confirm";dialog.remove();resolve(ok);},{once:true});
