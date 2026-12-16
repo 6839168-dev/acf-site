@@ -262,7 +262,10 @@ async function refreshPlanDrafts(){
    content.textContent=d.content;content.style.whiteSpace="pre-wrap";row.append(content);
    const editButton=document.createElement("button");editButton.type="button";editButton.className="secondary";editButton.textContent=planWord("修改","Edit","Editar");
    editButton.onclick=safe(async()=>{
-    const value=await askInput(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),d.content);
+    const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
+    field.setAttribute("aria-label",planWord("修改计划内容","Edit plan content","Editar contenido del plan"));
+    const ok=await confirmDialog(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),"",{fields:[field],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>field.value===d.content||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+    const value=ok?field.value:null;
     if(value===null||!value.trim())return;
     check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_type:d.period_type,period_start:d.period_start,content:value.trim()}}));
     await refreshPlanDrafts();
@@ -271,7 +274,7 @@ async function refreshPlanDrafts(){
    remove.onclick=safe(async()=>{
     if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
     check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
-    await refreshPlanDrafts();
+    await refreshPlanDrafts();await pending();
    });
    row.append(editButton,remove);card.append(row);
   }
@@ -298,6 +301,7 @@ async function refreshPlanDrafts(){
     }
     await refreshPlanDrafts();
     await refreshPersonalPlans();
+    await pending();
     msg(late?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
    }finally{submit.disabled=false;}
   });
@@ -318,6 +322,7 @@ planForm.onsubmit=safe(async()=>{
   check(await db.rpc("save_new_plan_draft",{request_id:planSaveAttempt.id,item}));
   planSaveAttempt=null;planContent.value="";
   await refreshPlanDrafts();
+  await pending();
   msg(({"zh-CN":"草稿已保存",en:"Draft saved",es:"Borrador guardado"})[language]||"草稿已保存");
  }finally{planSave.disabled=false;}
 });
@@ -512,12 +517,20 @@ let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
   const target=event.target.closest("#entryTab,#recordsTab,#planTab,#teamTab,#teamPlanTab,#adminTab,#preferencesTab,#logout");
-  if(!target || settingsNavigationReplay || !hasUnsavedSettings()) return;
+  if(!target || settingsNavigationReplay) return;
+  const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
+  if(!hasUnsavedSettings()&&!dirtyPlan&&!planSave.disabled)return;
   event.preventDefault();
   event.stopImmediatePropagation();
   if(settingsNavigationPending) return;
   settingsNavigationPending=true;
   try {
+    if(planSave.disabled)return;
+    if(dirtyPlan){
+      if(!await askConfirm(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+      planContent.value="";planSaveAttempt=null;
+      if(!hasUnsavedSettings()){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
+    }
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.isSaving?.())) return;
     if(!await askConfirm(uiText("有未保存的设置，确定放弃修改吗？"))) return;
     for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
@@ -533,7 +546,7 @@ document.addEventListener("click",async event=>{
   finally { settingsNavigationPending=false; }
 },true);
 window.addEventListener("beforeunload",event=>{
-  if(!hasUnsavedSettings()) return;
+  if(!hasUnsavedSettings()&&!planContent.value.trim()&&!planSave.disabled) return;
   event.preventDefault();
   event.returnValue="";
 });
