@@ -1,6 +1,6 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
 
@@ -151,6 +151,7 @@ planSection.hidden=true;
 $("entry").after(planSection);
 const planLabels=({"zh-CN":["开始日期","结束日期","计划内容","确定"],en:["Start date","End date","Plan content","Confirm"],es:["Fecha de inicio","Fecha de fin","Contenido del plan","Confirmar"]})[language]||["开始日期","结束日期","计划内容","确定"];
 const planForm=document.createElement("form");
+planForm.id="planForm";
 const planStart=document.createElement("input"),planEnd=document.createElement("input");
 for(const field of [planStart,planEnd]){field.type="date";field.required=true;}
 function syncPlanRange(){
@@ -160,9 +161,12 @@ function syncPlanRange(){
 planStart.onchange=syncPlanRange;
 const planContent=document.createElement("textarea");
 planContent.required=true;planContent.maxLength=10000;
+const planDateRow=document.createElement("div");planDateRow.className="pair";
 for(const [label,field] of [[planLabels[0],planStart],[planLabels[1],planEnd],[planLabels[2],planContent]]){
- const wrapper=document.createElement("label");wrapper.append(label,field);planForm.append(wrapper);
+ const wrapper=document.createElement("label");wrapper.append(label,field);
+ (field===planContent?planForm:planDateRow).append(wrapper);
 }
+planForm.prepend(planDateRow);
 const planSave=document.createElement("button");
 planSave.type="submit";planSave.textContent=planLabels[3];planForm.append(planSave);
 planSection.append(planForm);
@@ -207,9 +211,8 @@ async function refreshPersonalPlans(){
  personalPlanList.replaceChildren();
  if(!versions.length){personalPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");return;}
  for(const v of versions){
-  const card=document.createElement("article");card.className="card";
-  const heading=document.createElement("h3");heading.textContent=planRangeLabel(v.period_start,v.period_end);card.append(heading);
-  for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;p.style.whiteSpace="pre-wrap";card.append(p);}
+  const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
+  v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
   const modify=document.createElement("button");modify.type="button";modify.className="secondary";
   modify.textContent=planWord("申请修改","Request changes","Solicitar cambios");
   modify.onclick=safe(async()=>{
@@ -251,6 +254,12 @@ async function refreshPersonalPlans(){
 personalPlanMonth.onchange=safe(refreshPersonalPlans);
 let planDraftSeq=0;
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
+function planItemCount(n){return planWord("共"+n+"项",n+(n===1?" item":" items"),n+(n===1?" elemento":" elementos"));}
+function planRecordItem(content,index){
+ const row=node("div");row.className="recordItem";
+ const body=node("div");body.className="recordJob";body.style.whiteSpace="pre-wrap";
+ body.append(node("strong",String(index+1)+"、"),document.createTextNode(content));row.append(body);return row;
+}
 async function refreshPlanDrafts(){
  const seq=++planDraftSeq,owner=me?.id;
  const drafts=check(await db.rpc("my_plan_drafts"));
@@ -265,13 +274,9 @@ async function refreshPlanDrafts(){
   groups.get(key).push(d);
  }
  for(const group of groups.values()){
-  const card=document.createElement("article");card.className="card";
-  const heading=document.createElement("h3");
-  heading.textContent=planRangeLabel(group[0].period_start,group[0].period_end);
-  card.append(heading);
-  for(const d of group){
-   const row=document.createElement("div"),content=document.createElement("p");
-   content.textContent=d.content;content.style.whiteSpace="pre-wrap";row.append(content);
+  const card=createRecordCard(planRangeLabel(group[0].period_start,group[0].period_end),planItemCount(group.length));
+  for(const [i,d] of group.entries()){
+   const row=planRecordItem(d.content,i);
    const editButton=document.createElement("button");editButton.type="button";editButton.className="secondary";editButton.textContent=planWord("修改","Edit","Editar");
    editButton.onclick=safe(async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
@@ -403,9 +408,10 @@ async function refreshTeamPlans(append=false){
  if(seq!==teamPlanSeq||me?.id!==owner)return;
  if(!offset&&!versions.length)teamPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");
  for(const v of versions){
-  const card=document.createElement("article");card.className="card";
-  const heading=document.createElement("h3");heading.textContent=planRangeLabel(v.period_start,v.period_end)+" · "+(teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"));card.append(heading);
-  for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;p.style.whiteSpace="pre-wrap";card.append(p);}
+  const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
+  const person=node("small");person.className="dayPerson";
+  const employee=node("strong",teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"));employee.className="employeeName";person.append(employee);card.append(person);
+  v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
   teamPlanList.append(card);
  }
  teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
@@ -1028,17 +1034,8 @@ function renderDays(target, list, showTeam = false) {
     const shifts = [...new Set(group.map((r) => r.shift).filter(Boolean))];
     const wrap = document.createElement("div");
     wrap.className = "dayGroup";
-    const head = document.createElement("div");
-    head.className = "dailyHead";
-    const title = document.createElement("strong");
-    title.textContent = fmtDate(group[0].work_date);
-    const total = document.createElement("small");
-    total.textContent =
-      uiText("共") + group.length + uiText("项，共") + sumHours(group) + uiText("小时");
-    head.append(title, total);
-    const card = document.createElement("article");
-    card.className = "dayCard";
-    card.append(head);
+    const card = createRecordCard(fmtDate(group[0].work_date),
+      uiText("共") + group.length + uiText("项，共") + sumHours(group) + uiText("小时"));
     card.tabIndex = 0;
     card.setAttribute("aria-label", uiText("长按或按回车复制当天记录"));
     if (showTeam) {
@@ -2078,13 +2075,7 @@ async function applications(review, filter = "", requestId = null) {
           await applications(false, filter);
           await pending();
         });
-        Object.assign(clear.style, {
-          display: "block", width: "fit-content", minHeight: "0",
-          height: "auto", padding: "3px 0", margin: "2px 0 0",
-          border: "0", background: "transparent", boxShadow: "none",
-          color: "#c46b6b", fontSize: "0.85rem", fontWeight: "400",
-          lineHeight: "1.3", textAlign: "left", alignSelf: "flex-start"
-        });
+        styleClearAction(clear);
         wrapper.append(clear);
       }
     }
@@ -2222,14 +2213,14 @@ async function applications(review, filter = "", requestId = null) {
           check(await db.rpc("dismiss_plan_result",{request_id:q.id}));
           await applications(false,filter);await pending();
         });
-        Object.assign(clear.style,{display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",textAlign:"left"});
+        styleClearAction(clear);
         card.append(clear);
       }
       if(review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
           check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true);
         });
-        Object.assign(clear.style,{display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",textAlign:"left"});
+        styleClearAction(clear);
         card.append(clear);history.append(card);
       }else planQueue.append(card);
     }
