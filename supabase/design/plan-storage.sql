@@ -145,6 +145,7 @@ create table public.plan_requests (
  reviewed_at timestamptz,
  review_note text,
  applicant_hidden_at timestamptz,
+ result_read_at timestamptz,
  check(period_end>=period_start),
  check((status='pending' and reviewed_at is null and reviewed_by is null) or (status<>'pending' and reviewed_at is not null and reviewed_by is not null))
 );
@@ -298,10 +299,35 @@ create function public.my_plan_result_count() returns bigint
 language plpgsql stable security definer set search_path='' as $plan_count$
 begin
  if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有查看权限';end if;
- return (select count(*) from public.plan_requests q where q.user_id=auth.uid() and q.status in ('approved','returned') and q.applicant_hidden_at is null);
+ return (select count(*) from public.plan_requests q where q.user_id=auth.uid() and q.status in ('approved','returned') and q.applicant_hidden_at is null and q.result_read_at is null);
 end $plan_count$;
 revoke all on function public.dismiss_plan_result(uuid),public.my_plan_result_count() from public,anon;
 grant execute on function public.dismiss_plan_result(uuid),public.my_plan_result_count() to authenticated;
+
+-- Reading a result is explicit and independent from dismissal.
+create function public.read_plan_result(request_id uuid) returns void
+language plpgsql security definer set search_path='' as $read_plan$
+begin
+ perform acf_private.check_generation();
+ if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有操作权限';end if;
+ update public.plan_requests q set result_read_at=coalesce(q.result_read_at,now())
+ where q.id=request_id and q.user_id=auth.uid() and q.status in ('approved','returned') and q.applicant_hidden_at is null;
+ if not found then raise exception '没有可阅读的审批结果';end if;
+end $read_plan$;
+revoke all on function public.read_plan_result(uuid) from public,anon;
+grant execute on function public.read_plan_result(uuid) to authenticated;
+
+create function public.my_unread_plan_results(page_size integer default 100,page_offset integer default 0)
+returns setof public.plan_requests
+language plpgsql stable security definer set search_path='' as $unread_plan$
+begin
+ if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有查看权限';end if;
+ if page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ return query select q.* from public.plan_requests q where q.user_id=auth.uid() and q.status in ('approved','returned') and q.applicant_hidden_at is null and q.result_read_at is null
+ order by q.reviewed_at desc,q.id limit page_size offset page_offset;
+end $unread_plan$;
+revoke all on function public.my_unread_plan_results(integer,integer) from public,anon;
+grant execute on function public.my_unread_plan_results(integer,integer) to authenticated;
 
 -- Reviewer visibility is personal; dismissal never mutates the request itself.
 create table acf_private.plan_review_dismissals (
