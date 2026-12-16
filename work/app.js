@@ -881,6 +881,19 @@ function renderCatalog() {
   }
 }
 
+function employeePurgeButton(id,name) {
+  return action(uiText("完全删除员工及个人数据"),async()=>{
+    if(!await askConfirm(name+"\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"))) return;
+    const data=check(await db.rpc("employee_removal_backup",{employee:id}));
+    downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
+    if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"))) return;
+    const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"));
+    if(!confirmation) return;
+    check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation}));
+    await loadAdmin();
+    msg(uiText("员工及个人数据已删除"));
+  },"danger");
+}
 function employeeBackupButton(id) {
   return action(uiText("下载员工数据备份"),async()=>{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
@@ -1011,7 +1024,7 @@ async function loadAdminContent() {
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
       const a = employeeCard(u.display_name);
-      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)a.append(employeeBackupButton(u.id));$("users").append(a);continue;}
+      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)a.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
@@ -1118,7 +1131,7 @@ async function loadAdminContent() {
         const retire = retireButton(u.id,u.display_name);
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
-        if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
+        if(me.is_admin) accountActions.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));
       }
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }

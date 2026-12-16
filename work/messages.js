@@ -1,4 +1,6 @@
 export const messages = {
+  "确认已保存备份并继续永久删除？": ["Confirm the backup is saved and continue permanent deletion?","¿Confirma que guardó la copia y desea continuar con la eliminación permanente?"],
+  "员工及个人数据已删除": ["Employee and personal data deleted","Empleado y datos personales eliminados"],
   "下载员工数据备份": ["Download employee data backup","Descargar copia de seguridad del empleado"],
   "完全删除员工及个人数据": ["Permanently delete employee and personal data","Eliminar permanentemente al empleado y sus datos personales"],
   "此操作不可恢复。请先下载并妥善保存备份。": ["This action cannot be undone. Download and safely store the backup first.","Esta acción no se puede deshacer. Descargue y guarde la copia de seguridad primero."],
