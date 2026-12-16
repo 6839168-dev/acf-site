@@ -162,6 +162,44 @@ begin
  if not exists(select 1 from public.team_plan_versions('day',f.d-3,f.d+3,f.employee,1,1) where period_start=f.d+2 and revision=2) then raise exception 'team pagination ordering failed';end if;
 end $query_test$;
 reset role;
+
+-- Applicant dismissal cannot change the review history or another user's queue.
+set local role authenticated;
+do $reminder_test$
+declare f plan_review_actors; req uuid; pending_id uuid; before_count bigint;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ select id into strict req from public.my_plan_requests('approved');
+ before_count:=public.my_plan_result_count();
+ if before_count<>4 then raise exception 'initial result count mismatch';end if;
+ pending_id:=public.request_plan_change('day',f.d,1,'[{"content":"pending test"}]');
+ begin
+  perform public.dismiss_plan_result(pending_id);
+  raise exception 'pending request dismissed';
+ exception when raise_exception then if sqlerrm<>'没有可清除的审批结果' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ if exists(select 1 from public.my_plan_requests()) then raise exception 'foreign request exposed';end if;
+ begin
+  perform public.dismiss_plan_result(req);
+  raise exception 'foreign result dismissed';
+ exception when raise_exception then if sqlerrm<>'没有可清除的审批结果' then raise;end if;end;
+ begin
+  perform public.team_plan_requests();
+  raise exception 'unauthorized review queue exposed';
+ exception when raise_exception then if sqlerrm<>'没有审批权限' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ perform public.dismiss_plan_result(req);
+ perform public.dismiss_plan_result(req);
+ if public.my_plan_result_count()<>before_count-1 then raise exception 'dismiss count mismatch';end if;
+ if exists(select 1 from public.my_plan_requests() where id=req) then raise exception 'dismissed result visible';end if;
+ if not exists(select 1 from public.my_plan_requests('pending') where id=pending_id) then raise exception 'pending request lost';end if;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ if not exists(select 1 from public.team_plan_requests('approved',f.employee) where id=req) then raise exception 'dismissal removed reviewer history';end if;
+ if not exists(select 1 from public.team_plan_requests('pending',f.employee) where id=pending_id) then raise exception 'pending review missing';end if;
+end $reminder_test$;
+reset role;
+
 update public.profiles set active=false where id=(select employee from plan_review_actors);
 set local role authenticated;
 do $disabled_query_test$
