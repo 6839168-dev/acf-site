@@ -53,4 +53,32 @@ begin
  if exists(select 1 from public.my_plan_versions(b+2,b+2)) then raise exception 'nonoverlap query mismatch';end if;
 end $range_test$;
 reset role;
+
+set local role authenticated;
+do $deadline_range$
+declare f plan_submit_actor; t uuid; tokens uuid[];
+begin
+ select * into f from plan_submit_actor;
+ perform set_config('request.jwt.claim.sub',f.id::text,true);
+ begin
+  perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d,'period_end',f.d-1,'content','invalid range'));
+  raise exception 'reversed range accepted';
+ exception when check_violation then null;
+ end;
+ begin
+  perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d,'content','missing end'));
+  raise exception 'missing end accepted';
+ exception when not_null_violation then null;
+ end;
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d-4,'period_end',f.d,'content','ends today'));
+ select array_agg(change_token) into tokens from public.my_plan_drafts() where period_start=f.d-4 and period_end=f.d;
+ if public.submit_plan_drafts(tokens)<>1 then raise exception 'end day submission failed';end if;
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d-5,'period_end',f.d-1,'content','ended yesterday'));
+ select change_token into strict t from public.my_plan_drafts() where period_start=f.d-5 and period_end=f.d-1;
+ begin perform public.submit_plan_drafts(array[t]);raise exception 'overdue range accepted';
+ exception when raise_exception then if sqlerrm<>'计划已超期，请申请补交或修改' then raise;end if;end;
+ perform public.request_plan_drafts(array[t],0,'late multi-day plan');
+ if not exists(select 1 from public.my_plan_requests('pending') where period_start=f.d-5 and period_end=f.d-1) then raise exception 'late range request missing';end if;
+end $deadline_range$;
+reset role;
 rollback;
