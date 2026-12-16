@@ -168,6 +168,12 @@ begin
  values(target,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
  insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
  values(t.subject,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
+ perform public.set_operation_grant(target,'can_manage_reports',true);
+ perform set_config('request.jwt.claim.sub',target::text,true);
+ perform public.delete_work_reports(jsonb_build_array(jsonb_build_object('user_id',t.subject,'work_date',acf_private.factory_today(),'revision',1)),null,'selection');
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ if not exists(select from public.report_recycle_bin where deleted_by=target and user_id=t.subject and deleted_by_name=name) then raise exception 'missing recycle actor fixture';end if;
+ if not exists(select from public.report_management_logs where actor_id=target and actor_name=name) then raise exception 'missing audit actor fixture';end if;
  perform public.retire_employee_account(target,'删除账号');
  preview:=public.employee_removal_preview(target);
  begin
@@ -188,6 +194,8 @@ begin
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
  if not exists(select 1 from public.report_versions where user_id=t.subject and recorded_by=target) then raise exception 'historical actor reference lost'; end if;
  if exists(select 1 from acf_private.employee_identity_log where employee_id=target and (old_value is not null or new_value is not null)) then raise exception 'purged identity values retained'; end if;
+ if not exists(select from public.report_recycle_bin where deleted_by=target and user_id=t.subject and deleted_by_name='已删除员工') then raise exception 'recycle actor anonymization missing';end if;
+ if not exists(select from public.report_management_logs where actor_id=target and actor_name='已删除员工') or exists(select from public.report_management_logs where actor_id=target and actor_name is distinct from '已删除员工') then raise exception 'audit actor anonymization missing';end if;
 end $$;
 set local role authenticated;
 do $$
