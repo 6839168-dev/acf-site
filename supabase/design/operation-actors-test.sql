@@ -61,6 +61,19 @@ begin
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'admin profile visibility missing'; end if;
 end $$;
 reset role;
+-- Test the replacement employee provisioning trigger after legacy columns are removed.
+do $$
+declare t actors; created uuid:=gen_random_uuid();
+begin
+ select * into t from actors;
+ insert into auth.users(id,email,raw_app_meta_data)
+ values(created,encode(sha256(created::text::bytea),'hex')||'@login.acf.invalid',
+ jsonb_build_object('acf_provision',jsonb_build_object('actor',t.admin,'name','QA-'||created::text)));
+ if not exists(select 1 from public.profiles where id=created) then raise exception 'employee provisioning missing'; end if;
+ perform set_config('request.jwt.claim.sub',created::text,true);
+ if not acf_private.operation_allowed('can_write') then raise exception 'new employee fixed write missing'; end if;
+ if acf_private.operation_allowed('can_view_team_reports') then raise exception 'new employee unexpected team access'; end if;
+end $$;
 do $$
 begin
  if exists(select 1 from information_schema.columns where table_schema='public' and table_name='profiles' and column_name like 'can\_%' escape '\') then raise exception 'legacy permission columns remain'; end if;
