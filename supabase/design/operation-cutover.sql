@@ -98,3 +98,24 @@ drop table public.team_members restrict;
 -- Grant changes are audited by the unified operation grant mechanism.
 drop trigger audit_management_permission on public.profiles;
 drop function acf_private.audit_management_permission();
+
+-- Fixed role rights and operation grants replace profile permission flags.
+alter table public.profiles
+ drop column can_approve_reports restrict,
+ drop column can_assign_tasks restrict,
+ drop column can_clean_test_data restrict,
+ drop column can_create_employees restrict,
+ drop column can_edit_catalog restrict,
+ drop column can_export_reports restrict,
+ drop column can_manage_reports restrict,
+ drop column can_purge_reports restrict,
+ drop column can_read_logs restrict,
+ drop column can_rename_accounts restrict,
+ drop column can_rename_employees restrict,
+ drop column can_reset_passwords restrict,
+ drop column can_restore_reports restrict,
+ drop column can_retire_accounts restrict,
+ drop column can_set_deadline restrict,
+ drop column can_set_employee_status restrict,
+ drop column can_view_team_reports restrict,
+ drop column can_write restrict;
