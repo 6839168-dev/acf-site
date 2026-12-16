@@ -46,4 +46,4 @@ jobs:
       - name: Report workflow after permission cutover
         if: github.ref == 'refs/heads/work-management-permissions'
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql
