@@ -205,3 +205,22 @@ begin
 end $$;
 -- Keep unavailable to browser clients until account confirmation, backup and regression tests are complete.
 revoke all on function public.permanently_remove_employee(uuid,jsonb,text) from public,anon,authenticated;
+
+-- Export only the target employee's business data, never auth credentials.
+create function public.employee_removal_backup(employee uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare preview jsonb;
+begin
+ preview:=public.employee_removal_preview(employee);
+ return jsonb_build_object('format','openaa-employee-backup-v1','exported_at',statement_timestamp(),
+ 'preview',preview,'employee',(select jsonb_build_object('id',p.id,'display_name',p.display_name,'active',p.active,'is_leader',p.is_leader,'retired_at',p.retired_at) from public.profiles p where p.id=employee),
+ 'report_versions',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_versions x where x.user_id=employee),
+ 'work_drafts',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.work_drafts x where x.user_id=employee),
+ 'report_requests',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_requests x where x.user_id=employee),
+ 'report_tasks',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_tasks x where x.user_id=employee),
+ 'report_recycle_bin',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.report_recycle_bin x where x.user_id=employee),
+ 'user_preferences',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.user_preferences x where x.user_id=employee)
+ );
+end $$;
+revoke all on function public.employee_removal_backup(uuid) from public,anon,authenticated;
+grant execute on function public.employee_removal_backup(uuid) to authenticated;
