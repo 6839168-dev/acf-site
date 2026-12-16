@@ -43,4 +43,22 @@ begin
  if (select count(*) from acf_private.operation_grant_audit where recipient=t.staff and permission='can_view_team_reports')<>4 then raise exception 'incorrect grant audit count'; end if;
  if acf_private.fixed_operation('admin','unknown') then raise exception 'unknown admin capability'; end if;
 end $$;
+-- Exercise actual API database role, not only privileged test helpers.
+grant select on actors to authenticated;
+set local role authenticated;
+do $$
+declare t actors;
+begin
+ select * into t from actors;
+ perform set_config('request.jwt.claim.sub',t.subject::text,true);
+ if exists(select 1 from public.profiles where id=t.leader) then raise exception 'ordinary employee can read leader profile'; end if;
+ if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'own profile unavailable'; end if;
+ if exists(select 1 from public.my_report_capabilities() as c(capability) where capability='can_view_team_reports') then raise exception 'staff team capability leaked'; end if;
+ perform set_config('request.jwt.claim.sub',t.leader::text,true);
+ if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'leader profile visibility missing'; end if;
+ if not exists(select 1 from public.my_report_capabilities() as c(capability) where capability='can_view_team_reports') then raise exception 'leader team capability missing'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'admin profile visibility missing'; end if;
+end $$;
+reset role;
 rollback;
