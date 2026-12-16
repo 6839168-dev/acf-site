@@ -56,3 +56,16 @@ export function planRangesOverlap(a,b) {
   const left=planRange("custom",a.start,a.end), right=planRange("custom",b.start,b.end);
   return left.start<=right.end && right.start<=left.end;
 }
+
+
+// Final work-plan model: a single inclusive civil-date range.
+export function workPlanRange(start,end) {
+  return planRange("custom",start,end);
+}
+export function defaultWorkPlanRange(today) {
+  const tomorrow=addDays(today,1);
+  return workPlanRange(tomorrow,tomorrow);
+}
+export function isWorkPlanOverdue(start,end,today) {
+  return workPlanRange(start,end).end<today;
+}
