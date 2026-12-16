@@ -38,8 +38,14 @@ revoke execute on function public.set_report_delegation(uuid,uuid,text,boolean),
 
 -- Replace direct team membership dependency in profile visibility.
 drop policy profile_team_read on public.profiles;
+create function acf_private.can_read_team_profiles()
+returns boolean language sql stable security definer set search_path='' as $$
+ select acf_private.operation_allowed('can_view_team_reports')
+$$;
+revoke all on function acf_private.can_read_team_profiles() from public,anon;
+grant execute on function acf_private.can_read_team_profiles() to authenticated;
 create policy profile_team_read on public.profiles for select to authenticated
- using (acf_private.settings_access('can_view_team_reports'));
+ using (acf_private.can_read_team_profiles());
 
 create or replace function acf_private.manages(employee uuid)
 returns boolean language sql stable security definer set search_path='' as $$
