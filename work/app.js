@@ -2482,6 +2482,27 @@ $("approvalNotice").onclick = safe(async () => {
   showApprovalPanel();
   await applications(true);
 });
+// Shared acknowledgment dialog: opening and closing never mark a notice as read.
+function showAcknowledgmentDialog({title,body,owner,onRead}){
+  if(me?.id!==owner)return;
+  const dialog=node("dialog"),heading=node("h3",title);
+  dialog.className="managementDialog";
+  let busy=false;
+  const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
+    if(busy||me?.id!==owner)return;
+    busy=true;
+    try{
+      await onRead();
+      dialog.close();
+      if(me?.id===owner)await pending();
+    }finally{busy=false;}
+  });
+  dialog.append(heading,body,read);
+  document.body.append(dialog);
+  attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+}
 async function pending() {
   await refreshApprovalNotice();
   const list = check(
@@ -2523,26 +2544,13 @@ async function pending() {
       const owner=me.id;
       const report=check(await db.from("report_requests").select("*").eq("id",result.id).eq("user_id",owner).single());
       if(me?.id!==owner)return;
-      const dialog=node("dialog"),heading=node("h3",label),body=node("div");
-      dialog.className="managementDialog";
+      const body=node("div");
       appendReport(body,uiText("申请内容"),report,report.items);
       const reason=report.return_reason||uiText(report.cancellation_reason);
       if(reason)body.append(node("p",uiText("原因：")+reason));
-      let busy=false;
-      const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
-        if(busy||me?.id!==owner)return;
-        busy=true;
-        try{
-          check(await db.rpc("read_report_result",{request_id:result.id}));
-          dialog.close();
-          await pending();
-        }finally{busy=false;}
-      });
-      dialog.append(heading,body,read);
-      document.body.append(dialog);
-      attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
-      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-      try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+      showAcknowledgmentDialog({title:label,body,owner,onRead:async()=>{
+        check(await db.rpc("read_report_result",{request_id:result.id}));
+      }});
     }));
   }
   if(me&&!planTab.hidden){
@@ -2562,25 +2570,12 @@ async function pending() {
       panel.append(action(label,async()=>{
         const owner=me?.id;
         if(!owner)return;
-        const dialog=node("dialog"),heading=node("h3",label),body=renderPlanComparison(result);
-        dialog.className="managementDialog";
+        const body=renderPlanComparison(result);
         if(result.reason)body.append(node("p",uiText("原因：")+result.reason));
         if(result.review_note)body.append(node("p",uiText("退回原因：")+result.review_note));
-        let busy=false;
-        const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
-          if(busy||me?.id!==owner)return;
-          busy=true;
-          try{
-            check(await db.rpc("read_plan_result",{request_id:result.id}));
-            dialog.close();
-            await pending();
-          }finally{busy=false;}
-        });
-        dialog.append(heading,body,read);
-        document.body.append(dialog);
-        attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
-        dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-        try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+        showAcknowledgmentDialog({title:label,body,owner,onRead:async()=>{
+          check(await db.rpc("read_plan_result",{request_id:result.id}));
+        }});
       }));
     }
   }
