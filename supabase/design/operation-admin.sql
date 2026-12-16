@@ -1,3 +1,13 @@
+create table acf_private.operation_grant_audit (
+ id bigint generated always as identity primary key,
+ actor uuid not null,
+ recipient uuid not null,
+ permission text not null,
+ enabled boolean not null,
+ changed_at timestamptz not null default clock_timestamp()
+);
+alter table acf_private.operation_grant_audit enable row level security;
+revoke all on acf_private.operation_grant_audit from public,anon,authenticated;
 -- Candidate administrative RPCs; isolated branch only.
 create function public.operation_can_create_employee()
 returns boolean language sql stable security definer set search_path='' as $$
@@ -6,6 +16,7 @@ $$;
 create function public.set_operation_grant(recipient uuid, capability text, enabled boolean)
 returns void language plpgsql security definer set search_path='' as $$
 declare target public.profiles;
+ changed integer;
 begin
  if not acf_private.allowed('admin') or recipient is null or recipient=auth.uid() or enabled is null then
  raise exception '无权修改授权'; end if;
@@ -18,7 +29,12 @@ begin
  else
  delete from acf_private.operation_grants where holder=recipient and permission=capability;
  end if;
-end $$;
+ get diagnostics changed = row_count;
+ if changed > 0 then
+ insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+ values(auth.uid(),recipient,capability,enabled);
+ end if;
+end $;
 create function acf_private.operation_provision_employee()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare provision jsonb=new.raw_app_meta_data->'acf_provision';
