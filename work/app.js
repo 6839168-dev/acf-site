@@ -134,7 +134,7 @@ function wordMode() {
 }
 $("wordMode").onchange = wordMode;
 function hasManagementRole() {
-  return systemOwner || me.is_admin || me.is_leader || reportCapabilities.some(permission => Object.hasOwn(reportLabels, permission) && permission !== "can_write");
+  return systemOwner || me.is_admin || me.is_leader;
 }
 function applyPersonalNavigation() {
   const manager = hasManagementRole();
@@ -979,7 +979,7 @@ async function loadAdminContent() {
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
   $("employeeManagement").hidden=false;
-  $("defaultPermissions").hidden=$("manageReset").hidden;
+
   settings=check(await db.from("system_settings").select("*").eq("id",1).single());
   $("deadline").value=settings.submission_deadline_days ?? "";
   $("systemForm").closest("details").hidden=!teamPermission("can_set_deadline");
@@ -991,7 +991,7 @@ async function loadAdminContent() {
   $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
   $("cleanupForm").hidden=true;
   if(!me.is_admin) return loadScopedEmployees();
-  $("permissionTemplates").hidden = true;
+
 
   const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id).sort((a,b)=>a.display_name.localeCompare(b.display_name,language,{numeric:true})||a.id.localeCompare(b.id));
   const accounts = new Map();
