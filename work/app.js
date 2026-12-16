@@ -2159,7 +2159,16 @@ async function applications(review, filter = "", requestId = null) {
         };
         details.append(action(uiText("同意"),()=>decide("approved"),"success"),reason,action(uiText("退回"),()=>decide("returned"),"danger"));
       }
-      card.append(details);planQueue.append(card);
+      card.append(details);
+      if(!review&&["approved","returned"].includes(q.status)){
+        const clear=action(uiText("清除这条信息"),async()=>{
+          check(await db.rpc("dismiss_plan_result",{request_id:q.id}));
+          await applications(false,filter);await pending();
+        });
+        Object.assign(clear.style,{display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",textAlign:"left"});
+        card.append(clear);
+      }
+      planQueue.append(card);
     }
   }
 }
@@ -2405,14 +2414,20 @@ async function refreshApprovalNotice() {
   const owner = me.id;
   const result = await db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", me.id);
   check(result);
+  let planCount=0;
+  for(let offset=0;;offset+=100){
+    const page=check(await db.rpc("team_plan_requests",{status_filter:"pending",page_size:100,page_offset:offset}));
+    planCount+=page.length;if(page.length<100)break;
+  }
+  const total=(result.count||0)+planCount;
   if (serial !== approvalRefresh || me?.id !== owner || !teamPermission("can_approve_reports")) return;
-  approvalOwner = owner; approvalCount = result.count || 0;
-  panel.hidden = !result.count;
-  $("approvalCount").textContent = result.count || "";
-  $("teamActionCount").textContent = result.count || "";
-  $("teamActionCount").hidden = !team || !result.count;
+  approvalOwner = owner; approvalCount = total;
+  panel.hidden = !total;
+  $("approvalCount").textContent = total || "";
+  $("teamActionCount").textContent = total || "";
+  $("teamActionCount").hidden = !team || !total;
   const approval = $("recordActions").querySelector('[data-record-action="approval"]');
-  if (team && approval) approval.textContent = uiText("报表审批（") + result.count + "）";
+  if (team && approval) approval.textContent = uiText("报表审批（") + total + "）";
 }
 $("approvalNotice").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");
@@ -2465,6 +2480,21 @@ async function pending() {
       await pending();
     }));
   }
+  if(me&&!planTab.hidden){
+    const drafts=check(await db.rpc("my_plan_drafts"));
+    if(drafts.length){
+      panel.hidden=false;
+      panel.append(action(planWord("未提交计划","Unsubmitted plans","Planes sin enviar")+"："+drafts.length,()=>planTab.click()));
+    }
+    const count=check(await db.rpc("my_plan_result_count"));
+    if(Number(count)>0){
+      panel.hidden=false;
+      panel.append(action(planWord("工作计划审批结果","Plan approval results","Resultados de aprobación de planes")+"："+count,async()=>{
+        await openRecords(false);await applications(false);
+      }));
+    }
+  }
+
 }
 const management = createReportManagement({
   db,
