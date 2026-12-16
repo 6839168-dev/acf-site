@@ -305,7 +305,6 @@ async function init() {
   }
   generation = check(await db.rpc("report_generation"));
   const owner = systemOwner = check(await db.rpc("is_system_owner"));
-  if (owner) me.can_write = true;
   $("manageReset").hidden = !owner;
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(accountRole(me,owner))));
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
@@ -1972,7 +1971,7 @@ async function showRecordActions() {
   setTeamDisclosure(team && !teamPermission("can_view_team_reports"));
   $("teamActionCount").hidden = true;
   if (!team) {
-    if (me.can_write) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
+    if (me.active) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
     bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
     return;
   }
@@ -2151,7 +2150,6 @@ $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
   if (!me || document.hidden) return;
   const profile = check(await db.from("profiles").select("*").eq("id", me.id).maybeSingle());
-  if (profile && systemOwner) profile.can_write = true;
   if (!profile || ["active", "is_admin", "is_leader", "can_write", "can_view_team_reports",
     "can_approve_reports", "can_manage_reports"].some(key => profile[key] !== me[key])) {
     location.reload();
