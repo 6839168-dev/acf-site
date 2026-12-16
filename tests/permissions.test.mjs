@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const source=await readFile(new URL("../work/permissions.js",import.meta.url),"utf8");
+const {accountRole,hasCapability,hasAnyCapability,teamPermissions,administrationPermissions}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const employee={active:true}, leader={active:true,is_leader:true}, admin={active:true,is_admin:true};
+assert.equal(accountRole(employee),"员工");
+assert.equal(accountRole(leader),"领导");
+assert.equal(accountRole(admin),"管理员");
+assert.equal(accountRole(employee,true),"管理员");
+assert.equal(hasCapability(employee,["can_view_team_reports"],"can_view_team_reports"),true);
+assert.equal(hasCapability(employee,["can_view_team_reports"],"can_export_reports"),false);
+assert.equal(hasCapability({...admin,active:false},[],"can_view_team_reports"),false);
+assert.equal(hasAnyCapability(employee,["can_view_team_reports"],teamPermissions),true);
+assert.equal(hasAnyCapability(employee,["can_view_team_reports"],administrationPermissions),false);
+assert.equal(hasCapability(admin,[],"can_view_team_reports"),true);
+console.log("Permission helper regression passed");

@@ -1,3 +1,4 @@
+import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
@@ -307,7 +308,7 @@ async function init() {
   const owner = systemOwner = check(await db.rpc("is_system_owner"));
   if (owner) me.can_write = true;
   $("manageReset").hidden = !owner;
-  $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":me.is_leader?"领导":"员工")));
+  $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(accountRole(me,owner))));
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
   await loadSettings();
@@ -323,9 +324,9 @@ async function init() {
   $("who").textContent = me.display_name;
   reportCapabilities = check(await db.rpc("my_report_capabilities"));
   const identityRole = $("personalIdentity").children[1];
-  identityRole.textContent = uiText("账号角色")+"："+uiText(owner?"总管理员":me.is_admin?"管理员":hasManagementRole()?"领导":"员工");
-  $("teamTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_view_team_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"].includes(k));
-  $("adminTab").hidden = !me.is_admin && !reportCapabilities.some(k=>["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_retire_accounts","can_clean_test_data","can_set_deadline","can_edit_catalog","can_create_employees"].includes(k));
+  identityRole.textContent = uiText("账号角色")+"："+uiText(accountRole(me,owner));
+  $("teamTab").hidden = !hasAnyCapability(me,reportCapabilities,teamPermissions);
+  $("adminTab").hidden = !hasAnyCapability(me,reportCapabilities,administrationPermissions);
   applyPersonalNavigation();
   reset();
   if (!$("entryTab").hidden) { view("entry", false); await refreshDaily(); }
@@ -450,7 +451,7 @@ async function range(mode) {
 }
 let reportCapabilities = [];
 function teamPermission(permission) {
-  return me.is_admin || reportCapabilities.includes(permission);
+  return hasCapability(me, reportCapabilities, permission);
 }
 async function openRecords(isTeam) {
   team = isTeam;

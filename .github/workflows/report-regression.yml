@@ -23,6 +23,7 @@ jobs:
         run: |
           node tests/dates.test.mjs
           node tests/brand.test.mjs
+          node tests/permissions.test.mjs
       - name: Start isolated database
         run: |
           supabase init
