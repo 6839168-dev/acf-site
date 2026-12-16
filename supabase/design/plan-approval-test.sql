@@ -34,4 +34,37 @@ begin
  if (select count(*) from public.plan_versions)<>1 or not exists(select from public.plan_versions where revision=1 and items='[{"content":"late plan"}]'::jsonb) then raise exception 'approval or return version mismatch';end if;
  if (select count(*) from public.plan_requests where status='approved')<>1 or (select count(*) from public.plan_requests where status='returned' and review_note='test return')<>1 then raise exception 'request state mismatch';end if;
 end $$;
+
+-- A newer direct submission must not be overwritten by an older pending change.
+set local role authenticated;
+do $
+declare f plan_review_actors; req uuid; token uuid; draft uuid; future_day date;
+begin
+ select * into f from plan_review_actors;
+ future_day:=acf_private.factory_today()+1;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',future_day,'content','first'));
+ select change_token into strict token from public.my_plan_drafts() where id=draft;
+ perform public.submit_plan_drafts(array[token]);
+ req:=public.request_plan_change('day',future_day,1,'[{"content":"old proposed change"}]');
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',future_day,'content','new submission'));
+ select change_token into strict token from public.my_plan_drafts() where id=draft;
+ perform public.submit_plan_drafts(array[token]);
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ begin
+  perform public.decide_plan_request(req,'approved');
+  raise exception 'stale approval accepted';
+ exception when raise_exception then
+  if sqlerrm<>'计划已变化，请退回申请' then raise;end if;
+ end;
+ perform public.decide_plan_request(req,'returned','stale version');
+end $;
+reset role;
+do $
+begin
+ if not exists(select 1 from public.plan_versions where revision=2 and items='[{"content":"first"},{"content":"new submission"}]'::jsonb) then raise exception 'newer plan lost';end if;
+ if exists(select 1 from public.plan_versions where revision>2) then raise exception 'stale approval created version';end if;
+ if not exists(select 1 from public.plan_requests where status='returned' and review_note='stale version') then raise exception 'stale request not returned';end if;
+end $;
+
 rollback;
