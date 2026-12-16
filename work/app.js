@@ -1039,15 +1039,7 @@ async function loadAdminContent() {
       for (const [k, t] of Object.entries({
         active: uiText("启用"),
         is_leader: uiText("领导"),
-        can_view_team_reports: uiText("团队报表查看"),
-        can_export_reports: uiText("导出团队报表"),
-        can_assign_tasks: uiText("发送修改或补交任务"),
-        can_write: uiText("工作录入"),
-        can_manage_reports: uiText("删除报表"),
-        can_restore_reports: uiText("恢复报表"),
-        can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
-        can_approve_reports: uiText("报表审批"),
-        can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),
+
       })) {
         const l = document.createElement("label"),
           c = document.createElement("input");
@@ -1059,41 +1051,24 @@ async function loadAdminContent() {
         l.append(c, t);
         perms.append(l);
       }
-      let templateVersion = 0;
       let saving = false;
-      let applying = false;
       const resetFields = () => {
-        templateVersion++;
-        applying = false;
         for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
         b.disabled = false;
       };
-      const applyTemplate = async () => {
-        const version = ++templateVersion;
-        applying = true;
-        b.disabled = true;
-        try {
-        const defaults = check(await db.rpc("report_permission_template", {target_role:fields.is_leader.checked?"leader":"employee"}));
-        if (version !== templateVersion || !details.open) return;
-        for (const key of Object.keys(reportLabels)) fields[key].checked=defaults.includes(key);
-        } finally { if (version === templateVersion) { applying = false; b.disabled = saving; } }
-      };
-      fields.is_leader.onchange=safe(applyTemplate);
       details.classList.add("employeePermissionEditor");
       const permissionActions = node("div");
       permissionActions.className = "permissionActions";
-      const restore = action(uiText("恢复默认权限"),applyTemplate);
-      styleButton(restore, "neutral");
       const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
       styleButton(cancel, "neutral");
-      permissionActions.append(restore, cancel);
+      permissionActions.append(cancel);
       const b = styleButton(document.createElement("button"), "primary");
       b.textContent = uiText("保存权限");
       b.type = "button";
       b.onclick = safe(async () => {
-        if (saving || applying) return;
+        if (saving) return;
         saving = true;
-        b.disabled = cancel.disabled = restore.disabled = true;
+        b.disabled = cancel.disabled = true;
         const disabledBefore = Object.values(fields).map(c => c.disabled);
         Object.values(fields).forEach(c => c.disabled = true);
         try {
@@ -1115,7 +1090,7 @@ async function loadAdminContent() {
         await loadAdmin();
         } finally {
           saving = false;
-          b.disabled = cancel.disabled = restore.disabled = false;
+          b.disabled = cancel.disabled = false;
           Object.values(fields).forEach((c,i) => c.disabled = disabledBefore[i]);
         }
       });
