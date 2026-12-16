@@ -1,0 +1,33 @@
+begin;
+create temporary table plan_actors(a uuid,b uuid,token uuid);
+insert into plan_actors values(gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
+insert into auth.users(id,email) select id,id::text||'@login.acf.invalid' from (select a id from plan_actors union all select b from plan_actors) q;
+insert into public.profiles(id,display_name) select a,'plan test A' from plan_actors union all select b,'plan test B' from plan_actors;
+select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
+grant select on plan_actors to authenticated;
+set local role authenticated;
+do $$
+declare f plan_actors; item jsonb:=jsonb_build_object('period_type','day','period_start','2026-12-17','content','first'); old_token uuid; new_token uuid;
+begin
+ select * into f from plan_actors;
+ perform set_config('request.jwt.claim.sub',f.a::text,true);
+ perform public.save_new_plan_draft(f.token,item);
+ perform public.save_new_plan_draft(f.token,item);
+ if (select count(*) from public.my_plan_drafts())<>1 then raise exception 'duplicate draft';end if;
+ select change_token into strict old_token from public.my_plan_drafts();
+ perform set_config('request.jwt.claim.sub',f.b::text,true);
+ if exists(select from public.my_plan_drafts()) then raise exception 'draft leak';end if;
+ begin perform public.update_plan_draft(f.token,old_token,item);raise exception 'foreign update accepted';
+ exception when raise_exception then if sqlerrm<>'草稿已变化，请刷新后重试' then raise;end if;end;
+ begin perform public.delete_plan_draft(f.token,old_token);raise exception 'foreign delete accepted';
+ exception when raise_exception then if sqlerrm<>'草稿已变化，请刷新后重试' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.a::text,true);
+ new_token:=public.update_plan_draft(f.token,old_token,item||'{"content":"second"}'::jsonb);
+ if new_token=old_token or (select content from public.my_plan_drafts())<>'second' then raise exception 'update mismatch';end if;
+ begin perform public.delete_plan_draft(f.token,old_token);raise exception 'stale delete accepted';
+ exception when raise_exception then if sqlerrm<>'草稿已变化，请刷新后重试' then raise;end if;end;
+ perform public.delete_plan_draft(f.token,new_token);
+ perform public.save_new_plan_draft(f.token,item);
+ if exists(select from public.my_plan_drafts()) then raise exception 'deleted draft recreated';end if;
+end $$;
+rollback;
