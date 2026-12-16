@@ -38,6 +38,22 @@ begin
  if acf_private.operation_allowed('can_write') or acf_private.operation_allowed('can_view_team_reports') then raise exception 'inactive access leaked'; end if;
  perform set_config('request.jwt.claim.sub',t.admin::text,true);
  update public.profiles set active=true where id=t.staff;
+ perform set_config('request.jwt.claim.sub',t.staff::text,true);
+ if not acf_private.operation_allowed('can_write') or not acf_private.operation_allowed('can_view_team_reports') then raise exception 'reactivation rights missing'; end if;
+ begin
+   perform public.set_operation_grant(t.subject,'can_export_reports',true);
+   raise exception 'ordinary employee granted permissions';
+ exception when others then
+   if sqlerrm <> '无权修改授权' then raise; end if;
+ end;
+ perform set_config('request.jwt.claim.sub',t.leader::text,true);
+ begin
+   perform public.set_operation_grant(t.subject,'can_export_reports',true);
+   raise exception 'leader granted permissions';
+ exception when others then
+   if sqlerrm <> '无权修改授权' then raise; end if;
+ end;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
  update public.profiles set is_leader=true where id=t.staff;
  if exists(select 1 from acf_private.operation_grants where holder=t.staff) then raise exception 'role change retained grants'; end if;
  if (select count(*) from acf_private.operation_grant_audit where recipient=t.staff and permission='can_view_team_reports')<>4 then raise exception 'incorrect grant audit count'; end if;
