@@ -2551,11 +2551,36 @@ async function pending() {
       panel.hidden=false;
       panel.append(action(planWord("未提交计划","Unsubmitted plans","Planes sin enviar")+"："+drafts.length,()=>planTab.click()));
     }
-    const count=check(await db.rpc("my_plan_result_count"));
-    if(Number(count)>0){
+    const results=[];
+    for(let offset=0;;offset+=100){
+      const page=check(await db.rpc("my_unread_plan_results",{page_size:100,page_offset:offset}));
+      results.push(...page);if(page.length<100)break;
+    }
+    for(const result of results){
       panel.hidden=false;
-      panel.append(action(planWord("工作计划审批结果","Plan approval results","Resultados de aprobación de planes")+"："+count,async()=>{
-        await openRecords(false);await applications(false);
+      const label=[planWord("工作计划审批结果","Plan approval result","Resultado de aprobación del plan"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
+      panel.append(action(label,async()=>{
+        const owner=me?.id;
+        if(!owner)return;
+        const dialog=node("dialog"),heading=node("h3",label),body=renderPlanComparison(result);
+        dialog.className="managementDialog";
+        if(result.reason)body.append(node("p",uiText("原因：")+result.reason));
+        if(result.review_note)body.append(node("p",uiText("退回原因：")+result.review_note));
+        let busy=false;
+        const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
+          if(busy||me?.id!==owner)return;
+          busy=true;
+          try{
+            check(await db.rpc("read_plan_result",{request_id:result.id}));
+            dialog.close();
+            await pending();
+          }finally{busy=false;}
+        });
+        dialog.append(heading,body,read);
+        document.body.append(dialog);
+        attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
+        dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+        try{dialog.showModal();}catch(e){dialog.remove();throw e;}
       }));
     }
   }
