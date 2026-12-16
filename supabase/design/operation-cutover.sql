@@ -166,3 +166,38 @@ begin
 end $$;
 revoke all on function public.employee_removal_check(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.employee_removal_check(uuid,jsonb) to authenticated;
+
+-- Candidate permanent removal for active identities without cross-employee references.
+-- Retired identities remain protected until their dedicated removal path is implemented.
+create function public.permanently_remove_employee(employee uuid, expected jsonb, confirmation text)
+returns void language plpgsql security definer set search_path='' as $$
+declare target public.profiles; preview jsonb;
+begin
+ if not acf_private.allowed('admin') then raise exception '无权完全删除该员工'; end if;
+ lock table public.profiles, public.report_versions, public.work_drafts,
+ public.report_requests, public.report_tasks, public.report_recycle_bin,
+ public.user_preferences, acf_private.operation_grants in share row exclusive mode;
+ select * into target from public.profiles where id=employee for update;
+ preview:=public.employee_removal_check(employee,expected);
+ if target.retired_at is not null then raise exception '已注销档案暂不支持完全删除'; end if;
+ if confirmation is distinct from target.display_name then raise exception '确认姓名不匹配'; end if;
+ if (preview->>'other_report_versions')::bigint+(preview->>'other_reviews')::bigint+
+ (preview->>'other_tasks')::bigint+(preview->>'other_deletions')::bigint>0
+ then raise exception '存在其他员工业务引用，不能完全删除'; end if;
+ delete from acf_private.draft_save_receipts where employee=permanently_remove_employee.employee;
+ delete from public.report_requests where user_id=employee;
+ delete from public.report_tasks where user_id=employee;
+ delete from public.report_recycle_bin where user_id=employee;
+ delete from public.work_drafts where user_id=employee;
+ delete from public.report_versions where user_id=employee;
+ delete from public.user_preferences where user_id=employee;
+ with removed as (delete from acf_private.operation_grants where holder=employee returning permission)
+ insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+ select auth.uid(),employee,permission,false from removed;
+ insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
+ values(employee,auth.uid(),'employee_purged',target.display_name,null);
+ delete from public.profiles where id=employee;
+ delete from auth.users where id=employee;
+end $$;
+-- Keep unavailable to browser clients until account confirmation, backup and regression tests are complete.
+revoke all on function public.permanently_remove_employee(uuid,jsonb,text) from public,anon,authenticated;
