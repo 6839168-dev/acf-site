@@ -11,7 +11,7 @@ declare f plan_submit_actor; item jsonb; tokens uuid[]; late_token uuid;
 begin
  select * into f from plan_submit_actor;
  perform set_config('request.jwt.claim.sub',f.id::text,true);
- item:=jsonb_build_object('period_type','day','period_start',f.d,'content','first');
+ item:=jsonb_build_object('period_start',f.d,'period_end',f.d,'content','first');
  perform public.save_new_plan_draft(gen_random_uuid(),item);
  perform public.save_new_plan_draft(gen_random_uuid(),item||'{"content":"second"}');
  select array_agg(change_token) into tokens from public.my_plan_drafts();
@@ -20,7 +20,7 @@ begin
  perform public.save_new_plan_draft(gen_random_uuid(),item||'{"content":"third"}');
  select array_agg(change_token) into tokens from public.my_plan_drafts();
  perform public.submit_plan_drafts(tokens);
- perform public.save_new_plan_draft(gen_random_uuid(),item||jsonb_build_object('period_start',f.d-1));
+ perform public.save_new_plan_draft(gen_random_uuid(),item||jsonb_build_object('period_start',f.d-1,'period_end',f.d-1));
  perform public.save_new_plan_draft(gen_random_uuid(),item);
  select array_agg(change_token) into tokens from public.my_plan_drafts();
  begin perform public.submit_plan_drafts(tokens);raise exception 'overdue batch accepted';
