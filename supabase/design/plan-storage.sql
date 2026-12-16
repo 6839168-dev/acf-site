@@ -27,3 +27,24 @@ create table public.plan_versions (
 alter table public.plan_drafts enable row level security;
 alter table public.plan_versions enable row level security;
 revoke all on public.plan_drafts,public.plan_versions from public,anon,authenticated;
+
+-- Shared server-side civil-period rules; factory_today uses configured timezone.
+create function acf_private.plan_period_end(kind text, starts date)
+returns date language plpgsql immutable strict set search_path='' as $$
+begin
+ case kind
+ when 'day' then return starts;
+ when 'week' then
+  if extract(isodow from starts)<>1 then raise exception 'Invalid week start'; end if;
+  return starts+6;
+ when 'month' then
+  if extract(day from starts)<>1 then raise exception 'Invalid month start'; end if;
+  return (starts+interval '1 month'-interval '1 day')::date;
+ else raise exception 'Invalid plan period';
+ end case;
+end $$;
+create function acf_private.plan_is_overdue(kind text, starts date)
+returns boolean language sql stable strict set search_path='' as $$
+ select acf_private.plan_period_end(kind,starts)<acf_private.factory_today()
+$$;
+revoke all on function acf_private.plan_period_end(text,date),acf_private.plan_is_overdue(text,date) from public,anon,authenticated;
