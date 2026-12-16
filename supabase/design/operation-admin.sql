@@ -10,7 +10,7 @@ begin
  if not acf_private.allowed('admin') or recipient is null or recipient=auth.uid() or enabled is null then
  raise exception '无权修改授权'; end if;
  select * into target from public.profiles where id=recipient for update;
- if not found or target.is_admin or not target.active or exists(select 1 from acf_private.system_owner where user_id=recipient) then
+ if not found or target.is_admin or (enabled and not target.active) or exists(select 1 from acf_private.system_owner where user_id=recipient) then
  raise exception '不能修改该账号授权'; end if;
  if enabled then
  insert into acf_private.operation_grants(holder,permission,granted_by)
@@ -34,3 +34,13 @@ begin
 end $$;
 revoke all on function public.operation_can_create_employee(),public.set_operation_grant(uuid,text,boolean),acf_private.operation_provision_employee() from public,anon,authenticated;
 grant execute on function public.operation_can_create_employee(),public.set_operation_grant(uuid,text,boolean) to authenticated;
+
+create function public.list_operation_grants()
+returns table(recipient uuid,capability text,display_name text)
+language sql stable security definer set search_path='' as $$
+ select g.holder,g.permission,p.display_name from acf_private.operation_grants g
+ join public.profiles p on p.id=g.holder where acf_private.allowed('admin')
+ order by p.display_name,g.permission
+$$;
+revoke all on function public.list_operation_grants() from public,anon,authenticated;
+grant execute on function public.list_operation_grants() to authenticated;

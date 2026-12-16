@@ -901,7 +901,7 @@ function employeeCard(name) {
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren();
-  if(me.is_leader) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
+  if(me.is_admin) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
   const people=new Map();
   async function collect(rpc,kind) {
     for(let start=0;;start+=500){
@@ -1833,53 +1833,30 @@ async function sentTasks() {
 }
 
 async function editDelegations(destination) {
-  const panel = destination instanceof HTMLElement ? destination : $("workflowPanel");
-  const members = await memberIds(me.id);
-  const ids = new Set(members.map(m => m.employee_id));
-  const people = (await loadEmployeeNames(true)).filter(p => ids.has(p.id));
-  const namesById = new Map(people.map(p => [p.id,p.display_name]));
-  const labels = reportLabels;
-  function field(label, choices) {
-    const container = node("label",label), select = node("select");
-    select.add(new Option("—",""));
-    for (const [id,name] of choices) select.add(new Option(name,id));
-    container.append(select); panel.append(container); return select;
-  }
+  const panel=destination instanceof HTMLElement?destination:$("workflowPanel");
+  if(!me.is_admin) return;
+  const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
+  const names=new Map(people.map(p=>[p.id,p.display_name]));
   panel.replaceChildren(node("h3",uiText("授权员工")));
-  const recipient=field(uiText("获得权限的员工"),namesById);
-  const subject=field(uiText("可管理哪位员工的报表"),namesById);
-  const permission=field(uiText("授权事项"),reportCapabilities.filter(k=>labels[k]).map(k=>[k,labels[k]]));
-  const globalChoice=()=>["can_set_deadline","can_edit_catalog","can_create_employees"].includes(permission.value);
-  const hint=node("p");
-  const grantButton=action(uiText("授予权限"),async()=>{
-    if(!recipient.value || !permission.value || (!globalChoice() && (!subject.value || recipient.value===subject.value))) {
-      msg(uiText("请选择不同的员工")); return;
-    }
-    check(await db.rpc("set_report_delegation",{recipient:recipient.value,subject:globalChoice()?recipient.value:subject.value,
-      capability:permission.value,enabled:true}));
-    await editDelegations(panel);
-    msg(uiText("权限已保存"));
-  });
-  function syncGrant(){
-    const previous=subject.value;
-    const choices=[...namesById].filter(([id])=>id!==recipient.value);
-    subject.replaceChildren(...choices.map(([id,name])=>new Option(name,id)));
-    if(choices.some(([id])=>id===previous))subject.value=previous;
-    subject.parentElement.hidden=globalChoice();
-    hint.textContent=!recipient.value?uiText("暂无符合条件的授权人员"):globalChoice()||choices.length?"":uiText("授权人员和报表所属员工不能是同一人，请重新选择报表所属员工。");
-    hint.hidden=!hint.textContent;
-    grantButton.disabled=!recipient.value||!permission.value||(!globalChoice()&&!subject.value);
+  function field(label,choices){
+    const container=node("label",label),select=node("select");
+    select.add(new Option("—",""));
+    for(const [id,name] of choices) select.add(new Option(name,id));
+    container.append(select);panel.append(container);return select;
   }
-  recipient.onchange=permission.onchange=syncGrant;
-  panel.append(hint,grantButton);
-  syncGrant();
-  const grants=check(await db.rpc("sent_report_grants"));
+  const recipient=field(uiText("获得权限的员工"),names);
+  const permission=field(uiText("授权事项"),Object.entries(reportLabels).filter(([k])=>k!=="can_write"));
+  panel.append(action(uiText("授予权限"),async()=>{
+    if(!recipient.value||!permission.value)return;
+    check(await db.rpc("set_operation_grant",{recipient:recipient.value,capability:permission.value,enabled:true}));
+    await editDelegations(panel);msg(uiText("权限已保存"));
+  }));
+  const grants=check(await db.rpc("list_operation_grants"));
   for(const grant of grants){
-    const line=node("div",[namesById.get(grant.recipient),labels[grant.capability],namesById.get(grant.subject)].join(" · "));
+    const line=node("div",[names.get(grant.recipient)||grant.display_name,reportLabels[grant.capability]||grant.capability].join(" · "));
     line.append(action(uiText("收回"),async()=>{
-      check(await db.rpc("set_report_delegation",{recipient:grant.recipient,subject:grant.subject,capability:grant.capability,enabled:false}));
-      await editDelegations(panel);
-      msg(uiText("权限已保存"));
+      check(await db.rpc("set_operation_grant",{recipient:grant.recipient,capability:grant.capability,enabled:false}));
+      await editDelegations(panel);msg(uiText("权限已保存"));
     }));
     panel.append(line);
   }
@@ -2016,7 +1993,7 @@ async function showRecordActions() {
     return;
   }
   if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
-  if (me.is_leader && reportCapabilities.length) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
+  if (me.is_admin) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
   if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
   if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
