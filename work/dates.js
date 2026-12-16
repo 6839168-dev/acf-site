@@ -33,3 +33,26 @@ export function defaultPeriod(type, today) {
 export function isPlanOverdue(type, date, today) {
   return periodBounds(type,date).end < today;
 }
+
+
+// Explicit inclusive date ranges, shared by plans and future arrangements.
+export function planRange(type, start, end) {
+  const valid = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString().slice(0,10) === value;
+  if (!valid(start)) throw new RangeError("Invalid start date");
+  if (type !== "custom") {
+    const bounds = periodBounds(type,start);
+    if (end !== undefined && end !== bounds.end) throw new RangeError("Invalid period end");
+    return bounds;
+  }
+  if (!valid(end) || end < start) throw new RangeError("Invalid date range");
+  return {start,end};
+}
+export function planRangeDays(range) {
+  const bounds = planRange("custom",range.start,range.end);
+  return (Date.parse(bounds.end)-Date.parse(bounds.start))/DAY_MS+1;
+}
+export function planRangesOverlap(a,b) {
+  const left=planRange("custom",a.start,a.end), right=planRange("custom",b.start,b.end);
+  return left.start<=right.end && right.start<=left.end;
+}
