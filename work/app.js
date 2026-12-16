@@ -2037,8 +2037,9 @@ async function applications(review, filter = "", requestId = null, business = "w
     .order("requested_at", { ascending: false })
     .order("id");
   query = review
-    ? query.eq("status", "pending").neq("user_id", me.id)
+    ? query.eq("status", "pending")
     : query.eq("user_id", me.id).is("applicant_hidden_at", null);
+  if (review && !(systemOwner || me.is_admin)) query=query.neq("user_id",me.id);
   if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
@@ -2529,7 +2530,9 @@ async function refreshApprovalNotice() {
   const panel = $("approvalNotice");
   if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; $("teamActionCount").hidden = true; return; }
   const owner = me.id;
-  const result = await db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending").neq("user_id", me.id);
+  let query = db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
+  if (!(systemOwner || me.is_admin)) query=query.neq("user_id",me.id);
+  const result = await query;
   check(result);
   let planCount=0;
   for(let offset=0;;offset+=100){
