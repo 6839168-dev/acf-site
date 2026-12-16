@@ -142,3 +142,26 @@ begin
 end $$;
 revoke all on function public.submit_plan_drafts(uuid[]) from public,anon;
 grant execute on function public.submit_plan_drafts(uuid[]) to authenticated;
+
+-- One pending request per employee and canonical period.
+create table public.plan_requests (
+ id uuid primary key default gen_random_uuid(),
+ user_id uuid not null references public.profiles(id),
+ period_type text not null check(period_type in ('day','week','month')),
+ period_start date not null,
+ base_revision integer not null check(base_revision>=0),
+ original_items jsonb not null check(jsonb_typeof(original_items)='array'),
+ proposed_items jsonb not null check(jsonb_typeof(proposed_items)='array'),
+ reason text,
+ status text not null default 'pending' check(status in ('pending','approved','returned','cancelled')),
+ requested_at timestamptz not null default now(),
+ reviewed_by uuid,
+ reviewed_at timestamptz,
+ review_note text,
+ applicant_hidden_at timestamptz,
+ check(period_start<=acf_private.plan_period_end(period_type,period_start)),
+ check((status='pending' and reviewed_at is null and reviewed_by is null) or (status<>'pending' and reviewed_at is not null and reviewed_by is not null))
+);
+create unique index plan_requests_one_pending on public.plan_requests(user_id,period_type,period_start) where status='pending';
+alter table public.plan_requests enable row level security;
+revoke all on public.plan_requests from public,anon,authenticated;
