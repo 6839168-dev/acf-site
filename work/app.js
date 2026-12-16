@@ -881,6 +881,12 @@ function renderCatalog() {
   }
 }
 
+function employeeBackupButton(id) {
+  return action(uiText("下载员工数据备份"),async()=>{
+    const data=check(await db.rpc("employee_removal_backup",{employee:id}));
+    downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
+  },"secondary");
+}
 function retireButton(id,name) {
   return action(uiText("删除登录账号"),async()=>{
     const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"));
@@ -1005,7 +1011,7 @@ async function loadAdminContent() {
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
       const a = employeeCard(u.display_name);
-      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));$("users").append(a);continue;}
+      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)a.append(employeeBackupButton(u.id));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
@@ -1112,6 +1118,7 @@ async function loadAdminContent() {
         const retire = retireButton(u.id,u.display_name);
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
+        if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
