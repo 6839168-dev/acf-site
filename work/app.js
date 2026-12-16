@@ -1427,7 +1427,7 @@ $("workForm").onsubmit = safe(async () => {
   }
 });
 async function refreshDaily() {
-  if (!me?.can_write) return;
+  if (!me?.active) return;
   const seq = ++dailySeq;
   eligibleDrafts = [];
   $("submitReports").disabled = true;
