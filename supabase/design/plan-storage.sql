@@ -3,51 +3,37 @@
 create table public.plan_drafts (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references public.profiles(id),
- period_type text not null check(period_type in ('day','week','month')),
  period_start date not null,
+ period_end date not null,
  content text not null check(length(btrim(content))>0),
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now(),
  change_token uuid not null unique default gen_random_uuid(),
- check(case period_type when 'week' then extract(isodow from period_start)=1 when 'month' then extract(day from period_start)=1 else true end)
+ check(period_end>=period_start)
 );
-create index plan_drafts_owner_period on public.plan_drafts(user_id,period_type,period_start);
+create index plan_drafts_owner_period on public.plan_drafts(user_id,period_start,period_end);
 create table public.plan_versions (
  user_id uuid not null references public.profiles(id),
- period_type text not null check(period_type in ('day','week','month')),
  period_start date not null,
+ period_end date not null,
  revision integer not null check(revision>0),
  items jsonb not null check(jsonb_typeof(items)='array'),
  effective_submitted_at timestamptz not null default now(),
  recorded_by uuid not null,
  recorded_at timestamptz not null default now(),
- primary key(user_id,period_type,period_start,revision),
- check(case period_type when 'week' then extract(isodow from period_start)=1 when 'month' then extract(day from period_start)=1 else true end)
+ primary key(user_id,period_start,period_end,revision),
+ check(period_end>=period_start)
 );
 alter table public.plan_drafts enable row level security;
 alter table public.plan_versions enable row level security;
 revoke all on public.plan_drafts,public.plan_versions from public,anon,authenticated;
 
 -- Shared server-side civil-period rules; factory_today uses configured timezone.
-create function acf_private.plan_period_end(kind text, starts date)
-returns date language plpgsql immutable strict set search_path='' as $$
-begin
- case kind
- when 'day' then return starts;
- when 'week' then
-  if extract(isodow from starts)<>1 then raise exception 'Invalid week start'; end if;
-  return starts+6;
- when 'month' then
-  if extract(day from starts)<>1 then raise exception 'Invalid month start'; end if;
-  return (starts+interval '1 month'-interval '1 day')::date;
- else raise exception 'Invalid plan period';
- end case;
-end $$;
-create function acf_private.plan_is_overdue(kind text, starts date)
-returns boolean language sql stable strict set search_path='' as $$
- select acf_private.plan_period_end(kind,starts)<acf_private.factory_today()
-$$;
-revoke all on function acf_private.plan_period_end(text,date),acf_private.plan_is_overdue(text,date) from public,anon,authenticated;
+create function acf_private.plan_is_overdue(ends date)
+returns boolean language sql stable strict set search_path='' as $range$
+ select ends<acf_private.factory_today()
+$range$;
+revoke all on function acf_private.plan_is_overdue(date) from public,anon,authenticated;
 
 -- Separate request namespaces, preserving existing work receipts.
 alter table acf_private.draft_save_receipts add column draft_kind text not null default 'work' check(draft_kind in ('work','plan'));
@@ -84,8 +70,8 @@ begin
  perform acf_private.check_generation();
  if employee_id is null or not coalesce(acf_private.allowed('write'),false) or request_id is null or item is null then raise exception '无法保存草稿';end if;
  if not acf_private.claim_draft_save(employee_id,'plan',request_id,item) then return request_id;end if;
- insert into public.plan_drafts(id,user_id,period_type,period_start,content)
- values(request_id,employee_id,item->>'period_type',(item->>'period_start')::date,item->>'content');
+ insert into public.plan_drafts(id,user_id,period_start,period_end,content)
+ values(request_id,employee_id,(item->>'period_start')::date,(item->>'period_end')::date,item->>'content');
  return request_id;
 end $$;
 revoke all on function public.save_new_plan_draft(uuid,jsonb) from public,anon;
@@ -101,7 +87,7 @@ declare next_token uuid;
 begin
  perform acf_private.check_generation();
  if not coalesce(acf_private.allowed('write'),false) then raise exception '无法保存草稿';end if;
- update public.plan_drafts d set period_type=item->>'period_type',period_start=(item->>'period_start')::date,content=item->>'content',updated_at=now(),change_token=gen_random_uuid()
+ update public.plan_drafts d set period_start=(item->>'period_start')::date,period_end=(item->>'period_end')::date,content=item->>'content',updated_at=now(),change_token=gen_random_uuid()
  where d.id=draft_id and d.user_id=auth.uid() and d.change_token=expected_token returning d.change_token into next_token;
  if not found then raise exception '草稿已变化，请刷新后重试';end if;
  return next_token;
@@ -129,13 +115,13 @@ begin
  perform 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) order by d.id for update;
  get diagnostics submitted=row_count;
  if submitted<>cardinality(tokens) then raise exception '草稿已变化，请刷新后重试';end if;
- if exists(select 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) and acf_private.plan_is_overdue(d.period_type,d.period_start)) then raise exception '计划已超期，请申请补交或修改';end if;
- for g in select d.period_type,d.period_start,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items
- from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_type,d.period_start order by d.period_type,d.period_start
+ if exists(select 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) and acf_private.plan_is_overdue(d.period_end)) then raise exception '计划已超期，请申请补交或修改';end if;
+ for g in select d.period_start,d.period_end,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items
+ from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_start,d.period_end order by d.period_start,d.period_end
  loop
- select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=g.period_type and v.period_start=g.period_start order by v.revision desc limit 1;
- insert into public.plan_versions(user_id,period_type,period_start,revision,items,recorded_by)
- values(employee_id,g.period_type,g.period_start,coalesce(previous.revision,0)+1,coalesce(previous.items,'[]'::jsonb)||g.items,employee_id);
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_start=g.period_start and v.period_end=g.period_end order by v.revision desc limit 1;
+ insert into public.plan_versions(user_id,period_start,period_end,revision,items,recorded_by)
+ values(employee_id,g.period_start,g.period_end,coalesce(previous.revision,0)+1,coalesce(previous.items,'[]'::jsonb)||g.items,employee_id);
  end loop;
  delete from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens);
  return submitted;
@@ -147,8 +133,8 @@ grant execute on function public.submit_plan_drafts(uuid[]) to authenticated;
 create table public.plan_requests (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references public.profiles(id),
- period_type text not null check(period_type in ('day','week','month')),
  period_start date not null,
+ period_end date not null,
  base_revision integer not null check(base_revision>=0),
  original_items jsonb not null check(jsonb_typeof(original_items)='array'),
  proposed_items jsonb not null check(jsonb_typeof(proposed_items)='array'),
@@ -159,34 +145,33 @@ create table public.plan_requests (
  reviewed_at timestamptz,
  review_note text,
  applicant_hidden_at timestamptz,
- check(period_start<=acf_private.plan_period_end(period_type,period_start)),
+ check(period_end>=period_start),
  check((status='pending' and reviewed_at is null and reviewed_by is null) or (status<>'pending' and reviewed_at is not null and reviewed_by is not null))
 );
-create unique index plan_requests_one_pending on public.plan_requests(user_id,period_type,period_start) where status='pending';
+create unique index plan_requests_one_pending on public.plan_requests(user_id,period_start,period_end) where status='pending';
 alter table public.plan_requests enable row level security;
 revoke all on public.plan_requests from public,anon,authenticated;
 
-create function public.request_plan_change(kind text, starts date, expected_revision integer, proposed jsonb, reason text default null) returns uuid
+create function public.request_plan_change(starts date, ends date, expected_revision integer, proposed jsonb, reason text default null) returns uuid
 language plpgsql security definer set search_path='' as $$
 declare employee_id uuid:=auth.uid(); previous public.plan_versions%rowtype; request_id uuid;
 begin
  perform acf_private.check_generation();
  if employee_id is null or not coalesce(acf_private.allowed('write'),false) then raise exception '无法提交计划';end if;
- if kind is null or starts is null or expected_revision is null or jsonb_typeof(proposed) is distinct from 'array' then raise exception '计划内容无效';end if;
- perform acf_private.plan_period_end(kind,starts);
+ if ends is null or starts is null or ends<starts or expected_revision is null or jsonb_typeof(proposed) is distinct from 'array' then raise exception '计划内容无效';end if;
  if exists(select 1 from jsonb_array_elements(proposed) e where jsonb_typeof(e) is distinct from 'object' or jsonb_typeof(e->'content') is distinct from 'string' or length(btrim(e->>'content'))=0) then raise exception '计划内容无效';end if;
  perform pg_advisory_xact_lock(hashtextextended('plan:'||employee_id::text,0));
- select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=kind and v.period_start=starts order by v.revision desc limit 1;
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_start=starts and v.period_end=ends order by v.revision desc limit 1;
  if coalesce(previous.revision,0)<>expected_revision then raise exception '计划已变化，请刷新后重试';end if;
- if expected_revision=0 and (not acf_private.plan_is_overdue(kind,starts) or jsonb_array_length(proposed)=0) then raise exception '请直接提交计划';end if;
+ if expected_revision=0 and (not acf_private.plan_is_overdue(ends) or jsonb_array_length(proposed)=0) then raise exception '请直接提交计划';end if;
  if coalesce(previous.items,'[]'::jsonb)=proposed then raise exception '计划内容没有变化';end if;
- if exists(select 1 from public.plan_requests q where q.user_id=employee_id and q.period_type=kind and q.period_start=starts and q.status='pending') then raise exception '已有待审批申请';end if;
- insert into public.plan_requests(user_id,period_type,period_start,base_revision,original_items,proposed_items,reason)
- values(employee_id,kind,starts,expected_revision,coalesce(previous.items,'[]'::jsonb),proposed,request_plan_change.reason) returning id into request_id;
+ if exists(select 1 from public.plan_requests q where q.user_id=employee_id and q.period_start=starts and q.period_end=ends and q.status='pending') then raise exception '已有待审批申请';end if;
+ insert into public.plan_requests(user_id,period_start,period_end,base_revision,original_items,proposed_items,reason)
+ values(employee_id,starts,ends,expected_revision,coalesce(previous.items,'[]'::jsonb),proposed,request_plan_change.reason) returning id into request_id;
  return request_id;
 end $$;
-revoke all on function public.request_plan_change(text,date,integer,jsonb,text) from public,anon;
-grant execute on function public.request_plan_change(text,date,integer,jsonb,text) to authenticated;
+revoke all on function public.request_plan_change(date,date,integer,jsonb,text) from public,anon;
+grant execute on function public.request_plan_change(date,date,integer,jsonb,text) to authenticated;
 
 create function public.decide_plan_request(request_id uuid, decision text, note text default null) returns void
 language plpgsql security definer set search_path='' as $$
@@ -201,10 +186,10 @@ begin
  if not found or not acf_private.operation_can_review(q.user_id) then raise exception '没有审批权限';end if;
  if q.status<>'pending' then raise exception '申请已处理';end if;
  if decision='approved' then
-  select coalesce(max(v.revision),0) into current_revision from public.plan_versions v where v.user_id=q.user_id and v.period_type=q.period_type and v.period_start=q.period_start;
+  select coalesce(max(v.revision),0) into current_revision from public.plan_versions v where v.user_id=q.user_id and v.period_start=q.period_start and v.period_end=q.period_end;
   if current_revision<>q.base_revision then raise exception '计划已变化，请退回申请';end if;
-  insert into public.plan_versions(user_id,period_type,period_start,revision,items,recorded_by)
-  values(q.user_id,q.period_type,q.period_start,current_revision+1,q.proposed_items,auth.uid());
+  insert into public.plan_versions(user_id,period_start,period_end,revision,items,recorded_by)
+  values(q.user_id,q.period_start,q.period_end,current_revision+1,q.proposed_items,auth.uid());
  end if;
  update public.plan_requests set status=decision,reviewed_by=auth.uid(),reviewed_at=now(),review_note=note where id=request_id;
 end $$;
@@ -223,12 +208,12 @@ begin
  perform 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) order by d.id for update;
  get diagnostics selected_count=row_count;
  if selected_count<>cardinality(tokens) then raise exception '草稿已变化，请刷新后重试';end if;
- if (select count(*) from (select distinct d.period_type,d.period_start from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens)) periods)<>1 then raise exception '请选择同一周期的草稿';end if;
- select d.period_type,d.period_start,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items into strict g
- from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_type,d.period_start;
- if not acf_private.plan_is_overdue(g.period_type,g.period_start) then raise exception '请直接提交计划';end if;
- select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=g.period_type and v.period_start=g.period_start order by v.revision desc limit 1;
- request_id:=public.request_plan_change(g.period_type,g.period_start,expected_revision,coalesce(previous.items,'[]'::jsonb)||g.items,reason);
+ if (select count(*) from (select distinct d.period_start,d.period_end from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens)) periods)<>1 then raise exception '请选择同一周期的草稿';end if;
+ select d.period_start,d.period_end,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items into strict g
+ from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_start,d.period_end;
+ if not acf_private.plan_is_overdue(g.period_end) then raise exception '请直接提交计划';end if;
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_start=g.period_start and v.period_end=g.period_end order by v.revision desc limit 1;
+ request_id:=public.request_plan_change(g.period_start,g.period_end,expected_revision,coalesce(previous.items,'[]'::jsonb)||g.items,reason);
  delete from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens);
  return request_id;
 end $plan_request$;
@@ -236,39 +221,39 @@ revoke all on function public.request_plan_drafts(uuid[],integer,text) from publ
 grant execute on function public.request_plan_drafts(uuid[],integer,text) to authenticated;
 
 -- Return only the current effective version of each personal plan in a bounded period.
-create function public.my_plan_versions(kind text, from_date date, to_date date)
+create function public.my_plan_versions(from_date date, to_date date)
 returns setof public.plan_versions
 language plpgsql stable security definer set search_path='' as $personal_plan$
 begin
  if auth.uid() is null or not coalesce(acf_private.operation_allowed('can_write'),false) then raise exception '没有查看权限';end if;
- if kind is null or kind not in ('day','week','month') or from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 then raise exception '查询日期范围无效';end if;
- return query select distinct on (v.period_start) v.*
+ if from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 then raise exception '查询日期范围无效';end if;
+ return query select distinct on (v.period_start,v.period_end) v.*
  from public.plan_versions v
- where v.user_id=auth.uid() and v.period_type=kind and v.period_start between from_date and to_date
- order by v.period_start desc,v.revision desc;
+ where v.user_id=auth.uid() and v.period_start<=to_date and v.period_end>=from_date
+ order by v.period_start desc,v.period_end desc,v.revision desc;
 end $personal_plan$;
-revoke all on function public.my_plan_versions(text,date,date) from public,anon;
-grant execute on function public.my_plan_versions(text,date,date) to authenticated;
+revoke all on function public.my_plan_versions(date,date) from public,anon;
+grant execute on function public.my_plan_versions(date,date) to authenticated;
 
 -- Team access uses the same capability and subject checks as work reports.
-create function public.team_plan_versions(kind text, from_date date, to_date date, employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
+create function public.team_plan_versions(from_date date, to_date date, employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
 returns setof public.plan_versions
 language plpgsql stable security definer set search_path='' as $team_plan$
 begin
  if auth.uid() is null or not coalesce(acf_private.operation_allowed('can_view_team_reports'),false) then raise exception '没有查看权限';end if;
- if kind is null or kind not in ('day','week','month') or from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ if from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
  return query select latest.* from (
-  select distinct on (v.user_id,v.period_start) v.*
+  select distinct on (v.user_id,v.period_start,v.period_end) v.*
   from public.plan_versions v
-  where v.period_type=kind and v.period_start between from_date and to_date
+  where v.period_start<=to_date and v.period_end>=from_date
   and (employee_filter is null or v.user_id=employee_filter)
   and acf_private.operation_report_access('can_view_team_reports',v.user_id)
-  order by v.user_id,v.period_start,v.revision desc
- ) latest order by latest.period_start desc,latest.user_id
+  order by v.user_id,v.period_start,v.period_end,v.revision desc
+ ) latest order by latest.period_start desc,latest.period_end desc,latest.user_id
  limit page_size offset page_offset;
 end $team_plan$;
-revoke all on function public.team_plan_versions(text,date,date,uuid,integer,integer) from public,anon;
-grant execute on function public.team_plan_versions(text,date,date,uuid,integer,integer) to authenticated;
+revoke all on function public.team_plan_versions(date,date,uuid,integer,integer) from public,anon;
+grant execute on function public.team_plan_versions(date,date,uuid,integer,integer) to authenticated;
 
 -- Applicant and reviewer queues are separate from effective plans.
 create function public.my_plan_requests(status_filter text default null, page_size integer default 100, page_offset integer default 0)
@@ -366,7 +351,7 @@ begin
 end $team_requests$;
 
 -- Query indexes for the effective plan and approval queues.
-create index plan_versions_team_period on public.plan_versions(period_type,period_start desc,user_id,revision desc);
+create index plan_versions_team_period on public.plan_versions(period_start desc,period_end desc,user_id,revision desc);
 create index plan_requests_applicant_queue on public.plan_requests(user_id,status,(coalesce(reviewed_at,requested_at)) desc,id) where applicant_hidden_at is null;
 create index plan_requests_review_queue on public.plan_requests(status,(coalesce(reviewed_at,requested_at)) desc,id);
 create index plan_review_dismissals_request on acf_private.plan_review_dismissals(request_id);
