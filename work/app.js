@@ -143,6 +143,7 @@ function applyPersonalNavigation() {
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
+  for (const section of $("prefForm").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
   $("showPersonalFunctions").checked = prefs.show_personal_functions === true;
   $("defaultShift").value = prefs.default_shift;
