@@ -809,27 +809,6 @@ const reportLabels = {
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
   can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),
 };
-async function templateEditor() {
-  const panel = $("permissionTemplates");
-  panel.replaceChildren(node("summary",uiText("新人员默认权限模板")));
-  for(const [role,title] of [["employee",uiText("员工")],["leader",uiText("领导")]]) {
-    const saved = check(await db.rpc("report_permission_template",{target_role:role}));
-    const group=node("fieldset");group.append(node("legend",title));
-    const inputs=[];
-    for(const [key,name] of Object.entries(reportLabels)){
-      if(role==="employee" && key!=="can_write") continue;
-      const label=node("label",name),input=node("input");input.type="checkbox";
-      input.value=key;input.checked=saved.includes(key);label.prepend(input);group.append(label);inputs.push(input);
-    }
-    group.append(action(uiText("全选"),()=>inputs.forEach(i=>i.checked=true)),
-      action(uiText("全不选"),()=>inputs.forEach(i=>i.checked=false)),
-      action(uiText("保存模板"),async()=>{
-        check(await db.rpc("save_report_template",{target_role:role,selected:inputs.filter(i=>i.checked).map(i=>i.value)}));
-        msg(uiText("默认权限模板已保存"));
-      }, "primary"));
-    panel.append(group);
-  }
-}
 function renderCatalog() {
   const panel=$("catalogPanel");
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
@@ -1015,8 +994,7 @@ async function loadAdminContent() {
   $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
   $("cleanupForm").hidden=true;
   if(!me.is_admin) return loadScopedEmployees();
-  $("permissionTemplates").hidden = $("manageReset").hidden;
-  if (!$("permissionTemplates").hidden) await templateEditor();
+  $("permissionTemplates").hidden = true;
 
   const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id).sort((a,b)=>a.display_name.localeCompare(b.display_name,language,{numeric:true})||a.id.localeCompare(b.id));
   const accounts = new Map();
@@ -1177,52 +1155,10 @@ async function loadAdminContent() {
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
       }
-      const memberList=node("div");
-      memberList.className="member-list";
-      details.append(memberList);
-      let loading=false;
-      details.ontoggle=safe(async()=>{
-        if(!details.open) { if (!saving) resetFields(); return; }
-        memberList.hidden=!u.is_leader;
+      details.ontoggle=()=>{
+        if(!details.open) { if(!saving) resetFields(); return; }
         for(const other of $("users").querySelectorAll("details")) if(other!==details) other.open=false;
-        if(loading) return;
-        loading=true;
-        memberList.textContent=uiText("正在读取下属名单…");
-        try {
-          const members=new Set((await memberIds(u.id)).map(row=>row.employee_id));
-          memberList.replaceChildren();
-          for (const v of users.filter((v) => v.id !== u.id && !v.retired_at)) {
-            const l = document.createElement("label"),
-              c = document.createElement("input");
-            c.type = "checkbox";
-            c.style.width = "auto";
-            c.checked = members.has(v.id);
-            c.onchange = safe(async () => {
-              try {
-                check(
-                  await (c.checked
-                    ? db
-                        .from("team_members")
-                        .insert({ leader_id: u.id, employee_id: v.id })
-                    : db
-                        .from("team_members")
-                        .delete()
-                        .eq("leader_id", u.id)
-                        .eq("employee_id", v.id)),
-                );
-              } catch (e) {
-                c.checked = !c.checked;
-                throw e;
-              }
-            });
-            l.append(c, uiText("下属：") + v.display_name);
-            memberList.append(l);
-          }
-        } catch(error) {
-          memberList.textContent=uiText("读取失败，请收起后重试");
-          throw error;
-        } finally { loading=false; }
-      });
+      };
       $("users").append(a);
     }
     if(visibleCount<users.length) {
