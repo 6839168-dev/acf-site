@@ -228,6 +228,26 @@ function safe(fn) {
     }
   };
 }
+function hasUnsavedSettings() {
+  if(!me) return false;
+  if(!$("admin").hidden) {
+    if(String(settings.submission_deadline_days ?? "")!==$("deadline").value) return true;
+    if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.hasUnsavedChanges?.())) return true;
+  }
+  if(!$("preferences").hidden) {
+    const custom=$("wordMode").value!=="default";
+    return $("defaultShift").value!==prefs.default_shift ||
+      (hasManagementRole() && $("showPersonalFunctions").checked!==(prefs.show_personal_functions===true)) ||
+      custom!==(prefs.quick_words!==null) ||
+      (custom && $("customWords").value!==(prefs.quick_words ?? settings.quick_words).join("\n"));
+  }
+  return false;
+}
+window.addEventListener("beforeunload",event=>{
+  if(!hasUnsavedSettings()) return;
+  event.preventDefault();
+  event.returnValue="";
+});
 function view(id, refresh = true) {
   for (const k of ["entry", "records", "admin", "preferences"])
     $(k).hidden = k !== id;
@@ -924,7 +944,7 @@ function employeeDetails(card) {
   return details;
 }
 // Guard native disclosure changes before the browser closes an edited card.
-$("admin").addEventListener("click",safe(async event=>{
+$("admin").addEventListener("click",async event=>{
   const summary=event.target.closest("summary");
   if(!summary || !summary.closest("#admin")) return;
   const target=summary.parentElement;
@@ -936,10 +956,12 @@ $("admin").addEventListener("click",safe(async event=>{
   if(!closes) return;
   event.preventDefault();
   if(current.isSaving?.()) return;
-  if(!await askConfirm(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
-  current.open=false;
-  if(target!==current) target.open=!target.open;
-}));
+  try {
+    if(!await askConfirm(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
+    current.open=false;
+    if(target!==current) target.open=!target.open;
+  } catch(error) { msg(translateError(error.message)); }
+});
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren();
