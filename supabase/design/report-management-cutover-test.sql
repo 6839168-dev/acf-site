@@ -104,6 +104,11 @@ begin
  if public.report_generation()=prior or exists(select from public.work_reports) or exists(select from public.report_recycle_bin) or exists(select from public.report_versions) or exists(select from public.report_requests) or exists(select from public.report_tasks) then raise exception 'incomplete reset';end if;
  if not exists(select from public.report_management_logs where operation='reset_system') or not exists(select from public.report_management_logs where user_id=f.employee and operation='delete_item') then raise exception 'missing audit';end if;
  if (select count(*) from public.profiles)<>employee_count  then raise exception 'reset damaged configuration';end if;
+ perform public.set_operation_grant(f.leader,'can_read_logs',true);
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ if exists(select from public.report_management_logs where user_id is null) then raise exception 'system audit leaked to delegated leader';end if;
+ perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
+ perform public.set_operation_grant(f.leader,'can_read_logs',false);
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  begin insert into public.work_drafts(work_date,shift,job,hours,status) values(f.d,'日班','stale',1,'完成');raise exception 'stale draft accepted';
  exception when raise_exception then if sqlerrm not like '报表系统已重置%' then raise;end if;end;
