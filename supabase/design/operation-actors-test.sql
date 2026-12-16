@@ -20,6 +20,14 @@ begin
  if not acf_private.operation_can_review(t.subject) then raise exception 'leader review missing'; end if;
  if acf_private.operation_identity_access('can_rename_accounts',t.admin) then raise exception 'leader can rename admin'; end if;
  perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ if not acf_private.operation_can_review(t.admin) then raise exception 'admin self review missing'; end if;
+ if not acf_private.operation_can_review(t.leader) then raise exception 'admin leader review missing'; end if;
+ perform public.set_operation_grant(t.subject,'can_approve_reports',true);
+ perform set_config('request.jwt.claim.sub',t.subject::text,true);
+ if acf_private.operation_can_review(t.subject) then raise exception 'delegated self review allowed'; end if;
+ if not acf_private.operation_can_review(t.admin) then raise exception 'delegated admin review missing'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ perform public.set_operation_grant(t.subject,'can_approve_reports',false);
  perform public.set_operation_grant(t.staff,'can_view_team_reports',true);
  perform public.set_operation_grant(t.staff,'can_rename_accounts',true);
  perform set_config('request.jwt.claim.sub',t.staff::text,true);
