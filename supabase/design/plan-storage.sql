@@ -76,3 +76,17 @@ begin
  item->>'job',(item->>'hours')::numeric,item->>'status',item->>'note');
  return request_id;
 end $$;
+
+create function public.save_new_plan_draft(request_id uuid, item jsonb) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare employee_id uuid=auth.uid();
+begin
+ perform acf_private.check_generation();
+ if employee_id is null or not coalesce(acf_private.allowed('write'),false) or request_id is null or item is null then raise exception '无法保存草稿';end if;
+ if not acf_private.claim_draft_save(employee_id,'plan',request_id,item) then return request_id;end if;
+ insert into public.plan_drafts(id,user_id,period_type,period_start,content)
+ values(request_id,employee_id,item->>'period_type',(item->>'period_start')::date,item->>'content');
+ return request_id;
+end $$;
+revoke all on function public.save_new_plan_draft(uuid,jsonb) from public,anon;
+grant execute on function public.save_new_plan_draft(uuid,jsonb) to authenticated;
