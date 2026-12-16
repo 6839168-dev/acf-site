@@ -2520,10 +2520,29 @@ async function pending() {
       requestStates[result.status], reason].filter(Boolean).join(" · ");
     panel.hidden = false;
     panel.append(action(label, async () => {
-      await openRecords(false);
-      await applications(false, "", result.id);
-      check(await db.rpc("read_report_result", { request_id: result.id }));
-      await pending();
+      const owner=me.id;
+      const report=check(await db.from("report_requests").select("*").eq("id",result.id).eq("user_id",owner).single());
+      if(me?.id!==owner)return;
+      const dialog=node("dialog"),heading=node("h3",label),body=node("div");
+      dialog.className="managementDialog";
+      appendReport(body,uiText("申请内容"),report,report.items);
+      const reason=report.return_reason||uiText(report.cancellation_reason);
+      if(reason)body.append(node("p",uiText("原因：")+reason));
+      let busy=false;
+      const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
+        if(busy||me?.id!==owner)return;
+        busy=true;
+        try{
+          check(await db.rpc("read_report_result",{request_id:result.id}));
+          dialog.close();
+          await pending();
+        }finally{busy=false;}
+      });
+      dialog.append(heading,body,read);
+      document.body.append(dialog);
+      attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
+      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      try{dialog.showModal();}catch(e){dialog.remove();throw e;}
     }));
   }
   if(me&&!planTab.hidden){
