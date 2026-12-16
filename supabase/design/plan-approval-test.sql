@@ -138,4 +138,42 @@ begin
 end $period_test$;
 reset role;
 
+
+-- Personal and team queries expose only effective versions and respect capabilities.
+set local role authenticated;
+do $query_test$
+declare f plan_review_actors;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ if (select count(*) from public.my_plan_versions('day',f.d-3,f.d+3))<>3 then raise exception 'personal latest version count mismatch';end if;
+ if not exists(select 1 from public.my_plan_versions('day',f.d+2,f.d+2) where revision=2) then raise exception 'personal latest revision missing';end if;
+ if exists(select 1 from public.my_plan_versions('week',f.d-3,f.d+3)) then raise exception 'period filter failed';end if;
+ begin
+  perform public.team_plan_versions('day',f.d-3,f.d+3);
+  raise exception 'employee team access accepted';
+ exception when raise_exception then if sqlerrm<>'没有查看权限' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ if exists(select 1 from public.my_plan_versions('day',f.d-3,f.d+3)) then raise exception 'foreign personal plan exposed';end if;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ if (select count(*) from public.team_plan_versions('day',f.d-3,f.d+3,f.employee))<>3 then raise exception 'team latest version count mismatch';end if;
+ if exists(select 1 from public.team_plan_versions('day',f.d-3,f.d+3,f.outsider)) then raise exception 'team employee filter failed';end if;
+ if (select count(*) from public.team_plan_versions('day',f.d-3,f.d+3,f.employee,1,1))<>1 then raise exception 'team pagination failed';end if;
+ if not exists(select 1 from public.team_plan_versions('day',f.d-3,f.d+3,f.employee,1,1) where period_start=f.d+2 and revision=2) then raise exception 'team pagination ordering failed';end if;
+end $query_test$;
+reset role;
+update public.profiles set active=false where id=(select employee from plan_review_actors);
+set local role authenticated;
+do $disabled_query_test$
+declare f plan_review_actors;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ begin
+  perform public.my_plan_versions('day',f.d-3,f.d+3);
+  raise exception 'disabled personal access accepted';
+ exception when raise_exception then if sqlerrm<>'没有查看权限' then raise;end if;end;
+end $disabled_query_test$;
+reset role;
+
 rollback;
