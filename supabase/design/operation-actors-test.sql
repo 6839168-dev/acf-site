@@ -128,6 +128,27 @@ end;
  if not exists(select 1 from acf_private.operation_grant_audit where recipient=created and not enabled) then raise exception 'retirement grant audit missing'; end if;
 end $$;
 do $$
+declare t actors; target uuid:=gen_random_uuid(); preview jsonb; name text:='Purge-'||target::text;
+begin
+ select * into t from actors;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ insert into auth.users(id,email) values(target,encode(sha256(target::text::bytea),'hex')||'@login.acf.invalid');
+ insert into public.profiles(id,display_name) values(target,name);
+ insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
+ values(target,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
+ preview:=public.employee_removal_preview(target);
+ begin
+  perform public.permanently_remove_employee(target,preview,'wrong');
+  raise exception 'wrong confirmation accepted';
+ exception when others then
+  if sqlerrm <> '确认姓名不匹配' then raise; end if;
+ end;
+ if not exists(select 1 from public.report_versions where user_id=target) then raise exception 'failed purge lost report'; end if;
+ perform public.permanently_remove_employee(target,preview,name);
+ if exists(select 1 from public.profiles where id=target) or exists(select 1 from auth.users where id=target) or exists(select 1 from public.report_versions where user_id=target) then raise exception 'purge incomplete'; end if;
+ if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
+end $$;
+do $$
 begin
  if exists(select 1 from information_schema.columns where table_schema='public' and table_name='profiles' and column_name like 'can\_%' escape '\') then raise exception 'legacy permission columns remain'; end if;
  if to_regclass('public.team_members') is not null or to_regclass('acf_private.report_grants') is not null or to_regclass('acf_private.report_templates') is not null then raise exception 'legacy permission tables remain'; end if;
