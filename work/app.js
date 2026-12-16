@@ -295,11 +295,65 @@ planTab.onclick=safe(async()=>{
  await refreshPersonalPlans();
 });
 
+
+const teamPlanTab=document.createElement("button");
+teamPlanTab.id="teamPlanTab";teamPlanTab.type="button";teamPlanTab.hidden=true;
+teamPlanTab.textContent=planWord("团队计划","Team plans","Planes del equipo");
+$("teamTab").after(teamPlanTab);
+const teamPlanSection=document.createElement("section");
+teamPlanSection.id="teamPlans";teamPlanSection.hidden=true;
+planSection.after(teamPlanSection);
+const teamPlanKind=planKind.cloneNode(true);
+const teamPlanMonth=document.createElement("input");teamPlanMonth.type="month";
+teamPlanMonth.setAttribute("aria-label",planWord("选择月份","Choose month","Elegir mes"));
+const teamPlanEmployee=document.createElement("select");
+teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose employee","Elegir empleado"));
+const teamPlanList=document.createElement("div");
+const teamPlanMore=document.createElement("button");teamPlanMore.type="button";teamPlanMore.hidden=true;
+teamPlanMore.textContent=planWord("加载更多","Load more","Cargar más");
+teamPlanKind.setAttribute("aria-label",planLabels[0]);
+teamPlanSection.append(teamPlanKind,teamPlanMonth,teamPlanEmployee,teamPlanList,teamPlanMore);
+let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
+async function refreshTeamPlans(append=false){
+ if(!me||teamPlanTab.hidden)return;
+ const seq=++teamPlanSeq,owner=me.id,month=teamPlanMonth.value;
+ if(!/^\d{4}-\d{2}$/.test(month))return;
+ const [y,m]=month.split("-").map(Number),kind=teamPlanKind.value;
+ const from=month+"-01",to=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
+ const offset=append?teamPlanOffset:0;
+ teamPlanMore.hidden=true;
+ if(!append)teamPlanList.replaceChildren();
+ const versions=check(await db.rpc("team_plan_versions",{kind,from_date:kind==="week"?canonicalPlanDate(kind,from):from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
+ if(seq!==teamPlanSeq||me?.id!==owner)return;
+ if(!offset&&!versions.length)teamPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");
+ for(const v of versions){
+  const card=document.createElement("article");card.className="card";
+  const heading=document.createElement("h3");heading.textContent=fmtDate(v.period_start)+" · "+(teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"));card.append(heading);
+  for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;p.style.whiteSpace="pre-wrap";card.append(p);}
+  teamPlanList.append(card);
+ }
+ teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
+}
+teamPlanMore.onclick=safe(()=>refreshTeamPlans(true));
+for(const field of [teamPlanKind,teamPlanMonth,teamPlanEmployee])field.onchange=safe(()=>refreshTeamPlans());
+teamPlanTab.onclick=safe(async()=>{
+ if(!me||teamPlanTab.hidden)return;
+ view("teamPlans",false);
+ if(!teamPlanMonth.value)teamPlanMonth.value=today().slice(0,7);
+ const owner=me.id,people=await loadEmployeeNames();
+ if(me?.id!==owner)return;
+ teamPlanNames=new Map(people.map(p=>[p.id,p.display_name]));
+ const selected=teamPlanEmployee.value;
+ teamPlanEmployee.replaceChildren(new Option(planWord("全部员工","All employees","Todos los empleados"),""),...people.map(p=>new Option(p.display_name,p.id)));
+ if(teamPlanNames.has(selected))teamPlanEmployee.value=selected;
+ await refreshTeamPlans();
+});
 function applyPersonalNavigation() {
   const manager = hasManagementRole();
   $("entryTab").hidden = manager && prefs.show_personal_functions !== true;
   $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
   planTab.hidden = $("recordsTab").hidden;
+  teamPlanTab.hidden = !teamPermission("can_view_team_reports");
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
@@ -407,7 +461,7 @@ function hasUnsavedSettings() {
 let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
-  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#teamTab,#adminTab,#preferencesTab,#logout");
+  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#teamTab,#teamPlanTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay || !hasUnsavedSettings()) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -434,12 +488,13 @@ window.addEventListener("beforeunload",event=>{
   event.returnValue="";
 });
 function view(id, refresh = true) {
-  for (const k of ["entry", "records", "planEntry", "admin", "preferences"])
+  for (const k of ["entry", "records", "planEntry", "teamPlans", "admin", "preferences"])
     $(k).hidden = k !== id;
   for (const [k, v] of Object.entries({
     entryTab: "entry",
     recordsTab: "records",
     planTab: "planEntry",
+    teamPlanTab: "teamPlans",
     teamTab: "team",
     adminTab: "admin",
   }))
