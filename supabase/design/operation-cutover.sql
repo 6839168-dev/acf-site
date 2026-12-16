@@ -59,3 +59,22 @@ create or replace function acf_private.employee_write_default()
 returns boolean language sql stable security definer set search_path='' as $$
  select true
 $$;
+
+drop trigger sync_leader_grants on public.profiles;
+drop trigger end_team_grants on public.team_members;
+create or replace function public.retire_employee_account(employee uuid, confirmation text)
+returns void language plpgsql security definer set search_path='' as $$
+declare target public.profiles;
+begin
+ if confirmation is distinct from '删除账号' then raise exception '请输入删除账号';end if;
+ select * into target from public.profiles where id=employee for update;
+ if not exists(select from public.retirable_accounts() where employee_id=employee) then raise exception '无权删除该账号或账号已删除';end if;
+ update public.profiles set active=false,retired_at=now() where id=employee;
+ with removed as (delete from acf_private.operation_grants where holder=employee returning permission)
+ insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+ select auth.uid(),employee,permission,false from removed;
+ delete from auth.users where id=employee;
+ if not found then raise exception '登录账号状态已变化';end if;
+ insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
+ values(employee,auth.uid(),'account_retired',target.display_name,null);
+end $$;
