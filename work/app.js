@@ -1,6 +1,6 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
 
@@ -220,7 +220,8 @@ async function refreshPersonalPlans(){
     append.onclick=()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();};
     editor.append(append);render();
     const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
-    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认")});
+    const initialFields=JSON.stringify(v.items.map(item=>item.content));
+    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=> (JSON.stringify(fields.map(f=>f.value))===initialFields&&!reason.value.trim())||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
     if(!ok)return;
     if(fields.some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
     const proposed=fields.map(f=>({content:f.value.trim()}));
@@ -1555,7 +1556,8 @@ $("changePassword").onclick = safe(async () => {
   cancel.onclick=()=>dialog.close();
   buttons.append(cancel,submit);form.append(error,buttons);dialog.append(form);document.body.append(dialog);
   let busy=false;
-  dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault();});
+  const close=attachDialogClose(dialog,form.querySelector("h3"),{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy&&(!fields.some(f=>f.value)||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?")))});
+  cancel.onclick=()=>close.click();
   dialog.addEventListener("close",()=>{form.reset();dialog.remove();},{once:true});
   form.onsubmit=async e=>{
     e.preventDefault();if(busy)return;
@@ -1563,7 +1565,7 @@ $("changePassword").onclick = safe(async () => {
     error.textContent="";
     if(password!==confirmation){error.textContent=uiText("两次新密码不一致");fields[2].focus();return;}
     if(password===oldPassword){error.textContent=uiText("新密码不能与原密码相同");fields[1].focus();return;}
-    busy=true;submit.disabled=cancel.disabled=true;fields.forEach(f=>f.disabled=true);
+    busy=true;close.disabled=submit.disabled=cancel.disabled=true;fields.forEach(f=>f.disabled=true);
     const verifier=createClient(projectUrl,publishableKey,{auth:{storageKey:"acf-password-verification",persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
     let signedIn=false;
     try{
@@ -1580,7 +1582,7 @@ $("changePassword").onclick = safe(async () => {
     }catch(e){error.textContent=errorText(e.message);}
     finally{
       if(signedIn)try{await verifier.auth.signOut({scope:"local"});}catch{}
-      busy=false;submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
+      busy=false;close.disabled=submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
       if(dialog.open&&error.textContent===uiText("原密码不正确")){fields[0].value="";fields[0].focus();}
     }
   };
@@ -1769,6 +1771,7 @@ async function refreshDaily() {
     $("dailyItems").textContent = translateError(error.message);
   }
 }
+attachDialogClose($("submissionDialog"),$("submissionTitle"),{label:planWord("关闭","Close","Cerrar")});
 $("submitReports").onclick = safe(async () => {
   const button = $("submitReports");
   if (button.disabled || !eligibleDrafts.length) return;
