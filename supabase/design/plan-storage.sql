@@ -317,3 +317,50 @@ begin
 end $plan_count$;
 revoke all on function public.dismiss_plan_result(uuid),public.my_plan_result_count() from public,anon;
 grant execute on function public.dismiss_plan_result(uuid),public.my_plan_result_count() to authenticated;
+
+-- Reviewer visibility is personal; dismissal never mutates the request itself.
+create table acf_private.plan_review_dismissals (
+ reviewer_id uuid not null references public.profiles(id) on delete cascade,
+ request_id uuid not null references public.plan_requests(id) on delete cascade,
+ hidden_at timestamptz not null default now(),
+ primary key(reviewer_id,request_id)
+);
+alter table acf_private.plan_review_dismissals enable row level security;
+revoke all on acf_private.plan_review_dismissals from public,anon,authenticated;
+create function public.dismiss_plan_review(request_id uuid) returns void
+language plpgsql security definer set search_path='' as $review_hide$
+begin
+ perform acf_private.check_generation();
+ if auth.uid() is null or not acf_private.operation_allowed('can_approve_reports') then raise exception '没有审批权限';end if;
+ if not exists(select 1 from public.plan_requests q where q.id=dismiss_plan_review.request_id and q.status in ('approved','returned') and acf_private.operation_can_review(q.user_id)) then raise exception '没有可清除的审批结果';end if;
+ insert into acf_private.plan_review_dismissals(reviewer_id,request_id) values(auth.uid(),dismiss_plan_review.request_id) on conflict do nothing;
+end $review_hide$;
+create function public.dismiss_all_plan_reviews() returns bigint
+language plpgsql security definer set search_path='' as $review_hide_all$
+declare affected bigint;
+begin
+ perform acf_private.check_generation();
+ if auth.uid() is null or not acf_private.operation_allowed('can_approve_reports') then raise exception '没有审批权限';end if;
+ insert into acf_private.plan_review_dismissals(reviewer_id,request_id)
+ select auth.uid(),q.id from public.plan_requests q where q.status in ('approved','returned') and acf_private.operation_can_review(q.user_id)
+ on conflict do nothing;
+ get diagnostics affected=row_count;
+ return affected;
+end $review_hide_all$;
+revoke all on function public.dismiss_plan_review(uuid),public.dismiss_all_plan_reviews() from public,anon;
+grant execute on function public.dismiss_plan_review(uuid),public.dismiss_all_plan_reviews() to authenticated;
+
+create or replace function public.team_plan_requests(status_filter text default 'pending', employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
+returns setof public.plan_requests
+language plpgsql stable security definer set search_path='' as $team_requests$
+begin
+ if auth.uid() is null or not acf_private.operation_allowed('can_approve_reports') then raise exception '没有审批权限';end if;
+ if (status_filter is not null and status_filter not in ('pending','approved','returned','cancelled')) or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ return query select q.* from public.plan_requests q
+ where acf_private.operation_can_review(q.user_id)
+ and not exists(select 1 from acf_private.plan_review_dismissals h where h.reviewer_id=auth.uid() and h.request_id=q.id)
+ and (employee_filter is null or q.user_id=employee_filter)
+ and (status_filter is null or q.status=status_filter)
+ order by coalesce(q.reviewed_at,q.requested_at) desc,q.id
+ limit page_size offset page_offset;
+end $team_requests$;
