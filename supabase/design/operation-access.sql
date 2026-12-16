@@ -8,7 +8,7 @@ returns boolean language sql stable security definer set search_path='' as $$
 $$;
 create function acf_private.operation_can_review(subject uuid)
 returns boolean language sql stable security definer set search_path='' as $$
- select coalesce(subject<>auth.uid() and acf_private.operation_report_access('can_approve_reports',subject),false)
+ select coalesce((subject<>auth.uid() or acf_private.allowed('admin')) and acf_private.operation_report_access('can_approve_reports',subject),false)
 $$;
 create function acf_private.operation_identity_access(capability text, subject uuid)
 returns boolean language sql stable security definer set search_path='' as $$
