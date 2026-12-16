@@ -372,10 +372,12 @@ function renderPlanComparison(request){
  section(before.length?planWord("新内容","New content","Contenido nuevo"):planWord("申请内容","Requested content","Contenido solicitado"),after);
  return root;
 }
-const teamPlanTab=document.createElement("button");
-teamPlanTab.id="teamPlanTab";teamPlanTab.type="button";teamPlanTab.hidden=true;
-teamPlanTab.textContent=planWord("团队计划","Team plans","Planes del equipo");
-$("teamTab").after(teamPlanTab);
+const teamSwitch=createBusinessSwitch({workLabel:planWord("工作报表","Work reports","Informes de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:planWord("团队报表","Team reports","Informes del equipo"),onSelect:key=>{if(key==="work")$("teamTab").click();}});
+teamSwitch.root.hidden=true;
+$("records").before(teamSwitch.root);
+teamSwitch.buttons.get("work").id="teamWorkSwitch";
+const teamPlanTab=teamSwitch.buttons.get("plan");
+teamPlanTab.id="teamPlanTab";teamPlanTab.hidden=true;
 const teamPlanSection=document.createElement("section");
 teamPlanSection.id="teamPlans";teamPlanSection.hidden=true;
 planSection.after(teamPlanSection);
@@ -411,7 +413,8 @@ async function refreshTeamPlans(append=false){
 teamPlanMore.onclick=safe(()=>refreshTeamPlans(true));
 for(const field of [teamPlanMonth,teamPlanEmployee])field.onchange=safe(()=>refreshTeamPlans());
 teamPlanTab.onclick=safe(async()=>{
- if(!me||teamPlanTab.hidden)return;
+ if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
+ team=true;
  view("teamPlans",false);
  if(!teamPlanMonth.value)teamPlanMonth.value=today().slice(0,7);
  const owner=me.id,people=await loadEmployeeNames();
@@ -427,7 +430,7 @@ function applyPersonalNavigation() {
   $("entryTab").hidden = manager && prefs.show_personal_functions !== true;
   $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
   teamPlanTab.hidden = !teamPermission("can_view_team_reports");
-  if (["entryTab","recordsTab","teamTab","teamPlanTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
+  if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
   planTab.hidden = $("entryTab").hidden || !me?.active;
   personalPlanTab.hidden = $("recordsTab").hidden || !me?.active;
 }
@@ -536,7 +539,7 @@ function hasUnsavedSettings() {
 let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
-  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamPlanTab,#adminTab,#preferencesTab,#logout");
+  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   if(!hasUnsavedSettings()&&!dirtyPlan&&!planSave.disabled)return;
@@ -577,8 +580,10 @@ function view(id, refresh = true) {
   entrySwitch.select(id==="planEntry"?"plan":"work");
   personalSwitch.root.hidden = !(id==="personalPlans" || (id==="records"&&!team)) || personalPlanTab.hidden;
   personalSwitch.select(id==="personalPlans"?"plan":"work");
-  const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="records"&&team?"team":id;
-  for (const [k,v] of Object.entries({entryTab:"entry",recordsTab:"records",teamPlanTab:"teamPlans",teamTab:"team",adminTab:"admin"}))
+  teamSwitch.root.hidden = !(id==="teamPlans" || (id==="records"&&team)) || teamPlanTab.hidden;
+  teamSwitch.select(id==="teamPlans"?"plan":"work");
+  const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
+  for (const [k,v] of Object.entries({entryTab:"entry",recordsTab:"records",teamTab:"team",adminTab:"admin"}))
     $(k).classList.toggle("current",v===active);
   if (id === "entry" && refresh) refreshDaily();
 }
