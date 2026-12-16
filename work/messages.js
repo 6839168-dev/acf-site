@@ -1,4 +1,5 @@
 export const messages = {
+  "有未保存的设置，确定放弃修改吗？": ["Discard unsaved settings?","¿Descartar la configuración sin guardar?"],
   "有未保存的权限修改，确定放弃修改吗？": ["Discard unsaved permission changes?","¿Descartar los cambios de permisos sin guardar?"],
   "将删除以下个人数据（记录数）": ["Personal data to be deleted (record counts)","Datos personales que se eliminarán (cantidad de registros)"],
   "额外授权": ["Extra permissions","Permisos adicionales"],

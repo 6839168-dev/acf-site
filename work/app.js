@@ -243,6 +243,31 @@ function hasUnsavedSettings() {
   }
   return false;
 }
+// Intercept only navigation controls, before their existing handlers run.
+let settingsNavigationPending=false;
+let settingsNavigationReplay=false;
+document.addEventListener("click",async event=>{
+  const target=event.target.closest("#entryTab,#recordsTab,#teamTab,#adminTab,#preferencesTab,#logout");
+  if(!target || settingsNavigationReplay || !hasUnsavedSettings()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if(settingsNavigationPending) return;
+  settingsNavigationPending=true;
+  try {
+    if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.isSaving?.())) return;
+    if(!await askConfirm(uiText("有未保存的设置，确定放弃修改吗？"))) return;
+    for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
+    $("deadline").value=settings.submission_deadline_days ?? "";
+    $("defaultShift").value=prefs.default_shift;
+    $("showPersonalFunctions").checked=prefs.show_personal_functions===true;
+    $("wordMode").value=prefs.quick_words===null?"default":"custom";
+    $("customWords").value=(prefs.quick_words ?? settings.quick_words).join("\n");
+    wordMode();
+    settingsNavigationReplay=true;
+    try { target.click(); } finally { settingsNavigationReplay=false; }
+  } catch(error) { msg(translateError(error.message)); }
+  finally { settingsNavigationPending=false; }
+},true);
 window.addEventListener("beforeunload",event=>{
   if(!hasUnsavedSettings()) return;
   event.preventDefault();
