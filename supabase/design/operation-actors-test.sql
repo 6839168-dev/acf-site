@@ -89,6 +89,13 @@ begin
  perform set_config('request.jwt.claim.sub',created::text,true);
  if not acf_private.operation_allowed('can_write') then raise exception 'new employee fixed write missing'; end if;
  if acf_private.operation_allowed('can_view_team_reports') then raise exception 'new employee unexpected team access'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ perform public.set_operation_grant(created,'can_view_team_reports',true);
+ perform public.retire_employee_account(created,'删除账号');
+ if exists(select 1 from auth.users where id=created) then raise exception 'retired login remains'; end if;
+ if not exists(select 1 from public.profiles where id=created and not active and retired_at is not null) then raise exception 'retired profile missing'; end if;
+ if exists(select 1 from acf_private.operation_grants where holder=created) then raise exception 'retired grants remain'; end if;
+ if not exists(select 1 from acf_private.operation_grant_audit where recipient=created and not enabled) then raise exception 'retirement grant audit missing'; end if;
 end $$;
 do $$
 begin
