@@ -51,4 +51,4 @@ jobs:
       - name: Plan storage and calendar regression
         if: github.ref == 'refs/heads/work-management-permissions'
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-storage.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/tests/draft_save_retry.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-storage.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/tests/draft_save_retry.sql
