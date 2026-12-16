@@ -166,6 +166,8 @@ begin
  insert into public.profiles(id,display_name) values(target,name);
  insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
  values(target,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
+ insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
+ values(t.subject,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
  perform public.retire_employee_account(target,'删除账号');
  preview:=public.employee_removal_preview(target);
  begin
@@ -184,5 +186,6 @@ begin
  perform public.permanently_remove_employee(target,preview,name);
  if exists(select 1 from public.profiles where id=target) or exists(select 1 from public.report_versions where user_id=target) or exists(select 1 from acf_private.retired_account_confirmation where employee_id=target) or exists(select 1 from acf_private.employee_purge_guard where employee_id=target) then raise exception 'retired purge incomplete'; end if;
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
+ if not exists(select 1 from public.report_versions where user_id=t.subject and recorded_by=target) then raise exception 'historical actor reference lost'; end if;
 end $$;
 rollback;

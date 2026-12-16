@@ -193,6 +193,23 @@ begin
  return new;
 end $$;
 
+-- Historical actor UUIDs are audit identifiers, not ownership relationships.
+-- Keep ownership foreign keys; detach only historical actor references.
+do $$
+declare c record;
+begin
+ for c in select conrelid::regclass as relation,conname from pg_constraint
+ where contype='f' and confrelid='public.profiles'::regclass
+ and (conrelid,conkey) in (
+ ('public.report_versions'::regclass,array[(select attnum from pg_attribute where attrelid='public.report_versions'::regclass and attname='recorded_by')]),
+ ('public.report_requests'::regclass,array[(select attnum from pg_attribute where attrelid='public.report_requests'::regclass and attname='reviewed_by')]),
+ ('public.report_tasks'::regclass,array[(select attnum from pg_attribute where attrelid='public.report_tasks'::regclass and attname='requested_by')]),
+ ('public.report_recycle_bin'::regclass,array[(select attnum from pg_attribute where attrelid='public.report_recycle_bin'::regclass and attname='deleted_by')])
+ ) loop
+ execute format('alter table %s drop constraint %I',c.relation,c.conname);
+ end loop;
+end $$;
+
 create function public.permanently_remove_employee(employee uuid, expected jsonb, confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
 declare target public.profiles; preview jsonb;
@@ -208,9 +225,7 @@ begin
  elsif not exists(select 1 from auth.users u where u.id=employee
  and nullif(u.raw_app_meta_data->>'acf_account','')=confirmation)
  then raise exception '确认账号不匹配'; end if;
- if (preview->>'other_report_versions')::bigint+(preview->>'other_reviews')::bigint+
- (preview->>'other_tasks')::bigint+(preview->>'other_deletions')::bigint>0
- then raise exception '存在其他员工业务引用，不能完全删除'; end if;
+ -- Other employees retain their historical actor UUIDs and business records.
  delete from acf_private.draft_save_receipts d where d.employee=permanently_remove_employee.employee;
  delete from public.report_requests where user_id=employee;
  delete from public.report_tasks where user_id=employee;
