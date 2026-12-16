@@ -2139,6 +2139,27 @@ async function applications(review, filter = "", requestId = null) {
       plans.push(...page);if(page.length<100)break;
     }
     if(!plans.length)planQueue.append(node("p",uiText("暂无申请")));
+    const history=node("details");
+    if(review){
+      history.append(node("summary",planWord("已处理计划","Reviewed plans","Planes revisados")));
+      const completed=[];
+      for(const status of ["approved","returned"]){
+        for(let offset=0;;offset+=100){
+          const page=check(await db.rpc("team_plan_requests",{status_filter:status,page_size:100,page_offset:offset}));
+          if(!current())return;
+          completed.push(...page);if(page.length<100)break;
+        }
+      }
+      completed.sort((a,b)=>String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
+      if(completed.length){
+        const clearAll=action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
+          if(!await askConfirm(planWord("清除所有已处理计划信息？","Clear all reviewed plan notices?","¿Ocultar todos los avisos de planes revisados?")))return;
+          check(await db.rpc("dismiss_all_plan_reviews"));await applications(true);
+        });
+        history.append(clearAll);
+      }else history.append(node("p",uiText("暂无申请")));
+      plans.push(...completed);
+    }
     for(const q of plans){
       const card=node("div");card.className="workflowCard";
       const details=node("details"),summary=node("summary");
@@ -2168,8 +2189,15 @@ async function applications(review, filter = "", requestId = null) {
         Object.assign(clear.style,{display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",textAlign:"left"});
         card.append(clear);
       }
-      planQueue.append(card);
+      if(review&&["approved","returned"].includes(q.status)){
+        const clear=action(uiText("清除这条信息"),async()=>{
+          check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true);
+        });
+        Object.assign(clear.style,{display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",textAlign:"left"});
+        card.append(clear);history.append(card);
+      }else planQueue.append(card);
     }
+    if(review)planQueue.append(history);
   }
 }
 async function loadEmployeeNames(activeEmployeesOnly = false) {
