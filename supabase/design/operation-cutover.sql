@@ -186,7 +186,7 @@ begin
  if (preview->>'other_report_versions')::bigint+(preview->>'other_reviews')::bigint+
  (preview->>'other_tasks')::bigint+(preview->>'other_deletions')::bigint>0
  then raise exception '存在其他员工业务引用，不能完全删除'; end if;
- delete from acf_private.draft_save_receipts where employee=permanently_remove_employee.employee;
+ delete from acf_private.draft_save_receipts d where d.employee=permanently_remove_employee.employee;
  delete from public.report_requests where user_id=employee;
  delete from public.report_tasks where user_id=employee;
  delete from public.report_recycle_bin where user_id=employee;
@@ -199,7 +199,9 @@ begin
  insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
  values(employee,auth.uid(),'employee_purged',target.display_name,null);
  delete from public.profiles where id=employee;
+ if not found then raise exception '员工档案状态已变化'; end if;
  delete from auth.users where id=employee;
+ if not found then raise exception '登录账号状态已变化'; end if;
 end $$;
 -- Keep unavailable to browser clients until account confirmation, backup and regression tests are complete.
 revoke all on function public.permanently_remove_employee(uuid,jsonb,text) from public,anon,authenticated;
