@@ -298,3 +298,22 @@ begin
 end $team_requests$;
 revoke all on function public.my_plan_requests(text,integer,integer),public.team_plan_requests(text,uuid,integer,integer) from public,anon;
 grant execute on function public.my_plan_requests(text,integer,integer),public.team_plan_requests(text,uuid,integer,integer) to authenticated;
+
+-- Explicit dismissal is separate from opening or closing a dialog.
+create function public.dismiss_plan_result(request_id uuid) returns void
+language plpgsql security definer set search_path='' as $dismiss_plan$
+begin
+ perform acf_private.check_generation();
+ if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有操作权限';end if;
+ update public.plan_requests q set applicant_hidden_at=coalesce(q.applicant_hidden_at,now())
+ where q.id=request_id and q.user_id=auth.uid() and q.status in ('approved','returned');
+ if not found then raise exception '没有可清除的审批结果';end if;
+end $dismiss_plan$;
+create function public.my_plan_result_count() returns bigint
+language plpgsql stable security definer set search_path='' as $plan_count$
+begin
+ if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有查看权限';end if;
+ return (select count(*) from public.plan_requests q where q.user_id=auth.uid() and q.status in ('approved','returned') and q.applicant_hidden_at is null);
+end $plan_count$;
+revoke all on function public.dismiss_plan_result(uuid),public.my_plan_result_count() from public,anon;
+grant execute on function public.dismiss_plan_result(uuid),public.my_plan_result_count() to authenticated;
