@@ -68,6 +68,13 @@ $$;
 
 drop trigger sync_leader_grants on public.profiles;
 drop trigger end_team_grants on public.team_members;
+create table acf_private.retired_account_confirmation (
+ employee_id uuid primary key,
+ account_digest bytea not null
+);
+alter table acf_private.retired_account_confirmation enable row level security;
+revoke all on acf_private.retired_account_confirmation from public,anon,authenticated;
+
 create or replace function public.retire_employee_account(employee uuid, confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
 declare target public.profiles;
@@ -75,6 +82,9 @@ begin
  if confirmation is distinct from '删除账号' then raise exception '请输入删除账号';end if;
  select * into target from public.profiles where id=employee for update;
  if not exists(select from public.retirable_accounts() where employee_id=employee) then raise exception '无权删除该账号或账号已删除';end if;
+ insert into acf_private.retired_account_confirmation(employee_id,account_digest)
+ select u.id,sha256(convert_to(u.raw_app_meta_data->>'acf_account','UTF8'))
+ from auth.users u where u.id=employee and nullif(u.raw_app_meta_data->>'acf_account','') is not null;
  update public.profiles set active=false,retired_at=now() where id=employee;
  with removed as (delete from acf_private.operation_grants where holder=employee returning permission)
  insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
