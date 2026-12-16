@@ -1,0 +1,2 @@
+# Permission cutover candidate
+Not an active migration. Run in isolated database only. Before activation replace report_access, settings_access, creation/provisioning, employee identity target checks, delegation APIs and UI together. Add authenticated role tests for scope, self approval, disabled accounts, grant/revoke, and role transitions. Remove legacy team dependencies only after regression passes.
