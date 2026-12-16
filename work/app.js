@@ -1,3 +1,4 @@
+import { factoryDate, addDays, isOverdue } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
@@ -53,13 +54,7 @@ const $ = (id) => document.getElementById(id),
       toast.textContent = "";
     }, duration);
   },
-  today = () =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: settings?.factory_timezone || "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date()),
+  today = () => factoryDate(settings?.factory_timezone || "America/New_York"),
   localDate = (d) =>
     [
       d.getFullYear(),
@@ -268,7 +263,7 @@ function syncEntryDate(preferred = $("date").value) {
     field.value = preferred && preferred <= end ? preferred : end;
   } else {
     const dates = locked ? [preferred] : Array.from({ length: limit }, (_, i) =>
-      new Date(Date.parse(end) - i * 86400000).toISOString().slice(0, 10)
+      addDays(end, -i)
     );
     field.replaceChildren(...dates.map(date => {
       const [y, m, d] = date.split("-");
@@ -1382,11 +1377,7 @@ function expandReport(report) {
   }));
 }
 function overdue(date) {
-  const age = (Date.parse(today()) - Date.parse(date)) / 86400000;
-  return (
-    settings.submission_deadline_days !== null &&
-    age >= settings.submission_deadline_days
-  );
+  return isOverdue(date, today(), settings.submission_deadline_days);
 }
 async function fetchDrafts(date) {
   const list = [];

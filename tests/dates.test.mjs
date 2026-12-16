@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
+const {factoryDate,addDays,isOverdue,periodBounds,defaultPeriod} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
+assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
+assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
+assert.equal(factoryDate("America/New_York",new Date("2026-03-09T04:00:00Z")),"2026-03-09");
+assert.equal(isOverdue("2026-12-13","2026-12-15",3),false);
+assert.equal(isOverdue("2026-12-12","2026-12-15",3),true);
+assert.equal(isOverdue("2020-01-01","2026-12-15",null),false);
+assert.equal(addDays("2026-03-08",-1),"2026-03-07");
+assert.deepEqual(periodBounds("week","2026-12-20"),{start:"2026-12-14",end:"2026-12-20"});
+assert.deepEqual(defaultPeriod("week","2026-12-20"),{start:"2026-12-21",end:"2026-12-27"});
+assert.deepEqual(defaultPeriod("month","2026-12-15"),{start:"2027-01-01",end:"2027-01-31"});
+assert.deepEqual(periodBounds("month","2028-02-12"),{start:"2028-02-01",end:"2028-02-29"});
+assert.deepEqual(defaultPeriod("day","2026-12-15"),{start:"2026-12-16",end:"2026-12-16"});
+console.log("Calendar regression passed");

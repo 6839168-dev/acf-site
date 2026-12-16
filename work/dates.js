@@ -1,0 +1,30 @@
+// Calendar dates are ISO civil dates, not elapsed local hours.
+const DAY_MS = 86400000;
+export function factoryDate(timeZone = "America/New_York", instant = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {timeZone, year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(instant);
+  const value = type => parts.find(p => p.type === type).value;
+  return [value("year"), value("month"), value("day")].join("-");
+}
+export function addDays(date, count) {
+  return new Date(Date.parse(date) + count * DAY_MS).toISOString().slice(0,10);
+}
+export function isOverdue(date, today, limit) {
+  return limit !== null && (Date.parse(today) - Date.parse(date)) / DAY_MS >= limit;
+}
+export function periodBounds(type, date) {
+  if (type === "day") return {start:date,end:date};
+  if (type === "week") {
+    const weekday = new Date(date+"T00:00:00Z").getUTCDay();
+    const start = addDays(date,-((weekday+6)%7));
+    return {start,end:addDays(start,6)};
+  }
+  if (type === "month") {
+    const [year,month] = date.split("-").map(Number);
+    return {start:date.slice(0,7)+"-01",end:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)};
+  }
+  throw new RangeError("Unknown period type");
+}
+export function defaultPeriod(type, today) {
+  const current = periodBounds(type,today);
+  return periodBounds(type,addDays(current.end,1));
+}
