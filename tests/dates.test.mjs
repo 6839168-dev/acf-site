@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
-const {factoryDate,addDays,isOverdue,periodBounds,defaultPeriod,isPlanOverdue} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {factoryDate,addDays,isOverdue,periodBounds,defaultPeriod,isPlanOverdue,planRange,planRangeDays,planRangesOverlap} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
 assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
@@ -24,3 +24,19 @@ assert.equal(isPlanOverdue("week","2026-12-14","2026-12-21"),true);
 assert.equal(isPlanOverdue("month","2028-02-01","2028-02-29"),false);
 assert.equal(isPlanOverdue("month","2028-02-01","2028-03-01"),true);
 assert.equal(isPlanOverdue("day","2027-01-01","2026-12-16"),false);
+
+assert.deepEqual(planRange("custom","2026-12-18","2026-12-20"),{start:"2026-12-18",end:"2026-12-20"});
+assert.equal(planRangeDays({start:"2026-12-18",end:"2026-12-20"}),3);
+assert.equal(planRangeDays({start:"2026-12-31",end:"2027-01-02"}),3);
+assert.equal(planRangeDays({start:"2028-02-28",end:"2028-03-01"}),3);
+assert.equal(planRangeDays({start:"2026-03-07",end:"2026-03-09"}),3);
+assert.equal(planRangeDays({start:"2026-10-31",end:"2026-11-02"}),3);
+assert.equal(planRangeDays({start:"2026-12-18",end:"2026-12-18"}),1);
+assert.throws(()=>planRange("custom","2026-12-20","2026-12-18"),RangeError);
+assert.throws(()=>planRange("custom","2026-02-29","2026-03-01"),RangeError);
+assert.throws(()=>planRange("custom","2026-12-18"),RangeError);
+assert.throws(()=>planRange("week","2026-12-14","2026-12-19"),RangeError);
+assert.deepEqual(planRange("week","2026-12-18"),{start:"2026-12-14",end:"2026-12-20"});
+assert.equal(planRangesOverlap({start:"2026-12-18",end:"2026-12-20"},{start:"2026-12-20",end:"2026-12-22"}),true);
+assert.equal(planRangesOverlap({start:"2026-12-18",end:"2026-12-20"},{start:"2026-12-21",end:"2026-12-22"}),false);
+console.log("Custom date range regression passed");
