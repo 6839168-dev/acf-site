@@ -20,7 +20,7 @@ select employee,d-3,'夜班','append overdue',0.5,'未完成' from fixture;
 update public.system_settings set submission_deadline_days=3 where id=1;
 set local role authenticated;
 do $test$
-declare f fixture; tokens uuid[]; req uuid; snapshot jsonb; late jsonb;
+declare f fixture; tokens uuid[]; req uuid; snapshot jsonb; late jsonb; review_snapshot jsonb;
 begin
  select * into strict f from fixture;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
@@ -109,6 +109,7 @@ begin
  if exists(select from public.report_tasks where user_id=f.employee and completed_at is null) then raise exception 'task left open';end if;
  -- Review dismissal must be independent of applicant visibility and other reviewers.
  if not exists(select from public.reviewed_report_requests(200,0) where id=req) then raise exception 'review history missing';end if;
+ select to_jsonb(q) into strict review_snapshot from public.report_requests q where id=req;
  perform public.dismiss_report_review(req);
  perform public.dismiss_report_review(req);
  if exists(select from public.reviewed_report_requests(200,0) where id=req) then raise exception 'dismissed history visible';end if;
@@ -123,7 +124,7 @@ begin
  perform public.dismiss_all_report_reviews();
  if exists(select from public.reviewed_report_requests()) then raise exception 'clear all incomplete';end if;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- if not exists(select from public.report_requests where id=req and status='approved' and applicant_hidden_at is null and result_read_at is null) then raise exception 'review dismissal altered applicant result';end if;
+ if (select to_jsonb(q) from public.report_requests q where id=req) is distinct from review_snapshot then raise exception 'review dismissal altered applicant result';end if;
  if (select jsonb_array_length(items) from public.work_reports where work_date=f.d-3)<>2 then raise exception 'review dismissal altered report';end if;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
 
