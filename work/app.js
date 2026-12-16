@@ -330,6 +330,32 @@ planTab.onclick=safe(async()=>{
 });
 
 
+
+function renderPlanComparison(request){
+ const root=document.createElement("div");
+ const before=request.original_items||[],after=request.proposed_items||[];
+ // Match unchanged items first, including duplicate content, then pair remaining items.
+ const used=new Set(),matches=new Map();
+ before.forEach((item,i)=>{const j=after.findIndex((next,k)=>!used.has(k)&&next.content===item.content);if(j>=0){used.add(j);matches.set(i,j);}});
+ const remaining=after.map((_,i)=>i).filter(i=>!used.has(i));
+ const line=(label,oldItem,newItem)=>{
+  const row=document.createElement("div"),heading=document.createElement("strong");
+  heading.textContent=label;row.append(heading);
+  for(const [item,prefix] of [[oldItem,planWord("原内容","Original","Original")],[newItem,planWord("新内容","New","Nuevo")]]){
+   if(!item)continue;
+   const p=document.createElement("p");p.style.whiteSpace="pre-wrap";p.textContent=prefix+"："+item.content;row.append(p);
+  }
+  root.append(row);
+ };
+ before.forEach((item,i)=>{
+  const n=planWord("第 "+(i+1)+" 项","Item "+(i+1),"Elemento "+(i+1))+" · ";
+  if(matches.has(i))line(n+planWord("无变化","Unchanged","Sin cambios"),item,null);
+  else if(remaining.length)line(n+planWord("已修改","Modified","Modificado"),item,after[remaining.shift()]);
+  else line(n+planWord("已删除","Deleted","Eliminado"),item,null);
+ });
+ for(const j of remaining)line(planWord("新增项目","Added item","Elemento añadido"),null,after[j]);
+ return root;
+}
 const teamPlanTab=document.createElement("button");
 teamPlanTab.id="teamPlanTab";teamPlanTab.type="button";teamPlanTab.hidden=true;
 teamPlanTab.textContent=planWord("团队计划","Team plans","Planes del equipo");
