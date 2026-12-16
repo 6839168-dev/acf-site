@@ -1,6 +1,6 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
 
@@ -137,17 +137,19 @@ function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
 // Candidate personal plan entry uses the existing navigation and authenticated client.
-const planTab=document.createElement("button");
-planTab.id="planTab";
-planTab.type="button";
-planTab.hidden=true;
-planTab.textContent=({"zh-CN":"工作计划",en:"Work plans",es:"Planes de trabajo"})[language]||"工作计划";
-$("recordsTab").after(planTab);
+const entryWords=({"zh-CN":["录入","工作录入","计划录入"],en:["Entry","Work entry","Plan entry"],es:["Registro","Registro de trabajo","Registro de planes"]})[language]||["录入","工作录入","计划录入"];
+$("entryTab").textContent=entryWords[0];
+const entrySwitch=createBusinessSwitch({workLabel:entryWords[1],planLabel:entryWords[2],label:entryWords[0],onSelect:key=>{if(key==="work")$("entryTab").click();}});
+entrySwitch.root.hidden=true;
+$("entry").before(entrySwitch.root);
+const planTab=entrySwitch.buttons.get("plan");
+planTab.id="planTab";planTab.hidden=true;
+entrySwitch.buttons.get("work").id="workEntrySwitch";
 const planSection=document.createElement("section");
 planSection.id="planEntry";
 planSection.hidden=true;
 $("entry").after(planSection);
-const planLabels=({"zh-CN":["开始日期","结束日期","计划内容","保存草稿"],en:["Start date","End date","Plan content","Save draft"],es:["Fecha de inicio","Fecha de fin","Contenido del plan","Guardar borrador"]})[language]||["开始日期","结束日期","计划内容","保存草稿"];
+const planLabels=({"zh-CN":["开始日期","结束日期","计划内容","确定"],en:["Start date","End date","Plan content","Confirm"],es:["Fecha de inicio","Fecha de fin","Contenido del plan","Confirmar"]})[language]||["开始日期","结束日期","计划内容","确定"];
 const planForm=document.createElement("form");
 const planStart=document.createElement("input"),planEnd=document.createElement("input");
 for(const field of [planStart,planEnd]){field.type="date";field.required=true;}
@@ -184,7 +186,16 @@ personalPlanMonth.type="month";
 personalPlanMonth.setAttribute("aria-label",({"zh-CN":"选择月份",en:"Choose month",es:"Elegir mes"})[language]||"选择月份");
 const personalPlanList=document.createElement("div");
 personalPlans.append(personalPlansTitle,personalPlanMonth,personalPlanList);
-planSection.append(personalPlans);
+personalPlans.id="personalPlans";personalPlans.hidden=true;
+planSection.after(personalPlans);
+const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
+$("recordsTab").textContent=personalWords[0];
+const personalSwitch=createBusinessSwitch({workLabel:personalWords[1],planLabel:personalWords[2],label:personalWords[0],onSelect:key=>{if(key==="work")$("recordsTab").click();}});
+personalSwitch.root.hidden=true;
+$("records").before(personalSwitch.root);
+personalSwitch.buttons.get("work").id="workRecordsSwitch";
+const personalPlanTab=personalSwitch.buttons.get("plan");
+personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
 let personalPlanSeq=0;
 async function refreshPersonalPlans(){
  const seq=++personalPlanSeq,owner=me?.id,month=personalPlanMonth.value;
@@ -335,8 +346,13 @@ planTab.onclick=safe(async()=>{
  if(!planStart.value||!planEnd.value){const range=defaultWorkPlanRange(today());planStart.value=range.start;planEnd.value=range.end;}
  syncPlanRange();
  view("planEntry",false);
- if(!personalPlanMonth.value)personalPlanMonth.value=today().slice(0,7);
  await refreshPlanDrafts();
+});
+personalPlanTab.onclick=safe(async()=>{
+ if(!me?.active||personalPlanTab.hidden)return;
+ team=false;
+ view("personalPlans",false);
+ personalPlanMonth.value=today().slice(0,7);
  await refreshPersonalPlans();
 });
 
@@ -412,7 +428,8 @@ function applyPersonalNavigation() {
   $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
   teamPlanTab.hidden = !teamPermission("can_view_team_reports");
   if (["entryTab","recordsTab","teamTab","teamPlanTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
-  planTab.hidden = $("recordsTab").hidden || !me?.active;
+  planTab.hidden = $("entryTab").hidden || !me?.active;
+  personalPlanTab.hidden = $("recordsTab").hidden || !me?.active;
 }
 $("preferencesTab").onclick = () => {
   for (const section of $("prefForm").querySelectorAll("details")) section.open=false;
@@ -519,7 +536,7 @@ function hasUnsavedSettings() {
 let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
-  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#teamTab,#teamPlanTab,#adminTab,#preferencesTab,#logout");
+  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamPlanTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   if(!hasUnsavedSettings()&&!dirtyPlan&&!planSave.disabled)return;
@@ -554,20 +571,15 @@ window.addEventListener("beforeunload",event=>{
   event.returnValue="";
 });
 function view(id, refresh = true) {
-  for (const k of ["entry", "records", "planEntry", "teamPlans", "admin", "preferences"])
+  for (const k of ["entry", "records", "planEntry", "personalPlans", "teamPlans", "admin", "preferences"])
     $(k).hidden = k !== id;
-  for (const [k, v] of Object.entries({
-    entryTab: "entry",
-    recordsTab: "records",
-    planTab: "planEntry",
-    teamPlanTab: "teamPlans",
-    teamTab: "team",
-    adminTab: "admin",
-  }))
-    $(k).classList.toggle(
-      "current",
-      v === (id === "records" && team ? "team" : id),
-    );
+  entrySwitch.root.hidden = !["entry","planEntry"].includes(id) || planTab.hidden;
+  entrySwitch.select(id==="planEntry"?"plan":"work");
+  personalSwitch.root.hidden = !(id==="personalPlans" || (id==="records"&&!team)) || personalPlanTab.hidden;
+  personalSwitch.select(id==="personalPlans"?"plan":"work");
+  const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="records"&&team?"team":id;
+  for (const [k,v] of Object.entries({entryTab:"entry",recordsTab:"records",teamPlanTab:"teamPlans",teamTab:"team",adminTab:"admin"}))
+    $(k).classList.toggle("current",v===active);
   if (id === "entry" && refresh) refreshDaily();
 }
 function syncEntryDate(preferred = $("date").value) {
@@ -660,7 +672,7 @@ async function init() {
   else await loadAdmin();
   const previous = sessionStorage.getItem("acf.languageReturnTab");
   sessionStorage.removeItem("acf.languageReturnTab");
-  if (["entryTab","recordsTab","planTab","teamTab","teamPlanTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
+  if (["entryTab","recordsTab","planTab","personalPlanTab","teamTab","teamPlanTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
     $(previous).click();
   await pending();
   $("login").hidden = true;
