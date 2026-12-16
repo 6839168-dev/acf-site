@@ -116,3 +116,29 @@ begin
 end $$;
 revoke all on function public.my_plan_drafts(),public.update_plan_draft(uuid,uuid,jsonb),public.delete_plan_draft(uuid,uuid) from public,anon;
 grant execute on function public.my_plan_drafts(),public.update_plan_draft(uuid,uuid,jsonb),public.delete_plan_draft(uuid,uuid) to authenticated;
+
+create function public.submit_plan_drafts(tokens uuid[]) returns integer
+language plpgsql security definer set search_path='' as $$
+declare employee_id uuid:=auth.uid(); g record; previous public.plan_versions%rowtype; submitted integer;
+begin
+ perform acf_private.check_generation();
+ if employee_id is null or not coalesce(acf_private.allowed('write'),false) then raise exception '无法提交计划';end if;
+ if coalesce(cardinality(tokens),0)=0 then raise exception '没有待提交草稿';end if;
+ -- Serialize submissions for the same employee, including first versions.
+ perform pg_advisory_xact_lock(hashtextextended('plan:'||employee_id::text,0));
+ perform 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) order by d.id for update;
+ get diagnostics submitted=row_count;
+ if submitted<>cardinality(tokens) then raise exception '草稿已变化，请刷新后重试';end if;
+ if exists(select 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) and acf_private.plan_is_overdue(d.period_type,d.period_start)) then raise exception '计划已超期，请申请补交或修改';end if;
+ for g in select d.period_type,d.period_start,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items
+ from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_type,d.period_start order by d.period_type,d.period_start
+ loop
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=g.period_type and v.period_start=g.period_start order by v.revision desc limit 1;
+ insert into public.plan_versions(user_id,period_type,period_start,revision,items,recorded_by)
+ values(employee_id,g.period_type,g.period_start,coalesce(previous.revision,0)+1,coalesce(previous.items,'[]'::jsonb)||g.items,employee_id);
+ end loop;
+ delete from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens);
+ return submitted;
+end $$;
+revoke all on function public.submit_plan_drafts(uuid[]) from public,anon;
+grant execute on function public.submit_plan_drafts(uuid[]) to authenticated;
