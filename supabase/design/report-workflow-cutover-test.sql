@@ -107,6 +107,26 @@ begin
  perform public.decide_report_request(req,'approved');
  if (select jsonb_array_length(items) from public.work_reports where work_date=f.d-3)<>2 then raise exception 'overdue append mismatch';end if;
  if exists(select from public.report_tasks where user_id=f.employee and completed_at is null) then raise exception 'task left open';end if;
+ -- Review dismissal must be independent of applicant visibility and other reviewers.
+ if not exists(select from public.reviewed_report_requests(200,0) where id=req) then raise exception 'review history missing';end if;
+ perform public.dismiss_report_review(req);
+ perform public.dismiss_report_review(req);
+ if exists(select from public.reviewed_report_requests(200,0) where id=req) then raise exception 'dismissed history visible';end if;
+ perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
+ if not exists(select from public.reviewed_report_requests(200,0) where id=req) then raise exception 'dismissal leaked to other reviewer';end if;
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ begin perform public.reviewed_report_requests();raise exception 'unauthorized history accepted';
+ exception when raise_exception then if sqlerrm<>'没有审批权限' then raise;end if;end;
+ begin perform public.dismiss_report_review(req);raise exception 'unauthorized dismissal accepted';
+ exception when raise_exception then if sqlerrm<>'没有审批权限' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ perform public.dismiss_all_report_reviews();
+ if exists(select from public.reviewed_report_requests()) then raise exception 'clear all incomplete';end if;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ if not exists(select from public.report_requests where id=req and status='approved' and applicant_hidden_at is null and result_read_at is null) then raise exception 'review dismissal altered applicant result';end if;
+ if (select jsonb_array_length(items) from public.work_reports where work_date=f.d-3)<>2 then raise exception 'review dismissal altered report';end if;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+
  begin update public.report_versions set items=snapshot where user_id=f.employee;raise exception 'direct write accepted';
  exception when insufficient_privilege then null;end;
 end $test$;
