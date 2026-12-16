@@ -2005,6 +2005,26 @@ const requestStates = {
   returned: uiText("已退回"),
   cancelled: uiText("已取消"),
 };
+// Both business types share the review controls; RPCs and data stay separate.
+function appendApprovalControls(container,decide){
+ const reason=reasonField(uiText("退回原因"));
+ const controls=[];
+ let busy=false;
+ const run=async(decision)=>{
+  if(busy)return;
+  busy=true;controls.forEach(b=>b.disabled=true);reason.disabled=true;
+  try{await decide(decision,decision==="returned"?reason.value:null);}
+  finally{busy=false;controls.forEach(b=>b.disabled=false);reason.disabled=false;}
+ };
+ controls.push(action(uiText("同意"),()=>run("approved"),"success"),action(uiText("退回"),()=>run("returned"),"danger"));
+ container.append(controls[0],reason,controls[1]);
+}
+function approvalGroup(title,count){
+ const group=node("details");
+ group.append(node("summary",title+"（"+count+"）"));
+ if(!count)group.append(node("p",uiText("暂无申请")));
+ return group;
+}
 let applicationRenderSeq = 0;
 async function applications(review, filter = "", requestId = null, business = "work") {
   const seq = ++applicationRenderSeq;
@@ -2042,14 +2062,16 @@ async function applications(review, filter = "", requestId = null, business = "w
     status.onchange = safe(() => applications(false, status.value,null,business));
     panel.append(status);
   }
-  if (business==="work"&&!list.length) panel.append(node("p", uiText("暂无申请")));
+  const workPending=review&&business==="work"?approvalGroup(uiText("待审批"),list.length):null;
+  if(workPending)panel.append(workPending);
+  else if(business==="work"&&!list.length)panel.append(node("p",uiText("暂无申请")));
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
     const card = node("div");
     card.className = "workflowCard";
     const kind = application.base_revision ? uiText("修改") : uiText("补交");
-    if (review) panel.append(card);
+    if (review) workPending.append(card);
     else {
       const wrapper = node("div");
       wrapper.className = "workflowCard";
@@ -2096,11 +2118,11 @@ async function applications(review, filter = "", requestId = null, business = "w
         await db.rpc("review_original_items", {request_id: application.id}),
       );
       if (!current()) return;
-      appendReport(card, uiText("原报表"), application, original);
+      appendReport(card, planWord("原内容","Original content","Contenido original"), application, original);
     }
     appendReport(
       card,
-      kind === uiText("修改") ? uiText("修改后报表") : uiText("补交报表"),
+      kind === uiText("修改") ? planWord("新内容","New content","Contenido nuevo") : uiText("申请内容"),
       application,
       application.items,
     );
@@ -2133,12 +2155,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       }
     };
     if (review) {
-      const reason = reasonField(uiText("退回原因"));
-      card.append(
-        action(uiText("同意"), () => decide("approved"), "success"),
-        reason,
-        action(uiText("退回"), () => decide("returned", reason.value), "danger"),
-      );
+      appendApprovalControls(card,decide);
     } else if (application.status === "pending")
       card.append(action(uiText("取消申请"), () => decide("cancelled"), "danger"));
     else if (application.items.length && ["returned", "cancelled"].includes(application.status))
@@ -2180,8 +2197,8 @@ async function applications(review, filter = "", requestId = null, business = "w
       }else history.append(node("p",uiText("暂无申请")));
       plans.push(...completed);
     }
-    const pendingGroup=node("details");
-    if(review){pendingGroup.append(node("summary",planWord("待审批","Pending approval","Pendientes de aprobación")+"（"+plans.filter(q=>q.status==="pending").length+"）"));planQueue.append(pendingGroup);}
+    const pendingGroup=approvalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
+    if(review)planQueue.append(pendingGroup);
     for(const q of plans){
       const card=node("div");card.className="workflowCard";
       const details=node("details"),summary=node("summary");
@@ -2190,17 +2207,11 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(q.reason)details.append(node("p",uiText("原因：")+q.reason));
       if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
       if(review&&q.status==="pending"){
-        const reason=reasonField(uiText("退回原因"));
-        let busy=false;
-        const decide=async(decision)=>{
-          if(busy)return;busy=true;
-          try{
-            if(!await askConfirm(uiText(decision==="approved"?"同意":"退回")))return;
-            check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:decision==="returned"?reason.value:null}));
-            await applications(true,"",null,"plan");await pending();
-          }finally{busy=false;}
-        };
-        details.append(action(uiText("同意"),()=>decide("approved"),"success"),reason,action(uiText("退回"),()=>decide("returned"),"danger"));
+        appendApprovalControls(details,async(decision,reason)=>{
+          if(!await askConfirm(uiText(decision==="approved"?"同意":"退回")))return;
+          check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:reason}));
+          await applications(true,"",null,"plan");await pending();
+        });
       }
       card.append(details);
       if(!review&&["approved","returned"].includes(q.status)){
