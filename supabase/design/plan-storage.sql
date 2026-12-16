@@ -165,3 +165,25 @@ create table public.plan_requests (
 create unique index plan_requests_one_pending on public.plan_requests(user_id,period_type,period_start) where status='pending';
 alter table public.plan_requests enable row level security;
 revoke all on public.plan_requests from public,anon,authenticated;
+
+create function public.request_plan_change(kind text, starts date, expected_revision integer, proposed jsonb, reason text default null) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare employee_id uuid:=auth.uid(); previous public.plan_versions%rowtype; request_id uuid;
+begin
+ perform acf_private.check_generation();
+ if employee_id is null or not coalesce(acf_private.allowed('write'),false) then raise exception '无法提交计划';end if;
+ if kind is null or starts is null or expected_revision is null or jsonb_typeof(proposed) is distinct from 'array' then raise exception '计划内容无效';end if;
+ perform acf_private.plan_period_end(kind,starts);
+ if exists(select 1 from jsonb_array_elements(proposed) e where jsonb_typeof(e) is distinct from 'object' or jsonb_typeof(e->'content') is distinct from 'string' or length(btrim(e->>'content'))=0) then raise exception '计划内容无效';end if;
+ perform pg_advisory_xact_lock(hashtextextended('plan:'||employee_id::text,0));
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=kind and v.period_start=starts order by v.revision desc limit 1;
+ if coalesce(previous.revision,0)<>expected_revision then raise exception '计划已变化，请刷新后重试';end if;
+ if expected_revision=0 and (not acf_private.plan_is_overdue(kind,starts) or jsonb_array_length(proposed)=0) then raise exception '请直接提交计划';end if;
+ if coalesce(previous.items,'[]'::jsonb)=proposed then raise exception '计划内容没有变化';end if;
+ if exists(select 1 from public.plan_requests q where q.user_id=employee_id and q.period_type=kind and q.period_start=starts and q.status='pending') then raise exception '已有待审批申请';end if;
+ insert into public.plan_requests(user_id,period_type,period_start,base_revision,original_items,proposed_items,reason)
+ values(employee_id,kind,starts,expected_revision,coalesce(previous.items,'[]'::jsonb),proposed,request_plan_change.reason) returning id into request_id;
+ return request_id;
+end $$;
+revoke all on function public.request_plan_change(text,date,integer,jsonb,text) from public,anon;
+grant execute on function public.request_plan_change(text,date,integer,jsonb,text) to authenticated;
