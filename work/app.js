@@ -916,6 +916,13 @@ function employeeCard(name) {
   card.append(heading);
   return card;
 }
+function employeeDetails(card) {
+  const details=node("details");
+  details.setAttribute("name","employee-management-editor");
+  details.append(node("summary",uiText("修改")));
+  card.append(details);
+  return details;
+}
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren();
@@ -939,9 +946,7 @@ async function loadScopedEmployees() {
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
     if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
-    const details=node("details");
-    details.append(node("summary",uiText("修改")));
-    card.append(details);
+    const details=employeeDetails(card);
     if(item.status){
       const person=item.status,verb=uiText(person.active?"停用":"启用");
       details.append(action(verb,async()=>{
@@ -1025,16 +1030,12 @@ async function loadAdminContent() {
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
       const a = employeeCard(u.display_name);
-      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)a.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));$("users").append(a);continue;}
+      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)employeeDetails(a).append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
       if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
-      const details = document.createElement("details");
-      const heading = document.createElement("summary");
-      heading.textContent = uiText("修改");
-      details.append(heading);
-      a.append(details);
+      const details = employeeDetails(a);
       const perms = document.createElement("div");
       perms.className = "permissions";
       details.append(perms);
@@ -1136,7 +1137,7 @@ async function loadAdminContent() {
       }
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
-        for(const other of $("users").querySelectorAll("details")) if(other!==details) other.open=false;
+        // Native named details keeps employee editors mutually exclusive.
       };
       $("users").append(a);
     }
