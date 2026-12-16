@@ -253,8 +253,9 @@ begin
   if not found then raise exception '登录账号状态已变化'; end if;
  end if;
 end $$;
--- Keep unavailable to browser clients until account confirmation, backup and regression tests are complete.
+-- Candidate authenticated endpoint; the function independently checks administrator and target.
 revoke all on function public.permanently_remove_employee(uuid,jsonb,text) from public,anon,authenticated;
+grant execute on function public.permanently_remove_employee(uuid,jsonb,text) to authenticated;
 
 -- Export only the target employee's business data, never auth credentials.
 create function public.employee_removal_backup(employee uuid)

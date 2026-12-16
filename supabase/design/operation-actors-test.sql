@@ -204,9 +204,32 @@ begin
   begin
    perform public.permanently_remove_employee(t.subject,'{}'::jsonb,'wrong');
    raise exception 'unauthorized purge accepted';
-  exception when insufficient_privilege then null;
+  exception when others then
+   if sqlerrm <> '无权完全删除该员工' then raise; end if;
   end;
  end loop;
 end $$;
 reset role;
+-- Create a fresh account as the fixture owner, then purge through the authenticated RPC.
+do $$
+declare target uuid:=gen_random_uuid();
+begin
+ insert into auth.users(id,email,raw_app_meta_data) values(target,encode(sha256(target::text::bytea),'hex')||'@login.acf.invalid',jsonb_build_object('acf_account','rpc-purge-test'));
+ insert into public.profiles(id,display_name) values(target,'RPC-'||target::text);
+ perform set_config('test.purge_target',target::text,true);
+end $$;
+set local role authenticated;
+do $$
+declare t actors; target uuid:=current_setting('test.purge_target')::uuid; preview jsonb;
+begin
+ select * into t from actors;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ preview:=public.employee_removal_preview(target);
+ perform public.permanently_remove_employee(target,preview,'rpc-purge-test');
+end $$;
+reset role;
+do $$
+begin
+ if exists(select 1 from public.profiles where id=current_setting('test.purge_target')::uuid) or exists(select 1 from auth.users where id=current_setting('test.purge_target')::uuid) then raise exception 'authenticated admin purge incomplete'; end if;
+end $$;
 rollback;
