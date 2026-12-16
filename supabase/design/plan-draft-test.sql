@@ -7,7 +7,7 @@ select set_config('request.headers',jsonb_build_object('x-report-generation',gen
 grant select on plan_actors to authenticated;
 set local role authenticated;
 do $$
-declare f plan_actors; item jsonb:=jsonb_build_object('period_type','day','period_start','2026-12-17','content','first'); old_token uuid; new_token uuid;
+declare f plan_actors; item jsonb:=jsonb_build_object('period_start','2026-12-17','period_end','2026-12-17','content','first'); old_token uuid; new_token uuid;
 begin
  select * into f from plan_actors;
  perform set_config('request.jwt.claim.sub',f.a::text,true);
