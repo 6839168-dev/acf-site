@@ -136,10 +136,61 @@ $("wordMode").onchange = wordMode;
 function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
+// Candidate personal plan entry uses the existing navigation and authenticated client.
+const planTab=document.createElement("button");
+planTab.id="planTab";
+planTab.type="button";
+planTab.hidden=true;
+planTab.textContent=({"zh-CN":"工作计划",en:"Work plans",es:"Planes de trabajo"})[language]||"工作计划";
+$("recordsTab").after(planTab);
+const planSection=document.createElement("section");
+planSection.id="planEntry";
+planSection.hidden=true;
+$("entry").after(planSection);
+const planLabels=({"zh-CN":["周期","日计划","周计划","月计划","日期","计划内容","保存草稿"],en:["Period","Daily plan","Weekly plan","Monthly plan","Date","Plan content","Save draft"],es:["Período","Plan diario","Plan semanal","Plan mensual","Fecha","Contenido del plan","Guardar borrador"]})[language]||["周期","日计划","周计划","月计划","日期","计划内容","保存草稿"];
+const planForm=document.createElement("form");
+const planKind=document.createElement("select");
+["day","week","month"].forEach((kind,i)=>planKind.add(new Option(planLabels[i+1],kind)));
+const planDate=document.createElement("input");
+planDate.type="date";planDate.required=true;
+const planContent=document.createElement("textarea");
+planContent.required=true;planContent.maxLength=10000;
+for(const [label,field] of [[planLabels[0],planKind],[planLabels[4],planDate],[planLabels[5],planContent]]){
+ const wrapper=document.createElement("label");wrapper.append(label,field);planForm.append(wrapper);
+}
+const planSave=document.createElement("button");
+planSave.type="submit";planSave.textContent=planLabels[6];planForm.append(planSave);
+planSection.append(planForm);
+function canonicalPlanDate(kind,date){
+ if(kind==="month")return date.slice(0,7)+"-01";
+ if(kind==="week"){const day=new Date(date+"T00:00:00Z").getUTCDay();return addDays(date,-((day+6)%7));}
+ return date;
+}
+let planSaveAttempt=null;
+planForm.onsubmit=safe(async()=>{
+ if(planSave.disabled||!me||planTab.hidden)return;
+ const item={period_type:planKind.value,period_start:canonicalPlanDate(planKind.value,planDate.value),content:planContent.value.trim()};
+ if(!item.content)return;
+ const payload=JSON.stringify(item);
+ if(!planSaveAttempt||planSaveAttempt.payload!==payload)planSaveAttempt={payload,id:crypto.randomUUID()};
+ planSave.disabled=true;
+ try{
+  check(await db.rpc("save_new_plan_draft",{request_id:planSaveAttempt.id,item}));
+  planSaveAttempt=null;planContent.value="";
+  msg(({"zh-CN":"草稿已保存",en:"Draft saved",es:"Borrador guardado"})[language]||"草稿已保存");
+ }finally{planSave.disabled=false;}
+});
+planTab.onclick=safe(async()=>{
+ if(!me||planTab.hidden)return;
+ if(!planDate.value)planDate.value=today();
+ view("planEntry",false);
+});
+
 function applyPersonalNavigation() {
   const manager = hasManagementRole();
   $("entryTab").hidden = manager && prefs.show_personal_functions !== true;
   $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
+  planTab.hidden = $("recordsTab").hidden;
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
@@ -247,7 +298,7 @@ function hasUnsavedSettings() {
 let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
-  const target=event.target.closest("#entryTab,#recordsTab,#teamTab,#adminTab,#preferencesTab,#logout");
+  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#teamTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay || !hasUnsavedSettings()) return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -274,11 +325,12 @@ window.addEventListener("beforeunload",event=>{
   event.returnValue="";
 });
 function view(id, refresh = true) {
-  for (const k of ["entry", "records", "admin", "preferences"])
+  for (const k of ["entry", "records", "planEntry", "admin", "preferences"])
     $(k).hidden = k !== id;
   for (const [k, v] of Object.entries({
     entryTab: "entry",
     recordsTab: "records",
+    planTab: "planEntry",
     teamTab: "team",
     adminTab: "admin",
   }))
