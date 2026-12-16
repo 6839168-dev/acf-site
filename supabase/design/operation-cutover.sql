@@ -119,3 +119,27 @@ alter table public.profiles
  drop column can_set_employee_status restrict,
  drop column can_view_team_reports restrict,
  drop column can_write restrict;
+
+-- Read-only preflight for permanent employee removal; no destructive RPC yet.
+create function public.employee_removal_preview(employee uuid)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+begin
+ if not acf_private.allowed('admin') or employee is null or employee=auth.uid()
+ or not exists(select 1 from public.profiles p where p.id=employee and not p.is_admin
+ and not exists(select 1 from acf_private.system_owner o where o.user_id=p.id))
+ then raise exception '无权完全删除该员工'; end if;
+ return jsonb_build_object(
+ 'reports',(select count(*) from public.work_reports where user_id=employee),
+ 'versions',(select count(*) from public.report_versions where user_id=employee),
+ 'drafts',(select count(*) from public.work_drafts where user_id=employee),
+ 'requests',(select count(*) from public.report_requests where user_id=employee),
+ 'tasks',(select count(*) from public.report_tasks where user_id=employee),
+ 'recycle',(select count(*) from public.report_recycle_bin where user_id=employee),
+ 'preferences',(select count(*) from public.user_preferences where user_id=employee),
+ 'other_report_versions',(select count(*) from public.report_versions where recorded_by=employee and user_id<>employee),
+ 'other_reviews',(select count(*) from public.report_requests where reviewed_by=employee and user_id<>employee),
+ 'other_tasks',(select count(*) from public.report_tasks where requested_by=employee and user_id<>employee),
+ 'other_deletions',(select count(*) from public.report_recycle_bin where deleted_by=employee and user_id<>employee));
+end $$;
+revoke all on function public.employee_removal_preview(uuid) from public,anon,authenticated;
+grant execute on function public.employee_removal_preview(uuid) to authenticated;
