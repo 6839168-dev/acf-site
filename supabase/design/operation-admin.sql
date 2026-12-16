@@ -34,7 +34,7 @@ begin
  insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
  values(auth.uid(),recipient,capability,enabled);
  end if;
-end $;
+end $$;
 create function acf_private.operation_provision_employee()
 returns trigger language plpgsql security definer set search_path='' as $$
 declare provision jsonb=new.raw_app_meta_data->'acf_provision';
