@@ -162,10 +162,6 @@ const planSave=document.createElement("button");
 planSave.type="submit";planSave.textContent=planLabels[6];planForm.append(planSave);
 planSection.append(planForm);
 function canonicalPlanDate(kind,date){return periodBounds(kind,date).start;}
- if(kind==="month")return date.slice(0,7)+"-01";
- if(kind==="week"){const day=new Date(date+"T00:00:00Z").getUTCDay();return addDays(date,-((day+6)%7));}
- return date;
-}
 
 const planDraftList=document.createElement("div");
 planSection.append(planDraftList);
