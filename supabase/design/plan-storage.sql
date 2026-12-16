@@ -234,3 +234,18 @@ begin
 end $plan_request$;
 revoke all on function public.request_plan_drafts(uuid[],integer,text) from public,anon;
 grant execute on function public.request_plan_drafts(uuid[],integer,text) to authenticated;
+
+-- Return only the current effective version of each personal plan in a bounded period.
+create function public.my_plan_versions(kind text, from_date date, to_date date)
+returns setof public.plan_versions
+language plpgsql stable security definer set search_path='' as $personal_plan$
+begin
+ if auth.uid() is null or not coalesce(acf_private.operation_allowed('can_write'),false) then raise exception '没有查看权限';end if;
+ if kind is null or kind not in ('day','week','month') or from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 then raise exception '查询日期范围无效';end if;
+ return query select distinct on (v.period_start) v.*
+ from public.plan_versions v
+ where v.user_id=auth.uid() and v.period_type=kind and v.period_start between from_date and to_date
+ order by v.period_start desc,v.revision desc;
+end $personal_plan$;
+revoke all on function public.my_plan_versions(text,date,date) from public,anon;
+grant execute on function public.my_plan_versions(text,date,date) to authenticated;
