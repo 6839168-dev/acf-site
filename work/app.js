@@ -923,6 +923,23 @@ function employeeDetails(card) {
   card.append(details);
   return details;
 }
+// Guard native disclosure changes before the browser closes an edited card.
+$("admin").addEventListener("click",safe(async event=>{
+  const summary=event.target.closest("summary");
+  if(!summary || !summary.closest("#admin")) return;
+  const target=summary.parentElement;
+  const current=[...$("admin").querySelectorAll("details[data-employee-editor][open]")].find(d=>d.hasUnsavedChanges?.());
+  if(!current) return;
+  const closes=target===current || (target.contains(current) && target.open) ||
+    (target.getAttribute("name")==="employee-management-editor" && target!==current) ||
+    (target.getAttribute("name")==="admin-settings" && !target.contains(current));
+  if(!closes) return;
+  event.preventDefault();
+  if(current.isSaving?.()) return;
+  if(!await askConfirm(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
+  current.open=false;
+  if(target!==current) target.open=!target.open;
+}));
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   panel.replaceChildren();
@@ -1135,6 +1152,9 @@ async function loadAdminContent() {
         accountActions.append(reset,retire);
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));
       }
+      details.dataset.employeeEditor="true";
+      details.hasUnsavedChanges=()=>saving || Object.entries(fields).some(([key,field])=>field.checked!==!!u[key]);
+      details.isSaving=()=>saving;
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
         // Native named details keeps employee editors mutually exclusive.
