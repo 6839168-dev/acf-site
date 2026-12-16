@@ -962,9 +962,6 @@ async function allById(query,column) {
     last=page[page.length-1][column];
   }
 }
-function memberIds(leader) {
-  return allById(()=>db.from("team_members").select("employee_id").eq("leader_id",leader),"employee_id");
-}
 let adminLoadPromise = null;
 async function loadAdmin() {
   view("admin");
@@ -1012,19 +1009,7 @@ async function loadAdminContent() {
       const a = employeeCard(u.display_name);
       if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));$("users").append(a);continue;}
       const summary = document.createElement("div");
-      summary.textContent =
-        (u.is_admin ? uiText("管理员") : u.is_leader ? uiText("领导") : uiText("员工")) +
-        " · " +
-        (u.active ? uiText("启用") : uiText("停用")) +
-        " · " +
-        [
-          u.can_write ? uiText("工作录入") : "",
-          (u.is_leader && u.can_view_team_reports) || u.is_admin ? uiText("团队报表") : "",
-          u.is_admin || (u.is_leader && u.can_manage_reports) ? uiText("报表管理") : "",
-          u.is_admin || (u.is_leader && u.can_approve_reports) ? uiText("报表审批") : "",
-        ]
-          .filter(Boolean)
-          .join(" / ");
+      summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
       if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
       const details = document.createElement("details");
