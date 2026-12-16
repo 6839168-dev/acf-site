@@ -1,4 +1,7 @@
 export const messages = {
+  "个人快捷词": ["Personal quick phrases","Frases rápidas personales"],
+  "常规设置": ["General settings","Configuración general"],
+  "显示个人工作及计划功能": ["Show personal work and planning features","Mostrar funciones personales de trabajo y planificación"],
   "混料": ["Mixing","Mezcla"],
   "磨粉": ["Grinding","Molienda"],
   "挤出": ["Extrusion","Extrusión"],

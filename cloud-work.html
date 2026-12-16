@@ -187,13 +187,17 @@
       <section id="preferences" hidden>
         <h3>个人设置</h3>
         <div id="personalIdentity"></div>
-        <form id="prefForm">
+        <form id="prefForm"><details><summary>常规设置</summary>
           <label
             >默认班次<select id="defaultShift">
               <option>日班</option>
               <option>夜班</option>
             </select></label
-          ><label
+           ><div id="navigationPreferences" hidden>
+            <h4>功能显示</h4>
+            <label class="navigationChoice"><input type="checkbox" id="showPersonalFunctions" /> <span>显示个人工作及计划功能</span></label>
+            <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
+          </div></details><details><summary>个人快捷词</summary><label
             >快捷词模式<select id="wordMode">
               <option value="default">使用系统默认</option>
               <option value="custom">个人自定义</option>
@@ -204,12 +208,7 @@
             ></textarea></label
           ><button type="button" id="copyWords" data-variant="neutral" class="secondary">
             复制系统默认词</button
-          ><div id="navigationPreferences" hidden>
-            <h4>功能显示</h4>
-            <label class="navigationChoice"><input type="checkbox" id="showPersonalFunctions" /> <span>显示个人工作及计划功能</span></label>
-            <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
-          </div><button>保存个人设置</button>
-        </form>
+           ></details><button>保存个人设置</button></form>
         <button id="changePassword" class="secondary">修改密码</button>
         <div class="personalActions">
           <a href="/">返回首页</a>
