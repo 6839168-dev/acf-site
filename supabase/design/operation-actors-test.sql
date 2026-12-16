@@ -136,6 +136,7 @@ begin
  insert into public.profiles(id,display_name) values(target,name);
  insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
  values(target,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
+ perform set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
  preview:=public.employee_removal_preview(target);
  if public.employee_removal_backup(target)->'preview' is distinct from preview then raise exception 'backup preview mismatch'; end if;
  if jsonb_array_length(public.employee_removal_backup(target)->'report_versions')<>1 then raise exception 'backup report missing'; end if;
