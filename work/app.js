@@ -1,5 +1,5 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
-import { factoryDate, addDays, isOverdue } from "./dates.js";
+import { factoryDate, addDays, isOverdue, periodBounds, defaultPeriod, isPlanOverdue } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
@@ -161,7 +161,7 @@ for(const [label,field] of [[planLabels[0],planKind],[planLabels[4],planDate],[p
 const planSave=document.createElement("button");
 planSave.type="submit";planSave.textContent=planLabels[6];planForm.append(planSave);
 planSection.append(planForm);
-function canonicalPlanDate(kind,date){
+function canonicalPlanDate(kind,date){return periodBounds(kind,date).start;}
  if(kind==="month")return date.slice(0,7)+"-01";
  if(kind==="week"){const day=new Date(date+"T00:00:00Z").getUTCDay();return addDays(date,-((day+6)%7));}
  return date;
@@ -236,7 +236,7 @@ async function refreshPersonalPlans(){
  }
 }
 personalPlanMonth.onchange=safe(refreshPersonalPlans);
-planKind.onchange=safe(refreshPersonalPlans);
+planKind.onchange=safe(async()=>{planDate.value=defaultPeriod(planKind.value,today()).start;await refreshPersonalPlans();});
 let planDraftSeq=0;
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
 async function refreshPlanDrafts(){
@@ -281,11 +281,7 @@ async function refreshPlanDrafts(){
   const submit=document.createElement("button");
   submit.type="button";
   const first=group[0];
-  const periodEnd=first.period_type==="day"?first.period_start:first.period_type==="week"?addDays(first.period_start,6):(()=>{
-   const [y,m]=first.period_start.split("-").map(Number);
-   return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
-  })();
-  const late=periodEnd<today();
+  const late=isPlanOverdue(first.period_type,first.period_start,today());
   submit.textContent=late?planWord("申请补交","Request late submission","Solicitar entrega tardía"):planWord("提交计划","Submit plan","Enviar plan");
   submit.onclick=safe(async()=>{
    if(submit.disabled)return;
@@ -293,6 +289,7 @@ async function refreshPlanDrafts(){
    try{
     if(!await askConfirm(late?planWord("将本周期草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"):planWord("提交本周期全部草稿？提交后不能直接修改。","Submit all drafts for this period? Changes require approval.","¿Enviar todos los borradores del período? Los cambios requieren aprobación.")))return;
     const tokens=group.map(d=>d.change_token);
+    if(late!==isPlanOverdue(first.period_type,first.period_start,today())){await refreshPlanDrafts();msg(planWord("日期已变化，请重新确认","Date changed; please confirm again","La fecha cambió; confirme de nuevo"));return;}
     if(late){
      const versions=check(await db.rpc("my_plan_versions",{kind:first.period_type,from_date:first.period_start,to_date:first.period_start}));
      check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions[0]?.revision||0}));
@@ -328,7 +325,7 @@ planForm.onsubmit=safe(async()=>{
 });
 planTab.onclick=safe(async()=>{
  if(!me?.active||planTab.hidden)return;
- if(!planDate.value)planDate.value=today();
+ if(!planDate.value)planDate.value=defaultPeriod(planKind.value,today()).start;
  view("planEntry",false);
  if(!personalPlanMonth.value)personalPlanMonth.value=today().slice(0,7);
  await refreshPlanDrafts();
