@@ -205,6 +205,32 @@ async function refreshPlanDrafts(){
    });
    row.append(editButton,remove);card.append(row);
   }
+  const submit=document.createElement("button");
+  submit.type="button";
+  const first=group[0];
+  const periodEnd=first.period_type==="day"?first.period_start:first.period_type==="week"?addDays(first.period_start,6):(()=>{
+   const [y,m]=first.period_start.split("-").map(Number);
+   return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
+  })();
+  const late=periodEnd<today();
+  submit.textContent=late?planWord("申请补交","Request late submission","Solicitar entrega tardía"):planWord("提交计划","Submit plan","Enviar plan");
+  submit.onclick=safe(async()=>{
+   if(submit.disabled)return;
+   submit.disabled=true;
+   try{
+    if(!await askConfirm(late?planWord("将本周期草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"):planWord("提交本周期全部草稿？提交后不能直接修改。","Submit all drafts for this period? Changes require approval.","¿Enviar todos los borradores del período? Los cambios requieren aprobación.")))return;
+    const tokens=group.map(d=>d.change_token);
+    if(late){
+     const versions=check(await db.rpc("my_plan_versions",{kind:first.period_type,from_date:first.period_start,to_date:first.period_start}));
+     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions[0]?.revision||0}));
+    }else{
+     check(await db.rpc("submit_plan_drafts",{tokens}));
+    }
+    await refreshPlanDrafts();
+    msg(late?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
+   }finally{submit.disabled=false;}
+  });
+  card.append(submit);
   planDraftList.append(card);
  }
 }
