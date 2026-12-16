@@ -259,6 +259,42 @@ begin
 end $multi_range_review$;
 reset role;
 
+-- Result acknowledgment does not dismiss the request or affect another employee.
+set local role authenticated;
+do $plan_read_test$
+declare f plan_review_actors; req uuid; pending_id uuid; n bigint; stamp timestamptz;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ n:=public.my_plan_result_count();
+ if n<2 or (select count(*) from public.my_unread_plan_results())<>n then raise exception 'unread count mismatch';end if;
+ select id into strict req from public.my_unread_plan_results() where period_start=f.d+10 and status='approved';
+ select id into strict pending_id from public.my_plan_requests('pending');
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ if exists(select 1 from public.my_unread_plan_results()) then raise exception 'foreign unread result exposed';end if;
+ begin
+  perform public.read_plan_result(req);
+  raise exception 'foreign acknowledgment accepted';
+ exception when raise_exception then if sqlerrm<>'没有可阅读的审批结果' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ begin
+  perform public.read_plan_result(pending_id);
+  raise exception 'pending acknowledgment accepted';
+ exception when raise_exception then if sqlerrm<>'没有可阅读的审批结果' then raise;end if;end;
+ if public.my_plan_result_count()<>n then raise exception 'viewing or failed acknowledgment changed unread count';end if;
+ perform public.read_plan_result(req);
+ select result_read_at into strict stamp from public.my_plan_requests('approved') where id=req;
+ if stamp is null then raise exception 'read timestamp missing';end if;
+ perform public.read_plan_result(req);
+ if not exists(select 1 from public.my_plan_requests('approved') where id=req and result_read_at=stamp and applicant_hidden_at is null) then raise exception 'acknowledgment changed history';end if;
+ if public.my_plan_result_count()<>n-1 or exists(select 1 from public.my_unread_plan_results() where id=req) then raise exception 'read reminder not removed';end if;
+ perform public.dismiss_plan_result(req);
+ if public.my_plan_result_count()<>n-1 or exists(select 1 from public.my_plan_requests() where id=req) then raise exception 'read result dismissal mismatch';end if;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ if not exists(select 1 from public.team_plan_requests('approved',f.employee) where id=req) then raise exception 'applicant acknowledgment or dismissal affected reviewer';end if;
+end $plan_read_test$;
+reset role;
+
 update public.profiles set active=false where id=(select employee from plan_review_actors);
 set local role authenticated;
 do $disabled_query_test$
