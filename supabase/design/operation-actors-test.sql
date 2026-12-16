@@ -30,6 +30,17 @@ begin
  perform public.set_operation_grant(t.staff,'can_view_team_reports',false);
  perform set_config('request.jwt.claim.sub',t.staff::text,true);
  if acf_private.operation_allowed('can_view_team_reports') then raise exception 'revocation failed'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ perform public.set_operation_grant(t.staff,'can_view_team_reports',true);
+ perform public.set_operation_grant(t.staff,'can_view_team_reports',true);
+ update public.profiles set active=false where id=t.staff;
+ perform set_config('request.jwt.claim.sub',t.staff::text,true);
+ if acf_private.operation_allowed('can_write') or acf_private.operation_allowed('can_view_team_reports') then raise exception 'inactive access leaked'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ update public.profiles set active=true where id=t.staff;
+ update public.profiles set is_leader=true where id=t.staff;
+ if exists(select 1 from acf_private.operation_grants where holder=t.staff) then raise exception 'role change retained grants'; end if;
+ if (select count(*) from acf_private.operation_grant_audit where recipient=t.staff and permission='can_view_team_reports')<>4 then raise exception 'incorrect grant audit count'; end if;
  if acf_private.fixed_operation('admin','unknown') then raise exception 'unknown admin capability'; end if;
 end $$;
 rollback;

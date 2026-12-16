@@ -60,3 +60,21 @@ language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.list_operation_grants() from public,anon,authenticated;
 grant execute on function public.list_operation_grants() to authenticated;
+
+-- Role changes invalidate extra grants; status changes alone retain grants,
+-- but inactive accounts cannot exercise them.
+create function acf_private.review_operation_grants_on_role_change()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+ if old.is_leader is distinct from new.is_leader or old.is_admin is distinct from new.is_admin then
+   with removed as (
+     delete from acf_private.operation_grants where holder=new.id returning permission
+   )
+   insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+   select coalesce(auth.uid(),new.id),new.id,permission,false from removed;
+ end if;
+ return new;
+end $$;
+revoke all on function acf_private.review_operation_grants_on_role_change() from public,anon,authenticated;
+create trigger review_operation_grants_on_role_change after update of is_leader,is_admin on public.profiles
+ for each row execute function acf_private.review_operation_grants_on_role_change();
