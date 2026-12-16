@@ -35,3 +35,8 @@ create trigger provision_acf_employee_on_metadata after update of raw_app_meta_d
  execute function acf_private.operation_provision_employee();
 -- Legacy grant APIs must not remain usable after cutover.
 revoke execute on function public.set_report_delegation(uuid,uuid,text,boolean),public.save_report_template(text,text[]) from authenticated,anon,public;
+
+-- Replace direct team membership dependency in profile visibility.
+drop policy profile_team_read on public.profiles;
+create policy profile_team_read on public.profiles for select to authenticated
+ using (acf_private.operation_allowed('can_view_team_reports'));
