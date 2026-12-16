@@ -236,6 +236,29 @@ begin
  if (select count(*) from acf_private.plan_review_dismissals)<>4 then raise exception 'review dismissal records mismatch';end if;
 end $review_history_test$;
 
+set local role authenticated;
+do $multi_range_review$
+declare f plan_review_actors; a date; b date; tokens uuid[]; req uuid;
+begin
+ select * into f from plan_review_actors;
+ a:=f.d+10;b:=a+4;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',a,'period_end',b,'content','original multi-day'));
+ select array_agg(change_token) into tokens from public.my_plan_drafts() where period_start=a and period_end=b;
+ perform public.submit_plan_drafts(tokens);
+ req:=public.request_plan_change(a,b,1,'[{"content":"revised multi-day"}]');
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ perform public.decide_plan_request(req,'returned','revise again');
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ if not exists(select 1 from public.my_plan_versions(a,b) where period_start=a and period_end=b and revision=1 and items->0->>'content'='original multi-day') then raise exception 'return changed effective range';end if;
+ req:=public.request_plan_change(a,b,1,'[{"content":"approved multi-day"}]');
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ perform public.decide_plan_request(req,'approved',null);
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ if not exists(select 1 from public.my_plan_versions(a+2,a+2) where period_start=a and period_end=b and revision=2 and items->0->>'content'='approved multi-day') then raise exception 'approved range revision missing';end if;
+end $multi_range_review$;
+reset role;
+
 update public.profiles set active=false where id=(select employee from plan_review_actors);
 set local role authenticated;
 do $disabled_query_test$
