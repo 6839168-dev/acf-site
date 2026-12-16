@@ -1,0 +1,33 @@
+-- Isolated cutover candidate. Not a production migration.
+create or replace function acf_private.allowed(flag text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select coalesce((select p.active and case flag
+ when 'active' then true when 'write' then true
+ when 'admin' then p.is_admin or exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
+ when 'leader' then p.is_leader or p.is_admin or exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
+ else false end from public.profiles p where p.id=auth.uid()),false)
+$$;
+create or replace function acf_private.report_access(capability text,subject uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select case when capability in ('can_rename_accounts','can_rename_employees','can_reset_passwords','can_set_employee_status','can_retire_accounts')
+ then acf_private.operation_identity_access(capability,subject)
+ else acf_private.operation_report_access(capability,subject) end
+$$;
+create or replace function acf_private.settings_access(capability text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select acf_private.operation_allowed(capability)
+$$;
+create or replace function acf_private.can_review(employee uuid)
+returns boolean language sql stable security definer set search_path='' as $$
+ select acf_private.operation_can_review(employee)
+$$;
+create or replace function public.my_report_capabilities()
+returns setof text language sql stable security definer set search_path='' as $$
+ select k from unnest(array['can_write','can_view_team_reports','can_export_reports','can_approve_reports','can_assign_tasks','can_manage_reports','can_restore_reports','can_read_logs','can_purge_reports','can_rename_accounts','can_rename_employees','can_reset_passwords','can_set_employee_status','can_retire_accounts','can_create_employees','can_set_deadline','can_edit_catalog','can_clean_test_data','can_publish_arrangements','can_publish_notices']) k
+ where acf_private.operation_allowed(k)
+$$;
+drop trigger provision_acf_employee on auth.users;
+create trigger provision_acf_employee after insert on auth.users for each row
+ when(new.raw_app_meta_data ? 'acf_provision') execute function acf_private.operation_provision_employee();
+-- Legacy grant APIs must not remain usable after cutover.
+revoke execute on function public.set_report_delegation(uuid,uuid,text,boolean),public.save_report_template(text,text[]) from authenticated,anon,public;
