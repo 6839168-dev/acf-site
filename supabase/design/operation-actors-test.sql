@@ -1,0 +1,35 @@
+begin;
+create temporary table actors(admin uuid,leader uuid,staff uuid,subject uuid);
+insert into actors select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid();
+insert into auth.users(id,email)
+ select id,encode(sha256(id::text::bytea),'hex')||'@login.acf.invalid'
+ from actors cross join lateral unnest(array[admin,leader,staff,subject]) id;
+insert into public.profiles(id,display_name,is_admin,is_leader,active)
+ select id,'QA-'||id::text,id=admin,id=leader,true
+ from actors cross join lateral unnest(array[admin,leader,staff,subject]) id;
+do $$
+declare t actors;
+begin
+ select * into t from actors;
+ perform set_config('request.jwt.claim.sub',t.staff::text,true);
+ if not acf_private.operation_allowed('can_write') then raise exception 'staff write missing'; end if;
+ if acf_private.operation_report_access('can_view_team_reports',t.subject) then raise exception 'staff view leaked'; end if;
+ perform set_config('request.jwt.claim.sub',t.leader::text,true);
+ if not acf_private.operation_report_access('can_view_team_reports',t.subject) then raise exception 'leader requires team'; end if;
+ if acf_private.operation_can_review(t.leader) then raise exception 'self review allowed'; end if;
+ if not acf_private.operation_can_review(t.subject) then raise exception 'leader review missing'; end if;
+ if acf_private.operation_identity_access('can_rename_accounts',t.admin) then raise exception 'leader can rename admin'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ perform public.set_operation_grant(t.staff,'can_view_team_reports',true);
+ perform public.set_operation_grant(t.staff,'can_rename_accounts',true);
+ perform set_config('request.jwt.claim.sub',t.staff::text,true);
+ if not acf_private.operation_report_access('can_view_team_reports',t.subject) then raise exception 'grant missing'; end if;
+ if acf_private.operation_identity_access('can_rename_accounts',t.subject) then raise exception 'staff identity access leaked'; end if;
+ if acf_private.operation_allowed('can_export_reports') then raise exception 'export grant leaked'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ perform public.set_operation_grant(t.staff,'can_view_team_reports',false);
+ perform set_config('request.jwt.claim.sub',t.staff::text,true);
+ if acf_private.operation_allowed('can_view_team_reports') then raise exception 'revocation failed'; end if;
+ if acf_private.fixed_operation('admin','unknown') then raise exception 'unknown admin capability'; end if;
+end $$;
+rollback;
