@@ -33,4 +33,24 @@ begin
  if (select count(*) from public.plan_versions)<>2 or (select jsonb_array_length(items) from public.plan_versions where revision=2)<>3 then raise exception 'append version mismatch';end if;
  if (select jsonb_array_length(items) from public.plan_versions where revision=1)<>2 then raise exception 'original version changed';end if;
 end $$;
+ 
+set local role authenticated;
+do $range_test$
+declare f plan_submit_actor; a date; b date; tokens uuid[];
+begin
+ select * into f from plan_submit_actor;
+ perform set_config('request.jwt.claim.sub',f.id::text,true);
+ a:=make_date(extract(year from f.d)::integer+1,12,30);
+ b:=a+4;
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',a,'period_end',b,'content','cross year one'));
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',a,'period_end',b,'content','cross year two'));
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',a+1,'period_end',b+1,'content','overlapping range'));
+ select array_agg(change_token) into tokens from public.my_plan_drafts() where period_start>=a;
+ if public.submit_plan_drafts(tokens)<>3 then raise exception 'range submission count mismatch';end if;
+ if (select count(*) from public.my_plan_versions(a+2,a+2))<>2 then raise exception 'overlap query mismatch';end if;
+ if (select jsonb_array_length(items) from public.my_plan_versions(a,a) where period_start=a and period_end=b)<>2 then raise exception 'same range grouping mismatch';end if;
+ if (select count(*) from public.my_plan_versions(b+1,b+1))<>1 then raise exception 'inclusive end query mismatch';end if;
+ if exists(select 1 from public.my_plan_versions(b+2,b+2)) then raise exception 'nonoverlap query mismatch';end if;
+end $range_test$;
+reset role;
 rollback;
