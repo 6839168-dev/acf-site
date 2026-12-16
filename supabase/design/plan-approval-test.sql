@@ -37,7 +37,7 @@ end $$;
 
 -- A newer direct submission must not be overwritten by an older pending change.
 set local role authenticated;
-do $$
+do $plan_test$
 declare f plan_review_actors; req uuid; token uuid; draft uuid; future_day date;
 begin
  select * into f from plan_review_actors;
@@ -58,13 +58,13 @@ begin
   if sqlerrm<>'计划已变化，请退回申请' then raise;end if;
  end;
  perform public.decide_plan_request(req,'returned','stale version');
-end $;
+end $plan_test$;
 reset role;
-do $$
+do $plan_test$
 begin
  if not exists(select 1 from public.plan_versions where revision=2 and items='[{"content":"first"},{"content":"new submission"}]'::jsonb) then raise exception 'newer plan lost';end if;
  if exists(select 1 from public.plan_versions where revision>2) then raise exception 'stale approval created version';end if;
  if not exists(select 1 from public.plan_requests where status='returned' and review_note='stale version') then raise exception 'stale request not returned';end if;
-end $;
+end $plan_test$;
 
 rollback;
