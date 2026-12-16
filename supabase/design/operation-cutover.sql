@@ -143,3 +143,17 @@ begin
 end $$;
 revoke all on function public.employee_removal_preview(uuid) from public,anon,authenticated;
 grant execute on function public.employee_removal_preview(uuid) to authenticated;
+
+-- Preflight must also expose dependencies that cannot safely be deleted.
+create function public.employee_removal_check(employee uuid, expected jsonb)
+returns jsonb language plpgsql stable security definer set search_path='' as $$
+declare current_preview jsonb;
+begin
+ current_preview:=public.employee_removal_preview(employee);
+ if expected is distinct from current_preview then
+  raise exception '员工数据已变化，请重新检查并备份';
+ end if;
+ return current_preview;
+end $$;
+revoke all on function public.employee_removal_check(uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.employee_removal_check(uuid,jsonb) to authenticated;
