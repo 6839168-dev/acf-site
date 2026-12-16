@@ -93,6 +93,21 @@ begin
  perform public.set_operation_grant(created,'can_view_team_reports',true);
  insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
  values(created,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',created,now());
+ if (public.employee_removal_preview(created)->>'reports')::integer <> 1 then raise exception 'removal preview report count incorrect'; end if;
+ perform set_config('request.jwt.claim.sub',t.leader::text,true);
+ begin
+  perform public.employee_removal_preview(created);
+  raise exception 'leader accessed removal preview';
+ exception when others then
+  if sqlerrm <> '无权完全删除该员工' then raise; end if;
+ end;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
+ begin
+  perform public.employee_removal_preview(t.admin);
+  raise exception 'admin self removal preview allowed';
+ exception when others then
+  if sqlerrm <> '无权完全删除该员工' then raise; end if;
+ end;
  perform public.retire_employee_account(created,'删除账号');
  if not exists(select 1 from public.work_reports where user_id=created and revision=1) then raise exception 'retired report missing'; end if;
  if exists(select 1 from auth.users where id=created) then raise exception 'retired login remains'; end if;
