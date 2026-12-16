@@ -2331,7 +2331,9 @@ async function editDelegations(destination) {
     panel.append(line);
   }
 }
-async function assignTasks() {
+async function assignTasks(business="work") {
+  if(!me||!teamPermission("can_assign_tasks"))return;
+  const owner=me.id;
   const employees=node("fieldset");
   employees.className="reminderEmployees";
   employees.append(node("legend",uiText("选择员工（可多选）")));
@@ -2344,6 +2346,7 @@ async function assignTasks() {
       label.append(field,node("span",person.display_name));
       employees.append(label);checks.push(field);
     }
+    if(me?.id!==owner||activeRecordAction!=="assign")return;
     if(page.length<500) break;
   }
   if(!checks.length){
@@ -2356,6 +2359,14 @@ async function assignTasks() {
   dates.className = "reminderDates";
   const reason = reasonField(uiText("要求修改或补交原因"));
   const dateInputs = () => [...dates.querySelectorAll("input")];
+  const initialRange=defaultWorkPlanRange(today());
+  const initialDay=today();
+  const isPlan=business==="plan";
+  const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:planWord("催办","Reminders","Recordatorios"),onSelect:safe(async key=>{
+    if(key===business||!await form.canLeave())return;
+    await assignTasks(key);
+  })});
+  businessSwitch.select(business);
   let sending = false, sent = false;
   const cancel = action(uiText("取消"), async () => {
     if (!(await form.canLeave())) return;
@@ -2366,10 +2377,12 @@ async function assignTasks() {
     const chosen = checks.filter(field=>field.checked).map(field=>field.value);
     const inputs = dateInputs(), values = inputs.map(input=>input.value);
     if (!chosen.length || !inputs.every(input=>input.reportValidity())) return;
-    if (new Set(values).size !== values.length) throw Error(uiText("日期不能重复"));
+    if (!isPlan && new Set(values).size !== values.length) throw Error(uiText("日期不能重复"));
+    if(isPlan)workPlanRange(values[0],values[1]);
     sending = true;
     try {
-      check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
+      if(isPlan)check(await db.rpc("assign_plan_tasks",{employees:chosen,starts:values[0],ends:values[1],reason:reason.value}));
+      else check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
       sent = true;
       await openRecords(true);
       msg(uiText("已通知员工"));
@@ -2377,7 +2390,7 @@ async function assignTasks() {
   }, "primary");
   function sync() {
     const inputs = dateInputs(), values = inputs.map(input=>input.value);
-    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || new Set(values).size!==values.length;
+    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : new Set(values).size!==values.length);
     dates.querySelectorAll("button").forEach(button=>button.hidden=inputs.length===1);
   }
   function addDate() {
@@ -2390,13 +2403,27 @@ async function assignTasks() {
     remove.setAttribute("aria-label",uiText("移除日期"));
     row.append(input,remove); dates.append(row); sync();
   }
-  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||dateInputs().length>1||dateInputs().some(input=>input.value!==today())) || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
+  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay))) || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
   const actions=node("div"); actions.className="reminderActions"; actions.append(cancel,submit);
-  form.append(employees,hint,dates,action(uiText("增加日期"),addDate),reason,actions);
-  panel.replaceChildren(form); addDate();
+  form.append(businessSwitch.root,employees,hint,dates);
+  if(isPlan){
+    hint.textContent=planWord("选择要求修改或补交的计划日期范围","Choose the plan date range","Seleccione el intervalo del plan");
+    dates.classList.add("dateQueryRange");
+    const start=node("input"),end=node("input");
+    for(const [field,label] of [[start,planWord("开始日期","Start date","Fecha de inicio")],[end,planWord("结束日期","End date","Fecha de fin")]]){
+      field.type="date";field.required=true;field.value=initialRange.start;
+      const wrapper=node("label",label);wrapper.append(field);dates.append(wrapper);
+    }
+    function syncRange(){end.min=start.value;if(start.value&&(!end.value||end.value<start.value))end.value=start.value;sync();}
+    start.onchange=end.onchange=syncRange;start.oninput=end.oninput=sync;
+    syncRange();
+  }else{
+    form.append(action(uiText("增加日期"),addDate));addDate();
+  }
+  form.append(reason,actions);panel.replaceChildren(form);sync();
 }
 let activeRecordAction = "";
 function setTeamDisclosure(expanded) {
