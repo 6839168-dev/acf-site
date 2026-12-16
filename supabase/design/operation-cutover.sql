@@ -129,6 +129,15 @@ begin
  and not exists(select 1 from acf_private.system_owner o where o.user_id=p.id))
  then raise exception '无权完全删除该员工'; end if;
  return jsonb_build_object(
+ 'fingerprint',encode(sha256(convert_to(jsonb_build_array(
+ (select to_jsonb(p) from public.profiles p where p.id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_versions x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.work_drafts x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_requests x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_tasks x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.report_recycle_bin x where x.user_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.user_preferences x where x.user_id=employee)
+ )::text,'UTF8')),'hex'),
  'reports',(select count(*) from public.work_reports where user_id=employee),
  'versions',(select count(*) from public.report_versions where user_id=employee),
  'drafts',(select count(*) from public.work_drafts where user_id=employee),
