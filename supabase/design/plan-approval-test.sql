@@ -11,8 +11,8 @@ declare f plan_review_actors; req uuid; proposed jsonb:='[{"content":"late plan"
 begin
  select * into f from plan_review_actors;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- req:=public.request_plan_change('day',f.d,0,proposed);
- begin perform public.request_plan_change('day',f.d,0,proposed);raise exception 'duplicate request accepted';
+ req:=public.request_plan_change(f.d,f.d,0,proposed);
+ begin perform public.request_plan_change(f.d,f.d,0,proposed);raise exception 'duplicate request accepted';
  exception when raise_exception then if sqlerrm<>'已有待审批申请' then raise;end if;end;
  begin perform public.decide_plan_request(req,'approved');raise exception 'self approval accepted';
  exception when raise_exception then if sqlerrm<>'没有审批权限' then raise;end if;end;
@@ -24,7 +24,7 @@ begin
  begin perform public.decide_plan_request(req,'approved');raise exception 'duplicate approval accepted';
  exception when raise_exception then if sqlerrm<>'申请已处理' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- req:=public.request_plan_change('day',f.d,1,'[{"content":"changed"}]');
+ req:=public.request_plan_change(f.d,f.d,1,'[{"content":"changed"}]');
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  perform public.decide_plan_request(req,'returned','test return');
 end $$;
@@ -43,11 +43,11 @@ begin
  select * into f from plan_review_actors;
  future_day:=f.d+2;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',future_day,'content','first'));
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',future_day,'period_end',future_day,'content','first'));
  select change_token into strict token from public.my_plan_drafts() where id=draft;
  perform public.submit_plan_drafts(array[token]);
- req:=public.request_plan_change('day',future_day,1,'[{"content":"old proposed change"}]');
- draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',future_day,'content','new submission'));
+ req:=public.request_plan_change(future_day,future_day,1,'[{"content":"old proposed change"}]');
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',future_day,'period_end',future_day,'content','new submission'));
  select change_token into strict token from public.my_plan_drafts() where id=draft;
  perform public.submit_plan_drafts(array[token]);
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
@@ -76,7 +76,7 @@ begin
  select * into f from plan_review_actors;
  late_day:=f.d-1;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',late_day,'content','late draft'));
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',late_day,'period_end',late_day,'content','late draft'));
  select change_token into strict token from public.my_plan_drafts() where id=draft;
  perform set_config('request.jwt.claim.sub',f.outsider::text,true);
  begin
@@ -95,7 +95,7 @@ begin
  if not exists(select 1 from public.my_plan_drafts() where id=draft and change_token=token) then raise exception 'failed conversion lost draft';end if;
  req:=public.request_plan_drafts(array[token],0,'late reason');
  if exists(select 1 from public.my_plan_drafts() where id=draft) then raise exception 'converted draft remains';end if;
- other_draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',late_day,'content','second draft'));
+ other_draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',late_day,'period_end',late_day,'content','second draft'));
  select change_token into strict other_token from public.my_plan_drafts() where id=other_draft;
  begin
   perform public.request_plan_drafts(array[other_token],0);
@@ -120,8 +120,8 @@ declare f plan_review_actors; a uuid; b uuid; ta uuid; tb uuid;
 begin
  select * into f from plan_review_actors;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- a:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',f.d+3,'content','normal draft'));
- b:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',f.d-3,'content','older draft'));
+ a:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d+3,'period_end',f.d+3,'content','normal draft'));
+ b:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',f.d-3,'period_end',f.d-3,'content','older draft'));
  select change_token into strict ta from public.my_plan_drafts() where id=a;
  select change_token into strict tb from public.my_plan_drafts() where id=b;
  begin
@@ -146,20 +146,19 @@ declare f plan_review_actors;
 begin
  select * into f from plan_review_actors;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
- if (select count(*) from public.my_plan_versions('day',f.d-3,f.d+3))<>3 then raise exception 'personal latest version count mismatch';end if;
- if not exists(select 1 from public.my_plan_versions('day',f.d+2,f.d+2) where revision=2) then raise exception 'personal latest revision missing';end if;
- if exists(select 1 from public.my_plan_versions('week',f.d-3,f.d+3)) then raise exception 'period filter failed';end if;
+ if (select count(*) from public.my_plan_versions(f.d-3,f.d+3))<>3 then raise exception 'personal latest version count mismatch';end if;
+ if not exists(select 1 from public.my_plan_versions(f.d+2,f.d+2) where revision=2) then raise exception 'personal latest revision missing';end if;
  begin
-  perform public.team_plan_versions('day',f.d-3,f.d+3);
+  perform public.team_plan_versions(f.d-3,f.d+3);
   raise exception 'employee team access accepted';
  exception when raise_exception then if sqlerrm<>'没有查看权限' then raise;end if;end;
  perform set_config('request.jwt.claim.sub',f.outsider::text,true);
- if exists(select 1 from public.my_plan_versions('day',f.d-3,f.d+3)) then raise exception 'foreign personal plan exposed';end if;
+ if exists(select 1 from public.my_plan_versions(f.d-3,f.d+3)) then raise exception 'foreign personal plan exposed';end if;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
- if (select count(*) from public.team_plan_versions('day',f.d-3,f.d+3,f.employee))<>3 then raise exception 'team latest version count mismatch';end if;
- if exists(select 1 from public.team_plan_versions('day',f.d-3,f.d+3,f.outsider)) then raise exception 'team employee filter failed';end if;
- if (select count(*) from public.team_plan_versions('day',f.d-3,f.d+3,f.employee,1,1))<>1 then raise exception 'team pagination failed';end if;
- if not exists(select 1 from public.team_plan_versions('day',f.d-3,f.d+3,f.employee,1,1) where period_start=f.d+2 and revision=2) then raise exception 'team pagination ordering failed';end if;
+ if (select count(*) from public.team_plan_versions(f.d-3,f.d+3,f.employee))<>3 then raise exception 'team latest version count mismatch';end if;
+ if exists(select 1 from public.team_plan_versions(f.d-3,f.d+3,f.outsider)) then raise exception 'team employee filter failed';end if;
+ if (select count(*) from public.team_plan_versions(f.d-3,f.d+3,f.employee,1,1))<>1 then raise exception 'team pagination failed';end if;
+ if not exists(select 1 from public.team_plan_versions(f.d-3,f.d+3,f.employee,1,1) where period_start=f.d+2 and revision=2) then raise exception 'team pagination ordering failed';end if;
 end $query_test$;
 reset role;
 
@@ -173,7 +172,7 @@ begin
  select id into strict req from public.my_plan_requests('approved');
  before_count:=public.my_plan_result_count();
  if before_count<>4 then raise exception 'initial result count mismatch';end if;
- pending_id:=public.request_plan_change('day',f.d,1,'[{"content":"pending test"}]');
+ pending_id:=public.request_plan_change(f.d,f.d,1,'[{"content":"pending test"}]');
  begin
   perform public.dismiss_plan_result(pending_id);
   raise exception 'pending request dismissed';
@@ -245,7 +244,7 @@ begin
  select * into f from plan_review_actors;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  begin
-  perform public.my_plan_versions('day',f.d-3,f.d+3);
+  perform public.my_plan_versions(f.d-3,f.d+3);
   raise exception 'disabled personal access accepted';
  exception when raise_exception then if sqlerrm<>'没有查看权限' then raise;end if;end;
 end $disabled_query_test$;
