@@ -51,10 +51,13 @@ begin
  if exists(select from public.work_drafts) or exists(select from public.report_requests where id=req) or exists(select from public.work_reports where user_id=f.employee) then raise exception 'outsider read';end if;
  begin perform public.decide_report_request(req,'approved');raise exception 'outsider approved';
  exception when raise_exception then if sqlerrm<>'无权处理申请' then raise;end if;end;
+ if exists(select from public.exportable_work_reports() where user_id=f.employee) then raise exception 'unauthorized team export';end if;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
+ if not exists(select from public.exportable_work_reports() where user_id=f.employee) then raise exception 'admin export missing';end if;
  if exists(select from public.work_drafts) then raise exception 'admin draft read';end if;
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  if exists(select from public.work_drafts) then raise exception 'leader draft read';end if;
+ if not exists(select from public.exportable_work_reports() where user_id=f.employee) then raise exception 'leader export missing';end if;
  perform public.assign_report_tasks(f.employee,array[f.d,f.d-3],null);
  perform public.decide_report_request(req,'returned',null);
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
