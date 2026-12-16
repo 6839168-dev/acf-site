@@ -2128,6 +2128,40 @@ async function applications(review, filter = "", requestId = null) {
         ),
       );
   }
+  if(!requestId && current()){
+    const planQueue=node("div");
+    planQueue.append(node("h3",planWord("工作计划申请","Work plan requests","Solicitudes de planes")));
+    panel.append(planQueue);
+    const plans=[];
+    for(let offset=0;;offset+=100){
+      const page=check(await db.rpc(review?"team_plan_requests":"my_plan_requests",{status_filter:review?"pending":filter||null,page_size:100,page_offset:offset}));
+      if(!current())return;
+      plans.push(...page);if(page.length<100)break;
+    }
+    if(!plans.length)planQueue.append(node("p",uiText("暂无申请")));
+    for(const q of plans){
+      const card=node("div");card.className="workflowCard";
+      const details=node("details"),summary=node("summary");
+      summary.textContent=[names[q.user_id]||me.display_name,fmtDate(q.period_start),planLabels[["day","week","month"].indexOf(q.period_type)+1],requestStates[q.status]||q.status].join(" · ");
+      details.append(summary,renderPlanComparison(q));
+      if(q.reason)details.append(node("p",uiText("原因：")+q.reason));
+      if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
+      if(review&&q.status==="pending"){
+        const reason=reasonField(uiText("退回原因"));
+        let busy=false;
+        const decide=async(decision)=>{
+          if(busy)return;busy=true;
+          try{
+            if(!await askConfirm(uiText(decision==="approved"?"同意":"退回")))return;
+            check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:decision==="returned"?reason.value:null}));
+            await applications(true);await pending();
+          }finally{busy=false;}
+        };
+        details.append(action(uiText("同意"),()=>decide("approved"),"success"),reason,action(uiText("退回"),()=>decide("returned"),"danger"));
+      }
+      card.append(details);planQueue.append(card);
+    }
+  }
 }
 async function loadEmployeeNames(activeEmployeesOnly = false) {
   const people = [];
