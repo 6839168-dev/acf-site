@@ -200,6 +200,43 @@ begin
 end $reminder_test$;
 reset role;
 
+
+-- Clearing reviewer queues is private to each reviewer and preserves pending work.
+update public.profiles set is_leader=true where id=(select outsider from plan_review_actors);
+set local role authenticated;
+do $review_dismiss_test$
+declare f plan_review_actors; req uuid; pending_id uuid;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ select id into strict req from public.team_plan_requests('approved',f.employee);
+ select id into strict pending_id from public.team_plan_requests('pending',f.employee);
+ begin
+  perform public.dismiss_plan_review(pending_id);
+  raise exception 'pending review dismissed';
+ exception when raise_exception then if sqlerrm<>'没有可清除的审批结果' then raise;end if;end;
+ perform public.dismiss_plan_review(req);
+ perform public.dismiss_plan_review(req);
+ if exists(select 1 from public.team_plan_requests('approved',f.employee) where id=req) then raise exception 'review dismissal not applied';end if;
+ if public.dismiss_all_plan_reviews()<>3 then raise exception 'bulk dismissal count mismatch';end if;
+ if public.dismiss_all_plan_reviews()<>0 then raise exception 'bulk dismissal not idempotent';end if;
+ if not exists(select 1 from public.team_plan_requests('pending',f.employee) where id=pending_id) then raise exception 'bulk dismissal hid pending review';end if;
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ if (select count(*) from public.team_plan_requests(null,f.employee))<>5 then raise exception 'other reviewer queue affected';end if;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ if public.my_plan_result_count()<>3 then raise exception 'review dismissal affected applicant';end if;
+ begin
+  perform public.dismiss_all_plan_reviews();
+  raise exception 'employee bulk dismissal accepted';
+ exception when raise_exception then if sqlerrm<>'没有审批权限' then raise;end if;end;
+end $review_dismiss_test$;
+reset role;
+do $review_history_test$
+begin
+ if (select count(*) from public.plan_requests)<>5 then raise exception 'review history lost';end if;
+ if (select count(*) from acf_private.plan_review_dismissals)<>4 then raise exception 'review dismissal records mismatch';end if;
+end $review_history_test$;
+
 update public.profiles set active=false where id=(select employee from plan_review_actors);
 set local role authenticated;
 do $disabled_query_test$
