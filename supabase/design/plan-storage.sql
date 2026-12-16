@@ -90,3 +90,29 @@ begin
 end $$;
 revoke all on function public.save_new_plan_draft(uuid,jsonb) from public,anon;
 grant execute on function public.save_new_plan_draft(uuid,jsonb) to authenticated;
+
+create function public.my_plan_drafts() returns setof public.plan_drafts
+language sql stable security definer set search_path='' as $$
+ select d.* from public.plan_drafts d where d.user_id=auth.uid() and acf_private.allowed('write') order by d.period_start,d.created_at,d.id
+$$;
+create function public.update_plan_draft(draft_id uuid, expected_token uuid, item jsonb) returns uuid
+language plpgsql security definer set search_path='' as $$
+declare next_token uuid;
+begin
+ perform acf_private.check_generation();
+ if not coalesce(acf_private.allowed('write'),false) then raise exception '无法保存草稿';end if;
+ update public.plan_drafts d set period_type=item->>'period_type',period_start=(item->>'period_start')::date,content=item->>'content',updated_at=now(),change_token=gen_random_uuid()
+ where d.id=draft_id and d.user_id=auth.uid() and d.change_token=expected_token returning d.change_token into next_token;
+ if not found then raise exception '草稿已变化，请刷新后重试';end if;
+ return next_token;
+end $$;
+create function public.delete_plan_draft(draft_id uuid, expected_token uuid) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ perform acf_private.check_generation();
+ if not coalesce(acf_private.allowed('write'),false) then raise exception '无法保存草稿';end if;
+ delete from public.plan_drafts d where d.id=draft_id and d.user_id=auth.uid() and d.change_token=expected_token;
+ if not found then raise exception '草稿已变化，请刷新后重试';end if;
+end $$;
+revoke all on function public.my_plan_drafts(),public.update_plan_draft(uuid,uuid,jsonb),public.delete_plan_draft(uuid,uuid) from public,anon;
+grant execute on function public.my_plan_drafts(),public.update_plan_draft(uuid,uuid,jsonb),public.delete_plan_draft(uuid,uuid) to authenticated;
