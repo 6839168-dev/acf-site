@@ -48,3 +48,14 @@ returns boolean language sql stable security definer set search_path='' as $$
  where p.id=employee and not p.is_admin and not p.is_leader
  and not exists(select 1 from acf_private.system_owner o where o.user_id=p.id)))
 $$;
+
+-- Remove obsolete public entry points without cascading into other objects.
+drop function public.report_permission_template(text);
+drop function public.save_report_template(text,text[]);
+drop function public.sent_report_grants();
+drop function public.set_report_delegation(uuid,uuid,text,boolean);
+-- Employee creation no longer uses configurable basic permissions.
+create or replace function acf_private.employee_write_default()
+returns boolean language sql stable security definer set search_path='' as $$
+ select true
+$$;
