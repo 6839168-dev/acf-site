@@ -296,7 +296,8 @@ async function refreshPlanDrafts(){
     const tokens=group.map(d=>d.change_token);
     if(late!==isWorkPlanOverdue(first.period_start,first.period_end,today())){await refreshPlanDrafts();msg(planWord("日期已变化，请重新确认","Date changed; please confirm again","La fecha cambió; confirme de nuevo"));return;}
     if(late){
-     const versions=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_end}));
+     // A one-day intersection query also finds the exact range, without exceeding the query window limit.
+     const versions=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start}));
      check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end)?.revision||0,reason:reason.value.trim()||null}));
     }else{
      check(await db.rpc("submit_plan_drafts",{tokens}));
