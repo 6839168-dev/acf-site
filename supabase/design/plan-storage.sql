@@ -269,3 +269,32 @@ begin
 end $team_plan$;
 revoke all on function public.team_plan_versions(text,date,date,uuid,integer,integer) from public,anon;
 grant execute on function public.team_plan_versions(text,date,date,uuid,integer,integer) to authenticated;
+
+-- Applicant and reviewer queues are separate from effective plans.
+create function public.my_plan_requests(status_filter text default null, page_size integer default 100, page_offset integer default 0)
+returns setof public.plan_requests
+language plpgsql stable security definer set search_path='' as $my_requests$
+begin
+ if auth.uid() is null or not acf_private.operation_allowed('can_write') then raise exception '没有查看权限';end if;
+ if (status_filter is not null and status_filter not in ('pending','approved','returned','cancelled')) or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ return query select q.* from public.plan_requests q
+ where q.user_id=auth.uid() and q.applicant_hidden_at is null
+ and (status_filter is null or q.status=status_filter)
+ order by coalesce(q.reviewed_at,q.requested_at) desc,q.id
+ limit page_size offset page_offset;
+end $my_requests$;
+create function public.team_plan_requests(status_filter text default 'pending', employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
+returns setof public.plan_requests
+language plpgsql stable security definer set search_path='' as $team_requests$
+begin
+ if auth.uid() is null or not acf_private.operation_allowed('can_approve_reports') then raise exception '没有审批权限';end if;
+ if (status_filter is not null and status_filter not in ('pending','approved','returned','cancelled')) or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ return query select q.* from public.plan_requests q
+ where acf_private.operation_can_review(q.user_id)
+ and (employee_filter is null or q.user_id=employee_filter)
+ and (status_filter is null or q.status=status_filter)
+ order by coalesce(q.reviewed_at,q.requested_at) desc,q.id
+ limit page_size offset page_offset;
+end $team_requests$;
+revoke all on function public.my_plan_requests(text,integer,integer),public.team_plan_requests(text,uuid,integer,integer) from public,anon;
+grant execute on function public.my_plan_requests(text,integer,integer),public.team_plan_requests(text,uuid,integer,integer) to authenticated;
