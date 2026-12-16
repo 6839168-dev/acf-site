@@ -1,4 +1,11 @@
 export const messages = {
+  "将删除以下个人数据（记录数）": ["Personal data to be deleted (record counts)","Datos personales que se eliminarán (cantidad de registros)"],
+  "额外授权": ["Extra permissions","Permisos adicionales"],
+  "催办历史": ["Task history","Historial de tareas"],
+  "回收站记录": ["Recycle bin entries","Registros de papelera"],
+  "审批申请": ["Approval requests","Solicitudes de aprobación"],
+  "草稿": ["Drafts","Borradores"],
+  "历史版本": ["Historical versions","Versiones históricas"],
   "确认已保存备份并继续永久删除？": ["Confirm the backup is saved and continue permanent deletion?","¿Confirma que guardó la copia y desea continuar con la eliminación permanente?"],
   "员工及个人数据已删除": ["Employee and personal data deleted","Empleado y datos personales eliminados"],
   "下载员工数据备份": ["Download employee data backup","Descargar copia de seguridad del empleado"],
