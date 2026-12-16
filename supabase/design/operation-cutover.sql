@@ -78,3 +78,13 @@ begin
  insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
  values(employee,auth.uid(),'account_retired',target.display_name,null);
 end $$;
+
+-- All former callers have been replaced above. RESTRICT is intentional.
+drop function public.employee_creation_teams();
+drop function acf_private.provision_employee();
+drop function acf_private.creation_teams(uuid);
+drop function acf_private.sync_leader_grants();
+drop function acf_private.end_team_grants();
+drop table acf_private.report_grants restrict;
+drop table acf_private.report_templates restrict;
+drop table public.team_members restrict;
