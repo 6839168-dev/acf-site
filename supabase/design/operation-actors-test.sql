@@ -132,7 +132,7 @@ declare t actors; target uuid:=gen_random_uuid(); preview jsonb; name text:='Pur
 begin
  select * into t from actors;
  perform set_config('request.jwt.claim.sub',t.admin::text,true);
- insert into auth.users(id,email) values(target,encode(sha256(target::text::bytea),'hex')||'@login.acf.invalid');
+ insert into auth.users(id,email,raw_app_meta_data) values(target,encode(sha256(target::text::bytea),'hex')||'@login.acf.invalid',jsonb_build_object('acf_account',name));
  insert into public.profiles(id,display_name) values(target,name);
  insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
  values(target,acf_private.factory_today(),1,'[{"shift":"日班","area":"","line":"","job":"维护","hours":2,"status":"完成","note":""}]',target,now());
@@ -141,7 +141,7 @@ begin
   perform public.permanently_remove_employee(target,preview,'wrong');
   raise exception 'wrong confirmation accepted';
  exception when others then
-  if sqlerrm <> '确认姓名不匹配' then raise; end if;
+  if sqlerrm <> '确认账号不匹配' then raise; end if;
  end;
  if not exists(select 1 from public.report_versions where user_id=target) then raise exception 'failed purge lost report'; end if;
  perform public.permanently_remove_employee(target,preview,name);
