@@ -61,4 +61,9 @@ begin
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'admin profile visibility missing'; end if;
 end $$;
 reset role;
+do $$
+begin
+ if exists(select 1 from information_schema.columns where table_schema='public' and table_name='profiles' and column_name like 'can\_%' escape '\') then raise exception 'legacy permission columns remain'; end if;
+ if to_regclass('public.team_members') is not null or to_regclass('acf_private.report_grants') is not null or to_regclass('acf_private.report_templates') is not null then raise exception 'legacy permission tables remain'; end if;
+end $$;
 rollback;
