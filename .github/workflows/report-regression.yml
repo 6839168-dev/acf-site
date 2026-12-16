@@ -20,7 +20,9 @@ jobs:
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
       - name: Calendar regression
-        run: node tests/dates.test.mjs
+        run: |
+          node tests/dates.test.mjs
+          node tests/brand.test.mjs
       - name: Start isolated database
         run: |
           supabase init

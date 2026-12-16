@@ -1,3 +1,4 @@
+import {applyBrand} from "./brand.js";
 import {messages} from "./messages.js";
 
 const supported=["zh-CN","en","es"];
@@ -32,6 +33,7 @@ export function localizePage(){
   }
   const selector = document.getElementById("interfaceLanguage");
   if (selector) selector.value=language;
+  applyBrand(language);
 }
 
 /* Apply required markers to static and dynamically created form labels. */

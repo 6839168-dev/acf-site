@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const source = await readFile(new URL("../work/brand.js",import.meta.url),"utf8");
+const {brand,deploymentName} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+assert.equal(brand.names.en,"OpenAA Work Management");
+assert.equal(deploymentName("zh-CN"),"ACF 工作管理系统");
+assert.equal(deploymentName("es"),"ACF Gestión del Trabajo");
+assert.equal(deploymentName("en",{en:"Example"}),"Example");
+assert.equal(deploymentName("unknown"),"ACF 工作管理系统");
+assert.equal(brand.attribution,"Powered by OpenAA");
+console.log("Brand regression passed");
