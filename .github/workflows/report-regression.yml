@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, work-management-permissions]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,3 +34,7 @@ jobs:
             echo "Running $test"
             psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "$test"
           done
+      - name: Isolated operation permission candidate
+        if: github.ref == 'refs/heads/work-management-permissions'
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql
