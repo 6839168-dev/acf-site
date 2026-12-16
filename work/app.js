@@ -138,14 +138,13 @@ function hasManagementRole() {
 }
 function applyPersonalNavigation() {
   const manager = hasManagementRole();
-  $("entryTab").hidden = !me.can_write || (manager && prefs.show_work_entry === false);
-  $("recordsTab").hidden = manager && prefs.show_my_records === false;
+  $("entryTab").hidden = manager && prefs.show_personal_functions !== true;
+  $("recordsTab").hidden = manager && prefs.show_personal_functions !== true;
   if (["entryTab","recordsTab","teamTab","adminTab"].every(id => $(id).hidden)) $("recordsTab").hidden = false;
 }
 $("preferencesTab").onclick = () => {
   $("navigationPreferences").hidden = !(hasManagementRole());
-  $("showWorkEntry").checked = prefs.show_work_entry !== false;
-  $("showMyRecords").checked = prefs.show_my_records !== false;
+  $("showPersonalFunctions").checked = prefs.show_personal_functions === true;
   $("defaultShift").value = prefs.default_shift;
   $("wordMode").value = prefs.quick_words === null ? "default" : "custom";
   $("customWords").value = (prefs.quick_words ?? settings.quick_words).join(
@@ -168,8 +167,7 @@ $("prefForm").onsubmit = async (e) => {
         .upsert({
           user_id: me.id,
           ...(hasManagementRole() ? {
-            show_work_entry: $("showWorkEntry").checked,
-            show_my_records: $("showMyRecords").checked,
+            show_personal_functions: $("showPersonalFunctions").checked,
           } : {}),
           default_shift: $("defaultShift").value,
           quick_words:
@@ -180,7 +178,7 @@ $("prefForm").onsubmit = async (e) => {
     );
     renderOptions();
     applyPersonalNavigation();
-    $("showMyRecords").checked = prefs.show_my_records !== false;
+    $("showPersonalFunctions").checked = prefs.show_personal_functions === true;
     msg(uiText("个人设置已保存"));
   } catch (e) {
     msg(translateError(e.message));
