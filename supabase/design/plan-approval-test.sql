@@ -67,4 +67,49 @@ begin
  if not exists(select 1 from public.plan_requests where status='returned' and review_note='stale version') then raise exception 'stale request not returned';end if;
 end $plan_test$;
 
+
+-- Overdue draft conversion preserves data on rejection and consumes only successful selections.
+set local role authenticated;
+do $draft_request_test$
+declare f plan_review_actors; draft uuid; token uuid; other_draft uuid; other_token uuid; req uuid; late_day date;
+begin
+ select * into f from plan_review_actors;
+ late_day:=f.d-1;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',late_day,'content','late draft'));
+ select change_token into strict token from public.my_plan_drafts() where id=draft;
+ perform set_config('request.jwt.claim.sub',f.outsider::text,true);
+ begin
+  perform public.request_plan_drafts(array[token],0);
+  raise exception 'foreign draft accepted';
+ exception when raise_exception then if sqlerrm<>'草稿已变化，请刷新后重试' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ begin
+  perform public.request_plan_drafts(array[token,token],0);
+  raise exception 'duplicate token accepted';
+ exception when raise_exception then if sqlerrm<>'草稿已变化，请刷新后重试' then raise;end if;end;
+ begin
+  perform public.request_plan_drafts(array[token],1);
+  raise exception 'wrong revision accepted';
+ exception when raise_exception then if sqlerrm<>'计划已变化，请刷新后重试' then raise;end if;end;
+ if not exists(select 1 from public.my_plan_drafts() where id=draft and change_token=token) then raise exception 'failed conversion lost draft';end if;
+ req:=public.request_plan_drafts(array[token],0,'late reason');
+ if exists(select 1 from public.my_plan_drafts() where id=draft) then raise exception 'converted draft remains';end if;
+ other_draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',late_day,'content','second draft'));
+ select change_token into strict other_token from public.my_plan_drafts() where id=other_draft;
+ begin
+  perform public.request_plan_drafts(array[other_token],0);
+  raise exception 'duplicate pending request accepted';
+ exception when raise_exception then if sqlerrm<>'已有待审批申请' then raise;end if;end;
+ if not exists(select 1 from public.my_plan_drafts() where id=other_draft and change_token=other_token) then raise exception 'duplicate request lost draft';end if;
+ perform set_config('request.jwt.claim.sub',f.leader::text,true);
+ perform public.decide_plan_request(req,'returned','draft return');
+end $draft_request_test$;
+reset role;
+do $draft_request_test$
+begin
+ if not exists(select 1 from public.plan_requests where status='returned' and reason='late reason' and review_note='draft return' and proposed_items='[{"content":"late draft"}]'::jsonb) then raise exception 'returned draft request content lost';end if;
+ if exists(select 1 from public.plan_versions v join plan_review_actors f on v.user_id=f.employee where v.period_start=f.d-1) then raise exception 'returned request changed formal plan';end if;
+end $draft_request_test$;
+
 rollback;
