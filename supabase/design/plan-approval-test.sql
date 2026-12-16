@@ -37,11 +37,11 @@ end $$;
 
 -- A newer direct submission must not be overwritten by an older pending change.
 set local role authenticated;
-do $
+do $$
 declare f plan_review_actors; req uuid; token uuid; draft uuid; future_day date;
 begin
  select * into f from plan_review_actors;
- future_day:=acf_private.factory_today()+1;
+ future_day:=f.d+2;
  perform set_config('request.jwt.claim.sub',f.employee::text,true);
  draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',future_day,'content','first'));
  select change_token into strict token from public.my_plan_drafts() where id=draft;
@@ -60,7 +60,7 @@ begin
  perform public.decide_plan_request(req,'returned','stale version');
 end $;
 reset role;
-do $
+do $$
 begin
  if not exists(select 1 from public.plan_versions where revision=2 and items='[{"content":"first"},{"content":"new submission"}]'::jsonb) then raise exception 'newer plan lost';end if;
  if exists(select 1 from public.plan_versions where revision>2) then raise exception 'stale approval created version';end if;
