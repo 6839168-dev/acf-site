@@ -1,7 +1,7 @@
 begin;
 create temporary table plan_actors(a uuid,b uuid,token uuid);
 insert into plan_actors values(gen_random_uuid(),gen_random_uuid(),gen_random_uuid());
-insert into auth.users(id,email) select id,id::text||'@login.acf.invalid' from (select a id from plan_actors union all select b from plan_actors) q;
+insert into auth.users(id,email) select id,encode(sha256(id::text::bytea),'hex')||'@login.acf.invalid' from (select a id from plan_actors union all select b from plan_actors) q;
 insert into public.profiles(id,display_name) select a,'plan test A' from plan_actors union all select b,'plan test B' from plan_actors;
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on plan_actors to authenticated;
