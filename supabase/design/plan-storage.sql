@@ -249,3 +249,23 @@ begin
 end $personal_plan$;
 revoke all on function public.my_plan_versions(text,date,date) from public,anon;
 grant execute on function public.my_plan_versions(text,date,date) to authenticated;
+
+-- Team access uses the same capability and subject checks as work reports.
+create function public.team_plan_versions(kind text, from_date date, to_date date, employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
+returns setof public.plan_versions
+language plpgsql stable security definer set search_path='' as $team_plan$
+begin
+ if auth.uid() is null or not coalesce(acf_private.operation_allowed('can_view_team_reports'),false) then raise exception '没有查看权限';end if;
+ if kind is null or kind not in ('day','week','month') or from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 or page_size is null or page_size not between 1 and 200 or page_offset is null or page_offset<0 then raise exception '查询范围无效';end if;
+ return query select latest.* from (
+  select distinct on (v.user_id,v.period_start) v.*
+  from public.plan_versions v
+  where v.period_type=kind and v.period_start between from_date and to_date
+  and (employee_filter is null or v.user_id=employee_filter)
+  and acf_private.operation_report_access('can_view_team_reports',v.user_id)
+  order by v.user_id,v.period_start,v.revision desc
+ ) latest order by latest.period_start desc,latest.user_id
+ limit page_size offset page_offset;
+end $team_plan$;
+revoke all on function public.team_plan_versions(text,date,date,uuid,integer,integer) from public,anon;
+grant execute on function public.team_plan_versions(text,date,date,uuid,integer,integer) to authenticated;
