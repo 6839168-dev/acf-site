@@ -3,7 +3,8 @@ create function acf_private.operation_report_access(capability text, subject uui
 returns boolean language sql stable security definer set search_path='' as $$
  select capability in ('can_view_team_reports','can_export_reports','can_approve_reports','can_assign_tasks','can_manage_reports','can_restore_reports','can_read_logs','can_purge_reports')
  and acf_private.operation_allowed(capability)
- and exists(select 1 from public.profiles where id=subject)
+ and (exists(select 1 from public.profiles where id=subject)
+ or (capability='can_read_logs' and acf_private.allowed('admin')))
 $$;
 create function acf_private.operation_can_review(subject uuid)
 returns boolean language sql stable security definer set search_path='' as $$
