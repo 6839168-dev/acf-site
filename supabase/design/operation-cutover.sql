@@ -221,7 +221,7 @@ begin
  if not acf_private.allowed('admin') then raise exception '无权完全删除该员工'; end if;
  lock table public.profiles, public.report_versions, public.work_drafts,
  public.report_requests, public.report_tasks, public.report_recycle_bin,
- public.user_preferences, public.report_task_history, public.report_management_logs, acf_private.operation_grants in share row exclusive mode;
+ public.user_preferences, public.report_task_history, public.report_management_logs, acf_private.employee_identity_log, acf_private.operation_grants in share row exclusive mode;
  select * into target from public.profiles where id=employee for update;
  preview:=public.employee_removal_check(employee,expected);
  if target.retired_at is not null then
@@ -244,6 +244,7 @@ begin
  with removed as (delete from acf_private.operation_grants where holder=employee returning permission)
  insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
  select auth.uid(),employee,permission,false from removed;
+ update acf_private.employee_identity_log set old_value=null,new_value=null where employee_id=employee;
  insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
  values(employee,auth.uid(),'employee_purged',null,null);
  insert into acf_private.employee_purge_guard values(employee,txid_current());

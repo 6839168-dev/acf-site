@@ -187,6 +187,7 @@ begin
  if exists(select 1 from public.profiles where id=target) or exists(select 1 from public.report_versions where user_id=target) or exists(select 1 from acf_private.retired_account_confirmation where employee_id=target) or exists(select 1 from acf_private.employee_purge_guard where employee_id=target) then raise exception 'retired purge incomplete'; end if;
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
  if not exists(select 1 from public.report_versions where user_id=t.subject and recorded_by=target) then raise exception 'historical actor reference lost'; end if;
+ if exists(select 1 from acf_private.employee_identity_log where employee_id=target and (old_value is not null or new_value is not null)) then raise exception 'purged identity values retained'; end if;
 end $$;
 set local role authenticated;
 do $$
