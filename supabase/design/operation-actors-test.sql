@@ -157,7 +157,7 @@ begin
  if exists(select 1 from information_schema.columns where table_schema='public' and table_name='profiles' and column_name like 'can\_%' escape '\') then raise exception 'legacy permission columns remain'; end if;
  if to_regclass('public.team_members') is not null or to_regclass('acf_private.report_grants') is not null or to_regclass('acf_private.report_templates') is not null then raise exception 'legacy permission tables remain'; end if;
 end $$;
-do $
+do $$
 declare t actors; target uuid:=gen_random_uuid(); preview jsonb; name text:='Retired-'||target::text;
 begin
  select * into t from actors;
@@ -184,5 +184,5 @@ begin
  perform public.permanently_remove_employee(target,preview,name);
  if exists(select 1 from public.profiles where id=target) or exists(select 1 from public.report_versions where user_id=target) or exists(select 1 from acf_private.retired_account_confirmation where employee_id=target) or exists(select 1 from acf_private.employee_purge_guard where employee_id=target) then raise exception 'retired purge incomplete'; end if;
  if not exists(select 1 from public.profiles where id=t.subject) then raise exception 'unrelated profile lost'; end if;
-end $;
+end $$;
 rollback;
