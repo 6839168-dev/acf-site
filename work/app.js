@@ -197,6 +197,40 @@ async function refreshPersonalPlans(){
   const card=document.createElement("article");card.className="card";
   const heading=document.createElement("h3");heading.textContent=fmtDate(v.period_start);card.append(heading);
   for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;p.style.whiteSpace="pre-wrap";card.append(p);}
+  const modify=document.createElement("button");modify.type="button";modify.className="secondary";
+  modify.textContent=planWord("申请修改","Request changes","Solicitar cambios");
+  modify.onclick=safe(async()=>{
+   if(modify.disabled)return;
+   modify.disabled=true;
+   try{
+    const fields=v.items.map(item=>{const field=document.createElement("textarea");field.value=item.content;field.maxLength=10000;field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));return field;});
+    const editor=document.createElement("div");
+    const original=document.createElement("details"),summary=document.createElement("summary");
+    summary.textContent=planWord("原内容","Original content","Contenido original");original.append(summary);
+    for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;original.append(p);}
+    editor.append(original);
+    const edited=document.createElement("div");editor.append(edited);
+    const render=()=>{edited.replaceChildren();fields.forEach((field,i)=>{
+     const row=document.createElement("div"),label=document.createElement("label");
+     label.append(planWord("第","Item ","Elemento ")+(i+1),field);
+     const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent=planWord("删除此项","Remove item","Eliminar elemento");
+     remove.onclick=()=>{fields.splice(fields.indexOf(field),1);render();};row.append(label,remove);edited.append(row);
+    });};
+    const append=document.createElement("button");append.type="button";append.className="secondary";append.textContent=planWord("新增一项","Add item","Añadir elemento");
+    append.onclick=()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();};
+    editor.append(append);render();
+    const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
+    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认")});
+    if(!ok)return;
+    if(fields.some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
+    const proposed=fields.map(f=>({content:f.value.trim()}));
+    if(JSON.stringify(proposed)===JSON.stringify(v.items)){msg(planWord("内容没有变化","No changes","Sin cambios"));return;}
+    check(await db.rpc("request_plan_change",{kind:v.period_type,starts:v.period_start,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
+    msg(planWord("已提交修改申请","Change request submitted","Solicitud de cambio enviada"));
+    await refreshPersonalPlans();
+   }finally{modify.disabled=false;}
+  });
+  card.append(modify);
   personalPlanList.append(card);
  }
 }
