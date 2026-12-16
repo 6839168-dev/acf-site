@@ -1,5 +1,5 @@
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
-import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays } from "./dates.js";
+import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { reportXlsx, compareEmployees } from "./export.js";
@@ -157,8 +157,13 @@ for(const field of [planStart,planEnd]){field.type="date";field.required=true;}
 function syncPlanRange(){
  planEnd.min=planStart.value;
  if(planStart.value&&(!planEnd.value||planEnd.value<planStart.value))planEnd.value=planStart.value;
+ planDays.textContent=planStart.value&&planEnd.value&&planEnd.value>planStart.value
+  ? planWord("共"+planRangeDays(workPlanRange(planStart.value,planEnd.value))+"天",planRangeDays(workPlanRange(planStart.value,planEnd.value))+" days",planRangeDays(workPlanRange(planStart.value,planEnd.value))+" días") : "";
 }
+const planDays=document.createElement("small");
+planDays.setAttribute("aria-live","polite");
 planStart.onchange=syncPlanRange;
+planEnd.onchange=syncPlanRange;
 const planContent=document.createElement("textarea");
 planContent.required=true;planContent.maxLength=10000;
 const planDateRow=document.createElement("div");planDateRow.className="pair";
@@ -166,7 +171,7 @@ for(const [label,field] of [[planLabels[0],planStart],[planLabels[1],planEnd],[p
  const wrapper=document.createElement("label");wrapper.append(label,field);
  (field===planContent?planForm:planDateRow).append(wrapper);
 }
-planForm.prepend(planDateRow);
+planForm.prepend(planDateRow,planDays);
 const planSave=document.createElement("button");
 planSave.type="submit";planSave.textContent=planLabels[3];planForm.append(planSave);
 planSection.append(planForm);
@@ -203,9 +208,8 @@ personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
 let personalPlanSeq=0;
 async function refreshPersonalPlans(){
  const seq=++personalPlanSeq,owner=me?.id,month=personalPlanMonth.value;
- if(!/^\d{4}-\d{2}$/.test(month))return;
- const [y,m]=month.split("-").map(Number);
- const from=month+"-01",to=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
+ const {start:from,end:to}=monthRange(month);
  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to}));
  if(seq!==personalPlanSeq||me?.id!==owner)return;
  personalPlanList.replaceChildren();
@@ -398,9 +402,8 @@ let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
  const seq=++teamPlanSeq,owner=me.id,month=teamPlanMonth.value;
- if(!/^\d{4}-\d{2}$/.test(month))return;
- const [y,m]=month.split("-").map(Number);
- const from=month+"-01",to=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
+ const {start:from,end:to}=monthRange(month);
  const offset=append?teamPlanOffset:0;
  teamPlanMore.hidden=true;
  if(!append)teamPlanList.replaceChildren();
@@ -786,10 +789,11 @@ async function range(mode) {
   if (mode === "month") {
     const v = $("monthPick").value;
     if (!/^\d{4}-\d{2}$/.test(v)) return;
-    const [y, m] = v.split("-").map(Number);
+    const {start,end}=monthRange(v);
+    const [y,m]=v.split("-").map(Number);
     $("monthDisplay").textContent = new Intl.DateTimeFormat(language, {month:"long",year:"numeric"}).format(new Date(y,m-1,1));
-    $("from").value = v + "-01";
-    $("to").value = localDate(new Date(y, m, 0));
+    $("from").value = start;
+    $("to").value = end;
   } else {
     const d = $("dayPick").value;
     if (!d) return;
