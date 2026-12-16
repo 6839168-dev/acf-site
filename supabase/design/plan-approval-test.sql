@@ -112,4 +112,30 @@ begin
  if exists(select 1 from public.plan_versions v join plan_review_actors f on v.user_id=f.employee where v.period_start=f.d-1) then raise exception 'returned request changed formal plan';end if;
 end $draft_request_test$;
 
+
+-- A normal-period or mixed-period selection must not consume drafts.
+set local role authenticated;
+do $period_test$
+declare f plan_review_actors; a uuid; b uuid; ta uuid; tb uuid;
+begin
+ select * into f from plan_review_actors;
+ perform set_config('request.jwt.claim.sub',f.employee::text,true);
+ a:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',f.d+3,'content','normal draft'));
+ b:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_type','day','period_start',f.d-3,'content','older draft'));
+ select change_token into strict ta from public.my_plan_drafts() where id=a;
+ select change_token into strict tb from public.my_plan_drafts() where id=b;
+ begin
+  perform public.request_plan_drafts(array[ta],0);
+  raise exception 'normal period request accepted';
+ exception when raise_exception then if sqlerrm<>'请直接提交计划' then raise;end if;end;
+ begin
+  perform public.request_plan_drafts(array[ta,tb],0);
+  raise exception 'mixed period request accepted';
+ exception when raise_exception then if sqlerrm<>'请选择同一周期的草稿' then raise;end if;end;
+ if (select count(*) from public.my_plan_drafts() where id in (a,b))<>2 then raise exception 'period rejection lost drafts';end if;
+ perform public.submit_plan_drafts(array[ta]);
+ if exists(select 1 from public.my_plan_drafts() where id=a) or not exists(select 1 from public.my_plan_drafts() where id=b) then raise exception 'direct submission affected unrelated draft';end if;
+end $period_test$;
+reset role;
+
 rollback;
