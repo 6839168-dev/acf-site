@@ -2150,8 +2150,7 @@ $("manageReset").onclick = safe(() => management.reset());
 async function refreshVisibleReports() {
   if (!me || document.hidden) return;
   const profile = check(await db.from("profiles").select("*").eq("id", me.id).maybeSingle());
-  if (!profile || ["active", "is_admin", "is_leader", "can_write", "can_view_team_reports",
-    "can_approve_reports", "can_manage_reports"].some(key => profile[key] !== me[key])) {
+  if (!profile || ["active", "is_admin", "is_leader"].some(key => profile[key] !== me[key])) {
     location.reload();
     return;
   }

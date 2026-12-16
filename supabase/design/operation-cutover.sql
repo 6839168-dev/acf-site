@@ -88,3 +88,7 @@ drop function acf_private.end_team_grants();
 drop table acf_private.report_grants restrict;
 drop table acf_private.report_templates restrict;
 drop table public.team_members restrict;
+
+-- Grant changes are audited by the unified operation grant mechanism.
+drop trigger audit_management_permission on public.profiles;
+drop function acf_private.audit_management_permission();
