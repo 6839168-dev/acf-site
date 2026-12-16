@@ -2165,6 +2165,35 @@ async function applications(review, filter = "", requestId = null, business = "w
         ),
       );
   }
+  if(review&&business==="work"&&!requestId&&current()){
+    const completed=[];
+    for(let offset=0;;offset+=100){
+      const page=check(await db.rpc("reviewed_report_requests",{page_size:100,page_offset:offset}));
+      if(!current())return;
+      completed.push(...page);if(page.length<100)break;
+    }
+    const history=approvalGroup(planWord("已审批","Reviewed","Revisados"),completed.length);
+    if(completed.length){
+      history.append(action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
+        if(!await askConfirm(planWord("清除所有已审批显示信息？","Clear all reviewed notices?","¿Ocultar todos los avisos revisados?")))return;
+        check(await db.rpc("dismiss_all_report_reviews"));if(current())await applications(true);
+      }));
+    }
+    for(const q of completed){
+      const card=node("div");card.className="workflowCard";
+      const details=node("details");
+      details.append(node("summary",[names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]].join(" · ")));
+      if(q.request_reason)details.append(node("p",uiText("原因：")+q.request_reason));
+      if(q.return_reason)details.append(node("p",uiText("退回原因：")+q.return_reason));
+      appendReport(details,uiText("申请内容"),q,q.items);
+      card.append(details);
+      const clear=action(uiText("清除这条信息"),async()=>{
+        check(await db.rpc("dismiss_report_review",{request_id:q.id}));if(current())await applications(true);
+      });
+      styleClearAction(clear);card.append(clear);history.append(card);
+    }
+    panel.append(history);
+  }
   if(business==="plan" && !requestId && current()){
     const planQueue=node("div");
 
