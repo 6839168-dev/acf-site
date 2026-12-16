@@ -187,3 +187,26 @@ begin
 end $$;
 revoke all on function public.request_plan_change(text,date,integer,jsonb,text) from public,anon;
 grant execute on function public.request_plan_change(text,date,integer,jsonb,text) to authenticated;
+
+create function public.decide_plan_request(request_id uuid, decision text, note text default null) returns void
+language plpgsql security definer set search_path='' as $$
+declare q public.plan_requests%rowtype; current_revision integer;
+begin
+ perform acf_private.check_generation();
+ if decision is null or decision not in ('approved','returned') then raise exception '审批状态无效';end if;
+ select * into q from public.plan_requests where id=request_id;
+ if not found or not acf_private.operation_can_review(q.user_id) then raise exception '没有审批权限';end if;
+ perform pg_advisory_xact_lock(hashtextextended('plan:'||q.user_id::text,0));
+ select * into q from public.plan_requests where id=request_id for update;
+ if not found or not acf_private.operation_can_review(q.user_id) then raise exception '没有审批权限';end if;
+ if q.status<>'pending' then raise exception '申请已处理';end if;
+ if decision='approved' then
+  select coalesce(max(v.revision),0) into current_revision from public.plan_versions v where v.user_id=q.user_id and v.period_type=q.period_type and v.period_start=q.period_start;
+  if current_revision<>q.base_revision then raise exception '计划已变化，请退回申请';end if;
+  insert into public.plan_versions(user_id,period_type,period_start,revision,items,recorded_by)
+  values(q.user_id,q.period_type,q.period_start,current_revision+1,q.proposed_items,auth.uid());
+ end if;
+ update public.plan_requests set status=decision,reviewed_by=auth.uid(),reviewed_at=now(),review_note=note where id=request_id;
+end $$;
+revoke all on function public.decide_plan_request(uuid,text,text) from public,anon;
+grant execute on function public.decide_plan_request(uuid,text,text) to authenticated;
