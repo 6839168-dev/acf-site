@@ -29,5 +29,9 @@ $$;
 drop trigger provision_acf_employee on auth.users;
 create trigger provision_acf_employee after insert on auth.users for each row
  when(new.raw_app_meta_data ? 'acf_provision') execute function acf_private.operation_provision_employee();
+drop trigger provision_acf_employee_on_metadata on auth.users;
+create trigger provision_acf_employee_on_metadata after update of raw_app_meta_data on auth.users for each row
+ when ((new.raw_app_meta_data ? 'acf_provision') and not coalesce(old.raw_app_meta_data ? 'acf_provision',false))
+ execute function acf_private.operation_provision_employee();
 -- Legacy grant APIs must not remain usable after cutover.
 revoke execute on function public.set_report_delegation(uuid,uuid,text,boolean),public.save_report_template(text,text[]) from authenticated,anon,public;
