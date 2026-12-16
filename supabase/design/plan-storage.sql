@@ -210,3 +210,27 @@ begin
 end $$;
 revoke all on function public.decide_plan_request(uuid,text,text) from public,anon;
 grant execute on function public.decide_plan_request(uuid,text,text) to authenticated;
+
+-- Convert selected overdue drafts for one period into a pending request atomically.
+create function public.request_plan_drafts(tokens uuid[], expected_revision integer, reason text default null) returns uuid
+language plpgsql security definer set search_path='' as $plan_request$
+declare employee_id uuid:=auth.uid(); selected_count integer; g record; previous public.plan_versions%rowtype; request_id uuid;
+begin
+ perform acf_private.check_generation();
+ if employee_id is null or not coalesce(acf_private.allowed('write'),false) then raise exception '无法提交计划';end if;
+ if coalesce(cardinality(tokens),0)=0 then raise exception '没有待提交草稿';end if;
+ perform pg_advisory_xact_lock(hashtextextended('plan:'||employee_id::text,0));
+ perform 1 from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) order by d.id for update;
+ get diagnostics selected_count=row_count;
+ if selected_count<>cardinality(tokens) then raise exception '草稿已变化，请刷新后重试';end if;
+ if (select count(*) from (select distinct d.period_type,d.period_start from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens)) periods)<>1 then raise exception '请选择同一周期的草稿';end if;
+ select d.period_type,d.period_start,jsonb_agg(jsonb_build_object('content',d.content) order by d.created_at,d.id) items into strict g
+ from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens) group by d.period_type,d.period_start;
+ if not acf_private.plan_is_overdue(g.period_type,g.period_start) then raise exception '请直接提交计划';end if;
+ select v.* into previous from public.plan_versions v where v.user_id=employee_id and v.period_type=g.period_type and v.period_start=g.period_start order by v.revision desc limit 1;
+ request_id:=public.request_plan_change(g.period_type,g.period_start,expected_revision,coalesce(previous.items,'[]'::jsonb)||g.items,reason);
+ delete from public.plan_drafts d where d.user_id=employee_id and d.change_token=any(tokens);
+ return request_id;
+end $plan_request$;
+revoke all on function public.request_plan_drafts(uuid[],integer,text) from public,anon;
+grant execute on function public.request_plan_drafts(uuid[],integer,text) to authenticated;
