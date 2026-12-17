@@ -60,6 +60,11 @@ jobs:
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-tasks.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql
 
+      - name: Plan employee backup and removal regression
+        if: github.ref == 'refs/heads/work-management-permissions'
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-employee-data.sql -f supabase/design/plan-employee-data-test.sql
+
       - name: Sole administrator protection regression
         if: github.ref == 'refs/heads/work-management-permissions'
         run: |
@@ -105,7 +110,7 @@ jobs:
           });
           if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
           JS
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-admin.sql -f supabase/design/operation-cutover.sql -f supabase/design/personal-navigation.sql -f supabase/design/report-review-history.sql -f supabase/design/plan-storage.sql -f supabase/design/plan-tasks.sql -f supabase/design/sole-owner.sql -f supabase/design/owner-email-change.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-admin.sql -f supabase/design/operation-cutover.sql -f supabase/design/personal-navigation.sql -f supabase/design/report-review-history.sql -f supabase/design/plan-storage.sql -f supabase/design/plan-tasks.sql -f supabase/design/plan-employee-data.sql -f supabase/design/sole-owner.sql -f supabase/design/owner-email-change.sql
           supabase functions serve change-owner-email > /tmp/acf-owner-edge.log 2>&1 &
           EDGE_PID=$!
           trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
