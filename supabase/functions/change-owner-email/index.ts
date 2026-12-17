@@ -40,16 +40,35 @@ Deno.serve(async req=>{
     const verifier=createClient(url,key,options);
     const verified=await verifier.auth.signInWithPassword({email:oldEmail,password:b.oldPassword});
     if(verified.error||verified.data.user?.id!==user.id||!verified.data.session)return reply({error:"原邮箱或密码错误"},401);
-    // Discard the temporary password-verification session on any outcome.
+    // Serialize requests across Edge Function instances. Keep the lock if the
+    // Auth write outcome is uncertain; maintenance must reconcile it first.
+    const requestId=crypto.randomUUID();
+    let claimed=false,writeStarted=false,writeResolved=false;
     try {
+      const lock=await admin.rpc("acf_claim_owner_email_change",{p_owner:user.id,p_session:sid,p_request:requestId});
+      if(lock.error)return reply({error:"暂时无法更换邮箱，请联系管理员"},503);
+      if(lock.data!==true)return reply({error:"正在更换邮箱或登录已失效，请重新登录后检查"},409);
+      claimed=true;
       const again=await admin.rpc("acf_owner_session_valid",{owner_id:user.id,session_id:sid});
       if(again.error||again.data!==true)return reply({error:"没有权限或登录已失效"},403);
       const current=await admin.auth.admin.getUserById(user.id);
       if(current.error||current.data.user?.email?.toLowerCase()!==oldEmail)return reply({error:"账号已变化，请重新登录"},409);
+      writeStarted=true;
       const changed=await admin.auth.admin.updateUserById(user.id,{email:newEmail,password:b.newPassword,email_confirm:true});
-      if(changed.error)return reply({error:"更换失败，请检查邮箱是否已使用或密码是否符合要求"},400);
+      if(changed.error){
+        const status=changed.error.status;
+        // A confirmed 4xx rejection is safe to retry, but a timeout, conflict
+        // with unknown outcome, or 5xx requires maintenance reconciliation.
+        writeResolved=typeof status==="number" && [400,401,403,404,422,429].includes(status);
+        return reply({error:writeResolved?"更换失败，请检查邮箱是否已使用或密码是否符合要求":"更换结果暂不明确，请重新登录检查或联系维护人员"},writeResolved?400:503);
+      }
+      writeResolved=changed.data.user?.id===user.id && changed.data.user?.email?.toLowerCase()===newEmail;
+      if(!writeResolved)return reply({error:"更换结果暂不明确，请联系维护人员"},503);
       return reply({ok:true});
     } finally {
+      if(claimed && (!writeStarted || writeResolved)) {
+        await admin.rpc("acf_release_owner_email_change",{p_owner:user.id,p_request:requestId}).catch(()=>{});
+      }
       await verifier.auth.signOut({scope:"local"}).catch(()=>{});
     }
   } catch {
