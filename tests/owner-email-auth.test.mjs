@@ -119,6 +119,17 @@ function businessSnapshot(){
  );`));
 }
 const businessBefore=businessSnapshot();
+const exportConfig=tok=>request("/rest/v1/rpc/export_configuration_backup",anon,tok,{});
+const configurationBefore=await exportConfig(token);
+assert.ok(configurationBefore.ok,"Owner configuration backup failed: "+configurationBefore.status);
+const configKeys=["submission_deadline_days","factory_timezone","areas","inactive_areas","lines","inactive_lines","quick_words","inactive_quick_words"];
+assert.equal(configurationBefore.data.format,"openaa-configuration-backup-v1");
+assert.deepEqual(Object.keys(configurationBefore.data.data).sort(),configKeys.sort());
+assert.match(configurationBefore.data.checksum,/^[0-9a-f]{64}$/);
+const configExpected=JSON.parse(sql("select to_jsonb(s) from public.system_settings s where id=1"));
+for(const key of configKeys)assert.deepEqual(configurationBefore.data.data[key],configExpected[key],"Configuration mismatch: "+key);
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await exportConfig(actor)).status,403,"Non-owner configuration export allowed");
+
 const exportBusiness=tok=>request("/rest/v1/rpc/export_business_backup",anon,tok,{});
 const exportedBefore=await exportBusiness(token);
 assert.ok(exportedBefore.ok,"Owner business backup failed: "+exportedBefore.status);
@@ -183,6 +194,12 @@ const newBackup=await exportBusiness(fresh.data.access_token);
 assert.ok(newBackup.ok,"New owner session cannot export backup");
 assert.deepEqual(newBackup.data.data,backupData.data,"Business backup changed after credential change");
 assert.equal(newBackup.data.checksum,backupData.checksum,"Backup checksum changed despite identical data");
+assert.ok(!(await exportConfig(token)).ok,"Revoked owner session exported configuration");
+const configurationAfter=await exportConfig(fresh.data.access_token);
+assert.ok(configurationAfter.ok,"New owner configuration export failed");
+assert.deepEqual(configurationAfter.data.data,configurationBefore.data.data);
+assert.equal(configurationAfter.data.checksum,configurationBefore.data.checksum);
+
 
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
