@@ -248,7 +248,10 @@
           <button type="button" id="backupBusiness" data-variant="secondary">下载业务数据备份</button>
           <button type="button" id="backupConfiguration" data-variant="secondary">下载系统配置备份</button>
           <button type="button" id="backupFull" data-variant="secondary">下载完整系统备份</button>
-          <p>暂不支持从备份文件恢复数据。</p>
+          <h4>恢复文件检查</h4>
+          <input id="backupFile" type="file" accept=".json,application/json" hidden>
+          <button type="button" id="backupChoose" data-variant="secondary">选择备份文件</button>
+          <p>选择文件后自动检查，暂不执行恢复。</p>
         </details>
         <details name="admin-settings"><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
 <label>员工<select id="cleanupEmployee" required></select></label><label>日期<input id="cleanupDay" type="date" required></label>
