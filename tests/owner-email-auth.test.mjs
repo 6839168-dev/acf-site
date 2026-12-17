@@ -221,6 +221,28 @@ const wrongZone=structuredClone(configurationBefore.data);wrongZone.data.factory
 await expectPreviewError(rechecksum(wrongZone),"备份时区无效");
 const wrongType=structuredClone(configurationBefore.data);wrongType.data.areas=[42];
 await expectPreviewError(rechecksum(wrongType),"备份数据结构无效");
+for(const [field,value] of [
+ ["submission_deadline_days",0],["submission_deadline_days",2.5],
+ ["submission_deadline_days",31],["submission_deadline_days","3"],
+ ["areas",[""]],["areas",["   "]],["areas",["Duplicate","Duplicate"]],
+ ["lines",["x".repeat(101)]],["quick_words",Array.from({length:61},(_,i)=>"word"+i)]
+]){
+ const invalid=structuredClone(configurationBefore.data);invalid.data[field]=value;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
+const overlap=structuredClone(configurationBefore.data);
+overlap.data.areas=["same"];overlap.data.inactive_areas=["same"];
+await expectPreviewError(rechecksum(overlap),"备份数据结构无效");
+const invalidNested=structuredClone(fullBefore.data);
+invalidNested.data.configuration.submission_deadline_days=-1;
+await expectPreviewError(rechecksum(invalidNested),"备份数据结构无效");
+for(const days of [null,1,2,3,5,7,15,30]){
+ const valid=structuredClone(configurationBefore.data);valid.data.submission_deadline_days=days;
+ const result=await previewRestore(token,rechecksum(valid));
+ assert.ok(result.ok,"Valid configuration deadline rejected: "+days+" "+JSON.stringify(result.data));
+ assert.equal(result.data.restore_enabled,false);
+}
+
 const orphan=structuredClone(backupData);orphan.data.plan_drafts[0].user_id="00000000-0000-4000-8000-000000000001";
 const orphanPreview=await previewRestore(token,rechecksum(orphan));
 assert.ok(orphanPreview.ok,"Missing employee preview must identify impact");

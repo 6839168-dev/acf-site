@@ -1,3 +1,31 @@
+-- Validate only configuration fields exported by the existing backup format.
+-- This function is read-only and cannot be called by application clients.
+create function acf_private.validate_backup_configuration(configuration jsonb)
+returns void language plpgsql stable set search_path='' as $validate$
+declare k text; days numeric;
+begin
+ if jsonb_typeof(configuration->'factory_timezone') is distinct from 'string'
+ or not exists(select 1 from pg_catalog.pg_timezone_names where name=configuration->>'factory_timezone') then
+  raise exception '备份时区无效';
+ end if;
+ if jsonb_typeof(configuration->'submission_deadline_days') is distinct from 'null' then
+  if jsonb_typeof(configuration->'submission_deadline_days') is distinct from 'number' then raise exception '备份数据结构无效';end if;
+  days:=(configuration->>'submission_deadline_days')::numeric;
+  if days not in (1,2,3,5,7,15,30) then raise exception '备份数据结构无效';end if;
+ end if;
+ foreach k in array array['areas','lines','quick_words'] loop
+  if jsonb_array_length(configuration->k)>case when k='quick_words' then 60 else 100 end then raise exception '备份数据结构无效';end if;
+  -- Preserve names verbatim; reject invalid values rather than silently repairing.
+  if exists(select 1 from jsonb_array_elements_text((configuration->k)||(configuration->('inactive_'||k))) as labels(label)
+    where char_length(label)>100 or label !~ '[^[:space:]]')
+  then raise exception '备份数据结构无效';end if;
+  if exists(select label from jsonb_array_elements_text((configuration->k)||(configuration->('inactive_'||k))) as labels(label)
+    group by label having count(*)>1)
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+end $validate$;
+revoke all on function acf_private.validate_backup_configuration(jsonb) from public,anon,authenticated;
+
 -- Read-only backup preflight; no restore, delete, update, or authentication writes.
 -- PostgreSQL JSONB canonical serialization matches the exporter checksum.
 create function public.preview_backup_restore(backup jsonb)
@@ -57,8 +85,7 @@ begin
    if jsonb_typeof(configuration->k) is distinct from 'array' then raise exception '备份数据结构无效';end if;
    if exists(select 1 from jsonb_array_elements(configuration->k) item where jsonb_typeof(item) is distinct from 'string') then raise exception '备份数据结构无效';end if;
   end loop;
-  if not exists(select 1 from pg_catalog.pg_timezone_names where name=configuration->>'factory_timezone') then raise exception '备份时区无效';end if;
-  if jsonb_typeof(configuration->'submission_deadline_days') not in ('number','null') then raise exception '备份数据结构无效';end if;
+  perform acf_private.validate_backup_configuration(configuration);
  end if;
  return jsonb_build_object('kind',kind,'checksum_valid',true,'counts',counts,'current_counts',current_counts,
  'missing_current_employees',missing_users,'owner_matches',owner_matches,'restore_enabled',false,
