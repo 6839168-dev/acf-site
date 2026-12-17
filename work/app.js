@@ -2787,16 +2787,35 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   try{dialog.showModal();}catch(e){dialog.remove();throw e;}
 }
+let pendingSeq=0;
 async function pending() {
-  await refreshApprovalNotice();
-  const list = check(
-    await db
-      .from("report_task_history")
-      .select("*")
-      .eq("user_id", me.id)
-      .eq("task_status", "待处理")
-      .order("work_date"),
-  );
+  if(!me)return;
+  const seq=++pendingSeq,owner=me.id,includePlans=!planTab.hidden;
+  const current=()=>seq===pendingSeq&&me?.id===owner;
+  const planResults=async()=>{
+    const rows=[];
+    for(let offset=0;current();offset+=100){
+      const page=check(await db.rpc("my_unread_plan_results",{page_size:100,page_offset:offset}));
+      rows.push(...page);if(page.length<100)break;
+    }
+    return rows;
+  };
+  const [approval,workTasks,workResults,planTasks,planDrafts,unreadPlans]=await Promise.allSettled([
+    refreshApprovalNotice(),
+    db.from("report_task_history").select("*").eq("user_id",owner).eq("task_status","待处理").order("work_date").then(check),
+    db.from("report_requests").select("id,work_date,request_type,status,cancellation_reason,return_reason")
+      .eq("user_id",owner).is("result_read_at",null).is("applicant_hidden_at",null)
+      .or("status.in.(approved,returned),and(status.eq.cancelled,cancellation_reason.not.is.null)")
+      .order("reviewed_at",{ascending:false}).limit(50).then(check),
+    includePlans?db.rpc("my_plan_tasks").then(check):Promise.resolve([]),
+    includePlans?db.rpc("my_plan_drafts").then(check):Promise.resolve([]),
+    includePlans?planResults():Promise.resolve([])
+  ]);
+  if(!current())return;
+  const failure=[workTasks,workResults,planTasks,planDrafts,unreadPlans].find(r=>r.status==="rejected");
+  // Retain the previous reminder panel if a query fails; never represent failure as zero reminders.
+  if(failure)throw failure.reason;
+  const list=workTasks.value;
   const panel = $("pendingNotice");
   panel.replaceChildren();
   panel.hidden = !list.length;
@@ -2814,11 +2833,7 @@ async function pending() {
       ),
     );
   }
-  const results = check(await db.from("report_requests")
-    .select("id,work_date,request_type,status,cancellation_reason,return_reason")
-    .eq("user_id", me.id).is("result_read_at", null).is("applicant_hidden_at", null)
-    .or("status.in.(approved,returned),and(status.eq.cancelled,cancellation_reason.not.is.null)")
-    .order("reviewed_at", { ascending: false }).limit(50));
+  const results=workResults.value;
   for (const result of results) {
     const reason = result.return_reason || uiText(result.cancellation_reason);
     const label = [fmtDate(result.work_date), result.request_type === "revision" ? uiText("修改") : uiText("补交"),
@@ -2837,8 +2852,8 @@ async function pending() {
       }});
     }));
   }
-  if(me&&!planTab.hidden){
-    const tasks=check(await db.rpc("my_plan_tasks"));
+  if(includePlans&&!planTab.hidden){
+    const tasks=planTasks.value;
     for(const task of tasks){
       panel.hidden=false;
       const label=planWord("工作计划","Work plans","Planes de trabajo")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
@@ -2858,16 +2873,12 @@ async function pending() {
         planStart.scrollIntoView({block:"nearest"});
       }));
     }
-    const drafts=check(await db.rpc("my_plan_drafts"));
+    const drafts=planDrafts.value;
     if(drafts.length){
       panel.hidden=false;
       panel.append(action(planWord("未提交计划","Unsubmitted plans","Planes sin enviar")+"："+drafts.length,()=>planTab.click()));
     }
-    const results=[];
-    for(let offset=0;;offset+=100){
-      const page=check(await db.rpc("my_unread_plan_results",{page_size:100,page_offset:offset}));
-      results.push(...page);if(page.length<100)break;
-    }
+    const results=unreadPlans.value;
     for(const result of results){
       panel.hidden=false;
       const label=[planWord("工作计划审批结果","Plan approval result","Resultado de aprobación del plan"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
@@ -2884,6 +2895,7 @@ async function pending() {
     }
   }
 
+  if(approval.status==="rejected")throw approval.reason;
 }
 const management = createReportManagement({
   db,
