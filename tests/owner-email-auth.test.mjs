@@ -243,6 +243,19 @@ for(const days of [null,1,2,3,5,7,15,30]){
  assert.equal(result.data.restore_enabled,false);
 }
 
+// Plan row checks use genuine exported records and checksum-consistent corruption.
+for(const [section,field,value] of [
+ ["plan_drafts","user_id","not-a-uuid"],["plan_drafts","period_start","2026-02-30"],
+ ["plan_drafts","period_end","0001-01-01"],["plan_drafts","content",""],
+ ["plan_drafts","change_token",null],["plan_versions","revision",0],
+ ["plan_versions","items",[{content:""}]],["plan_requests","status","unknown"],
+ ["plan_requests","base_revision",-1],["plan_requests","proposed_items",[{}]]
+]){
+ const invalid=structuredClone(backupData);
+ assert.ok(invalid.data[section].length,"Missing fixture for "+section);
+ invalid.data[section][0][field]=value;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
 const orphan=structuredClone(backupData);orphan.data.plan_drafts[0].user_id="00000000-0000-4000-8000-000000000001";
 const orphanPreview=await previewRestore(token,rechecksum(orphan));
 assert.ok(orphanPreview.ok,"Missing employee preview must identify impact");

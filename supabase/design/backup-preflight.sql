@@ -1,3 +1,56 @@
+create function acf_private.validate_backup_plan_items(items jsonb)
+returns void language plpgsql immutable set search_path='' as $items$
+begin
+ if jsonb_typeof(items) is distinct from 'array' then raise exception '备份数据结构无效';end if;
+ if exists(select 1 from jsonb_array_elements(items) item where jsonb_typeof(item) is distinct from 'object' or jsonb_typeof(item->'content') is distinct from 'string' or length(btrim(item->>'content'))=0) then raise exception '备份数据结构无效';end if;
+end $items$;
+revoke all on function acf_private.validate_backup_plan_items(jsonb) from public,anon,authenticated;
+
+-- Candidate: validate exported plan records against their actual table types and business constraints.
+-- Read-only; historical reviewed/recorded actors need not still have active accounts.
+create function acf_private.validate_backup_plans(business jsonb)
+returns void language plpgsql stable set search_path='' as $plans$
+declare item jsonb; k text; field text; starts date; ends date;
+ d public.plan_drafts%rowtype; v public.plan_versions%rowtype; q public.plan_requests%rowtype; t acf_private.plan_tasks%rowtype;
+begin
+ foreach k in array array['plan_drafts','plan_versions','plan_requests','plan_tasks'] loop
+  for item in select value from jsonb_array_elements(business->k) loop
+   -- Require actual JSON string dates, not permissive PostgreSQL date aliases.
+   foreach field in array array['user_id','period_start','period_end'] loop
+    if jsonb_typeof(item->field) is distinct from 'string' then raise exception '备份数据结构无效';end if;
+   end loop;
+   if item->>'period_start' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' or item->>'period_end' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception '备份数据结构无效';end if;
+   starts:=(item->>'period_start')::date;ends:=(item->>'period_end')::date;
+   if ends<starts then raise exception '备份数据结构无效';end if;
+   if k='plan_drafts' then
+    d:=jsonb_populate_record(null::public.plan_drafts,item);
+    if d.id is null or d.user_id is null or d.change_token is null or d.created_at is null or d.updated_at is null
+      or jsonb_typeof(item->'content') is distinct from 'string' or length(btrim(d.content))=0 then raise exception '备份数据结构无效';end if;
+   elsif k='plan_versions' then
+    v:=jsonb_populate_record(null::public.plan_versions,item);
+    if v.user_id is null or v.revision is null or v.revision<1 or jsonb_typeof(item->'revision') is distinct from 'number'
+      or v.recorded_by is null or v.recorded_at is null or v.effective_submitted_at is null then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_plan_items(v.items);
+   elsif k='plan_requests' then
+    q:=jsonb_populate_record(null::public.plan_requests,item);
+    if q.id is null or q.user_id is null or q.base_revision is null or q.base_revision<0
+      or jsonb_typeof(item->'base_revision') is distinct from 'number' or q.requested_at is null
+      or q.status is null or q.status not in ('pending','approved','returned','cancelled')
+      or (q.status='pending' and (q.reviewed_at is not null or q.reviewed_by is not null))
+      or (q.status<>'pending' and (q.reviewed_at is null or q.reviewed_by is null)) then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_plan_items(q.original_items);
+    perform acf_private.validate_backup_plan_items(q.proposed_items);
+   else
+    t:=jsonb_populate_record(null::acf_private.plan_tasks,item);
+    if t.id is null or t.user_id is null or t.created_at is null or t.task_type is null or t.task_type not in ('revision','late')
+      or (t.completed_at is not null and t.cancelled_at is not null) then raise exception '备份数据结构无效';end if;
+   end if;
+  end loop;
+ end loop;
+exception when data_exception then raise exception '备份数据结构无效';
+end $plans$;
+revoke all on function acf_private.validate_backup_plans(jsonb) from public,anon,authenticated;
+
 -- Validate only configuration fields exported by the existing backup format.
 -- This function is read-only and cannot be called by application clients.
 create function acf_private.validate_backup_configuration(configuration jsonb)
@@ -70,6 +123,7 @@ begin
   select jsonb_object_agg(key,jsonb_array_length(value)) into counts from jsonb_each(business);
   select jsonb_object_agg(key,jsonb_array_length(value)) into current_counts from jsonb_each(expected);
   if kind='business' and backup->'counts' is distinct from counts then raise exception '备份记录数量不匹配';end if;
+  perform acf_private.validate_backup_plans(business);
   -- Every record owner must resolve to a current employee. Historical actor IDs are separate.
   select count(distinct owners.id) into missing_users from (
    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id
