@@ -2349,33 +2349,62 @@ async function loadEmployeeNames(activeEmployeesOnly = false) {
     if (page.length < 500) return people;
   }
 }
-async function sentTasks() {
-  for (const p of await loadEmployeeNames()) names[p.id] = p.display_name;
-  const panel = $("workflowPanel");
-  panel.replaceChildren(node("h3", uiText("催办记录")));
-  const time = new Intl.DateTimeFormat(language, {
-    timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short",
+let sentTaskSeq=0;
+async function sentTasks(business="work") {
+  if(!me||!teamPermission("can_assign_tasks"))return;
+  const seq=++sentTaskSeq,owner=me.id,isPlan=business==="plan";
+  // This can also be reached as the only available management entry.
+  const panel=$("workflowPanel");
+  const actionAtOpen=activeRecordAction;
+  const visible=()=>seq===sentTaskSeq&&me?.id===owner&&activeRecordAction===actionAtOpen&&!panel.hidden;
+  const businessSwitch=createBusinessSwitch({
+    workLabel:planWord("工作记录","Work records","Registros de trabajo"),
+    planLabel:planWord("工作计划","Work plans","Planes de trabajo"),
+    label:uiText("催办记录"),
+    onSelect:safe(async key=>{if(key!==business)await sentTasks(key);})
   });
-  for (let offset = 0; ; offset += 100) {
-    let query = db.from("report_task_history").select("*")
-      .order("created_at", { ascending: false }).order("id");
-    if (!me.is_admin) query = query.eq("requested_by", me.id);
-    const page = check(await query.range(offset, offset + 99));
-    if (!offset && !page.length) panel.append(node("p", uiText("暂无催办记录")));
-    for (const task of page) {
-      const card = node("div");
-      card.className = "workflowCard";
-      card.append(node("strong", [names[task.user_id] || uiText("员工"), fmtDate(task.work_date),
-        task.task_type === "revision" ? uiText("修改") : uiText("补交"), uiText(task.task_status)].join(" · ")),
-        node("small", uiText("发送时间：") + time.format(new Date(task.created_at))));
-      if (task.reason) card.append(node("p", task.reason));
-      if (!task.completed_at) card.append(action(uiText("取消催办"), async () => {
-        check(await db.rpc("cancel_report_task", { task_id: task.id }));
-        await sentTasks();
-      }));
+  businessSwitch.select(business);
+  panel.replaceChildren(node("h3",uiText("催办记录")),businessSwitch.root);
+  for(const p of await loadEmployeeNames())names[p.id]=p.display_name;
+  if(!visible())return;
+  const time=new Intl.DateTimeFormat(language,{
+    timeZone:settings.factory_timezone,dateStyle:"short",timeStyle:"short"
+  });
+  for(let offset=0;;offset+=100){
+    let page;
+    if(isPlan){
+      page=check(await db.rpc("plan_task_history",{page_size:100,page_offset:offset}));
+    }else{
+      let query=db.from("report_task_history").select("*").order("created_at",{ascending:false}).order("id");
+      if(!systemOwner)query=query.eq("requested_by",owner);
+      page=check(await query.range(offset,offset+99));
+    }
+    if(!visible())return;
+    if(!offset&&!page.length)panel.append(node("p",uiText("暂无催办记录")));
+    for(const task of page){
+      const card=node("div");card.className="workflowCard";
+      const status=isPlan?(task.cancelled_at?"已取消":task.completed_at?"已完成":"待处理"):task.task_status;
+      const date=isPlan?planRangeLabel(task.period_start,task.period_end):fmtDate(task.work_date);
+      card.append(node("strong",[names[task.user_id]||uiText("员工"),date,
+        task.task_type==="revision"?uiText("修改"):uiText("补交"),uiText(status)].join(" · ")),
+        node("small",uiText("发送时间：")+time.format(new Date(task.created_at))));
+      if(task.reason)card.append(node("p",task.reason));
+      if(!task.completed_at&&!task.cancelled_at&&status!=="已取消"){
+        const cancel=action(uiText("取消催办"),async()=>{
+          if(!visible()||cancel.disabled)return;
+          cancel.disabled=true;
+          try{
+            if(!await askConfirm(uiText("取消催办")+"？"))return;
+            if(!visible())return;
+            check(await db.rpc(isPlan?"cancel_plan_task":"cancel_report_task",{task_id:task.id}));
+            if(visible())await sentTasks(business);
+          }finally{cancel.disabled=false;}
+        });
+        card.append(cancel);
+      }
       panel.append(card);
     }
-    if (page.length < 100) break;
+    if(page.length<100)break;
   }
 }
 
