@@ -166,6 +166,14 @@ for(const actor of [employee.access_token,leader.access_token]){
 for(const name of ["work_drafts","report_versions","plan_drafts","plan_versions","plan_requests","save_receipts"]){
  assert.ok(businessBefore[name].length>0,"Missing business fixture: "+name);
 }
+// Seed real preference and grant rows before exporting the full backup.
+sql(`begin;
+select set_config('request.jwt.claim.sub','${uid}',true);
+select set_config('request.jwt.claims',jsonb_build_object('sub','${uid}','session_id','${session}','role','authenticated')::text,true);
+select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
+select public.set_operation_grant('${employee.user.id}','can_view_team_reports',true);
+insert into public.user_preferences(user_id,default_shift,show_personal_functions) values ('${employee.user.id}','日班',false) on conflict(user_id) do update set default_shift=excluded.default_shift;
+commit;`);
 const exportFull=tok=>request("/rest/v1/rpc/export_full_backup",anon,tok,{});
 const fullBefore=await exportFull(token);
 assert.ok(fullBefore.ok,"Owner full backup failed: "+fullBefore.status);
@@ -230,6 +238,27 @@ const wrongOwner=structuredClone(fullBefore.data);wrongOwner.data.owner_id=emplo
 await expectPreviewError(rechecksum(wrongOwner),"备份管理员身份不匹配");
 const secondAdmin=structuredClone(fullBefore.data);secondAdmin.data.employees.find(p=>p.id===employee.user.id).is_admin=true;
 await expectPreviewError(rechecksum(secondAdmin),"备份管理员身份不匹配");
+for(const [section,field,value] of [
+ ["employees","id","invalid-uuid"],["employees","display_name",""],["employees","active","true"],
+ ["user_preferences","user_id","00000000-0000-4000-8000-000000000001"],
+ ["user_preferences","show_personal_functions","false"],["operation_grants","permission","can_become_admin"],
+ ["operation_grants","holder",uid],["operation_grants","granted_by",employee.user.id]
+]){
+ const invalid=structuredClone(fullBefore.data);
+ assert.ok(invalid.data[section].length,"Missing identity fixture "+section);
+ // Select a non-owner employee for employee corruption to isolate structural checks.
+ const target=section==="employees"?invalid.data.employees.find(p=>p.id===employee.user.id):invalid.data[section][0];
+ target[field]=value;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
+for(const section of ["employees","user_preferences","operation_grants","operation_grant_audit"]){
+ const invalid=structuredClone(fullBefore.data);
+ const target=section==="employees"?invalid.data.employees.find(p=>p.id===employee.user.id):invalid.data[section][0];
+ assert.ok(target,"Missing duplicate fixture "+section);
+ invalid.data[section].push(structuredClone(target));
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
+
 const wrongZone=structuredClone(configurationBefore.data);wrongZone.data.factory_timezone="Invalid/Timezone";
 await expectPreviewError(rechecksum(wrongZone),"备份时区无效");
 const wrongType=structuredClone(configurationBefore.data);wrongType.data.areas=[42];

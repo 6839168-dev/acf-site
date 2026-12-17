@@ -1,3 +1,72 @@
+-- Validate full-backup application identities, never Auth credentials.
+-- Historical audit actors may have been removed; do not require current profiles for them.
+create function acf_private.validate_backup_full_identity(payload jsonb)
+returns void language plpgsql stable set search_path='' as $identities$
+declare item jsonb; field text; k text; section record; owner uuid; person uuid;
+ g acf_private.operation_grants%rowtype; p public.user_preferences%rowtype;
+begin
+ owner:=(payload->>'owner_id')::uuid;
+ for item in select value from jsonb_array_elements(payload->'employees') loop
+  if jsonb_typeof(item) is distinct from 'object' then raise exception '备份数据结构无效';end if;
+  if (select array_agg(key order by key) from jsonb_object_keys(item) key) is distinct from
+    array['active','display_name','id','is_admin','is_leader','login_account','retired_at']::text[] then raise exception '备份数据结构无效';end if;
+  if jsonb_typeof(item->'id') is distinct from 'string' or jsonb_typeof(item->'display_name') is distinct from 'string'
+    or length(btrim(item->>'display_name'))=0 then raise exception '备份数据结构无效';end if;
+  person:=(item->>'id')::uuid;
+  foreach field in array array['active','is_admin','is_leader'] loop
+   if jsonb_typeof(item->field) is distinct from 'boolean' then raise exception '备份数据结构无效';end if;
+  end loop;
+  if jsonb_typeof(item->'login_account') not in ('string','null') or jsonb_typeof(item->'retired_at') not in ('string','null') then raise exception '备份数据结构无效';end if;
+  if item->>'retired_at' is not null then
+   perform (item->>'retired_at')::timestamptz;
+   if (item->>'active')::boolean or person=owner then raise exception '备份数据结构无效';end if;
+  end if;
+ end loop;
+ if exists(select 1 from jsonb_array_elements(payload->'employees') e group by (e->>'id')::uuid having count(*)>1)
+ or exists(select 1 from jsonb_array_elements(payload->'employees') e where nullif(btrim(e->>'login_account'),'') is not null
+ group by lower(btrim(e->>'login_account')) having count(*)>1) then raise exception '备份数据结构无效';end if;
+ for section in select * from (values
+  ('user_preferences','public.user_preferences'::regclass),
+  ('operation_grants','acf_private.operation_grants'::regclass),
+  ('operation_grant_audit','acf_private.operation_grant_audit'::regclass),
+  ('employee_identity_log','acf_private.employee_identity_log'::regclass),
+  ('report_management_logs','public.report_management_logs'::regclass),
+  ('owner_email_audit','acf_private.owner_email_audit'::regclass)
+ ) as entries(name,relation) loop
+  if exists(select 1 from jsonb_array_elements(payload->section.name) e where jsonb_typeof(e) is distinct from 'object') then raise exception '备份数据结构无效';end if;
+  perform acf_private.validate_backup_unique_keys(payload->section.name,section.relation);
+ end loop;
+ for item in select value from jsonb_array_elements(payload->'user_preferences') loop
+  p:=jsonb_populate_record(null::public.user_preferences,item);
+  if p.user_id is null or not exists(select 1 from jsonb_array_elements(payload->'employees') e where (e->>'id')::uuid=p.user_id)
+   or p.default_shift is null or length(btrim(p.default_shift))=0
+   or jsonb_typeof(item->'show_personal_functions') is distinct from 'boolean'
+   or (p.interface_language is not null and p.interface_language not in ('zh-CN','en','es'))
+   or (item ? 'quick_words' and jsonb_typeof(item->'quick_words') not in ('array','null'))
+  then raise exception '备份数据结构无效';end if;
+  if jsonb_typeof(item->'quick_words')='array' then
+   if exists(select 1 from jsonb_array_elements(item->'quick_words') w where jsonb_typeof(w) is distinct from 'string') then raise exception '备份数据结构无效';end if;
+  end if;
+ end loop;
+ for item in select value from jsonb_array_elements(payload->'operation_grants') loop
+  g:=jsonb_populate_record(null::acf_private.operation_grants,item);
+  if g.holder is null or g.holder=owner or g.granted_by is distinct from owner or g.granted_at is null
+   or g.permission is null or g.permission not in (
+    'can_view_team_reports','can_export_reports','can_approve_reports','can_assign_tasks',
+    'can_manage_reports','can_restore_reports','can_read_logs','can_purge_reports',
+    'can_rename_accounts','can_rename_employees','can_reset_passwords','can_set_employee_status',
+    'can_retire_accounts','can_create_employees','can_set_deadline','can_edit_catalog','can_clean_test_data',
+    'can_publish_arrangements','can_publish_notices')
+   or not exists(select 1 from jsonb_array_elements(payload->'employees') e where (e->>'id')::uuid=g.holder)
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ -- Audit history is not an instruction to create or modify a login.
+ if exists(select 1 from jsonb_array_elements(payload->'owner_email_audit') e
+   where (e->>'owner_id')::uuid is distinct from owner) then raise exception '备份管理员身份不匹配';end if;
+exception when data_exception then raise exception '备份数据结构无效';
+end $identities$;
+revoke all on function acf_private.validate_backup_full_identity(jsonb) from public,anon,authenticated;
+
 -- Match actual database primary/unique keys in the backup itself, not current live rows.
 -- Use the typed catalog-backed composite records to normalize UUID/date representations.
 create function acf_private.validate_backup_unique_keys(records jsonb, relation regclass)
@@ -238,6 +307,7 @@ begin
   if (select count(*) from jsonb_array_elements(payload->'employees') p where p->'is_admin'='true'::jsonb)<>1
    or not exists(select 1 from jsonb_array_elements(payload->'employees') p where p->>'id'=auth.uid()::text and p->'is_admin'='true'::jsonb and p->'active'='true'::jsonb)
    then raise exception '备份管理员身份不匹配';end if;
+  perform acf_private.validate_backup_full_identity(payload);
   business:=payload->'business'; configuration:=payload->'configuration';
  elsif kind='business' then business:=payload;
  else configuration:=payload;
