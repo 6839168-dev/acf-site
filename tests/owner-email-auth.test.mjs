@@ -282,6 +282,20 @@ for(const [section,field,value] of [
  invalid.data[section][0][field]=value;
  await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
 }
+// Duplicate primary/unique keys must fail even when count and checksum agree.
+for(const section of ["work_drafts","report_versions","report_requests","plan_drafts","plan_versions","plan_requests","draft_save_receipts"]){
+ const invalid=structuredClone(backupData);
+ assert.ok(invalid.data[section].length,"Missing fixture for "+section);
+ invalid.data[section].push(structuredClone(invalid.data[section][0]));
+ invalid.counts[section]++;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
+for(const section of ["report_review_dismissals","plan_review_dismissals"]){
+ const invalid=structuredClone(backupData);
+ invalid.data[section].push({reviewer_id:uid,request_id:"00000000-0000-4000-8000-000000000001"});
+ invalid.counts[section]++;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
 const orphan=structuredClone(backupData);orphan.data.plan_drafts[0].user_id="00000000-0000-4000-8000-000000000001";
 const orphanPreview=await previewRestore(token,rechecksum(orphan));
 assert.ok(orphanPreview.ok,"Missing employee preview must identify impact");

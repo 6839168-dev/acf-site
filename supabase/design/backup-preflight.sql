@@ -1,3 +1,69 @@
+-- Match actual database primary/unique keys in the backup itself, not current live rows.
+-- Use the typed catalog-backed composite records to normalize UUID/date representations.
+create function acf_private.validate_backup_unique_keys(records jsonb, relation regclass)
+returns void language plpgsql stable set search_path='' as $keys$
+declare key_columns text; nonnull_columns text; duplicate_found boolean; idx record;
+begin
+ for idx in
+  select i.indexrelid,i.indisprimary,i.indnkeyatts,i.indkey
+  from pg_catalog.pg_index i
+  where i.indrelid=relation and i.indisunique and i.indisvalid and i.indpred is null and i.indexprs is null
+ loop
+  select string_agg(format('%I',a.attname),',' order by keys.ord),string_agg(format('%I is not null',a.attname),' and ' order by keys.ord) into key_columns,nonnull_columns
+  from unnest(idx.indkey) with ordinality keys(attnum,ord)
+  join pg_catalog.pg_attribute a on a.attrelid=relation and a.attnum=keys.attnum
+  where keys.ord<=idx.indnkeyatts;
+  if key_columns is null then continue;end if;
+  execute format('select exists(select 1 from jsonb_populate_recordset(null::%s,$1) x where %s group by %s having count(*)>1)',relation,nonnull_columns,key_columns)
+   into duplicate_found using records;
+  if duplicate_found then raise exception '备份数据结构无效';end if;
+ end loop;
+exception when data_exception then raise exception '备份数据结构无效';
+end $keys$;
+revoke all on function acf_private.validate_backup_unique_keys(jsonb,regclass) from public,anon,authenticated;
+
+create function acf_private.validate_backup_business_links(business jsonb)
+returns void language plpgsql stable set search_path='' as $links$
+declare section record;
+begin
+ -- Explicit backup allowlist only. The catalog supplies unique keys, never arbitrary SQL.
+ for section in select * from (values
+ ('work_drafts','public.work_drafts'::regclass),('report_versions','public.report_versions'::regclass),
+ ('report_requests','public.report_requests'::regclass),('report_tasks','public.report_tasks'::regclass),
+ ('report_recycle_bin','public.report_recycle_bin'::regclass),('report_task_history','public.report_task_history'::regclass),
+ ('report_review_dismissals','acf_private.report_review_dismissals'::regclass),
+ ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
+ ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
+ ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
+ ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+ ) as entries(name,relation) loop
+  perform acf_private.validate_backup_unique_keys(business->section.name,section.relation);
+ end loop;
+ -- Partial unique indexes: one pending plan request / open task per canonical period.
+ if exists(select 1 from jsonb_populate_recordset(null::public.plan_requests,business->'plan_requests') q
+  where q.status='pending' group by q.user_id,q.period_start,q.period_end having count(*)>1)
+ or exists(select 1 from jsonb_populate_recordset(null::acf_private.plan_tasks,business->'plan_tasks') t
+  where t.completed_at is null and t.cancelled_at is null group by t.user_id,t.period_start,t.period_end having count(*)>1)
+ then raise exception '备份数据结构无效';end if;
+ -- Dismissal rows must reference an existing request within the same backup.
+ if exists(select 1 from jsonb_populate_recordset(null::acf_private.report_review_dismissals,business->'report_review_dismissals') h
+  where h.reviewer_id is null or h.request_id is null or not exists(
+   select 1 from jsonb_populate_recordset(null::public.report_requests,business->'report_requests') q where q.id=h.request_id))
+ or exists(select 1 from jsonb_populate_recordset(null::acf_private.plan_review_dismissals,business->'plan_review_dismissals') h
+  where h.reviewer_id is null or h.request_id is null or not exists(
+   select 1 from jsonb_populate_recordset(null::public.plan_requests,business->'plan_requests') q where q.id=h.request_id))
+ then raise exception '备份数据结构无效';end if;
+ -- A completed plan task may have no request ID after deletion, but a retained
+ -- reference must match the employee, period and approved outcome.
+ if exists(select 1 from jsonb_populate_recordset(null::acf_private.plan_tasks,business->'plan_tasks') t
+ where t.completed_request_id is not null and (t.completed_at is null or not exists(
+ select 1 from jsonb_populate_recordset(null::public.plan_requests,business->'plan_requests') q
+ where q.id=t.completed_request_id and q.user_id=t.user_id and q.period_start=t.period_start and q.period_end=t.period_end and q.status='approved')))
+ then raise exception '备份数据结构无效';end if;
+exception when data_exception then raise exception '备份数据结构无效';
+end $links$;
+revoke all on function acf_private.validate_backup_business_links(jsonb) from public,anon,authenticated;
+
 -- Validate report records without rewriting historical names or enforcing today's submission deadline.
 create function acf_private.validate_backup_work_item(item jsonb)
 returns void language plpgsql immutable set search_path='' as $work_item$
@@ -190,6 +256,7 @@ begin
   if kind='business' and backup->'counts' is distinct from counts then raise exception '备份记录数量不匹配';end if;
   perform acf_private.validate_backup_plans(business);
   perform acf_private.validate_backup_reports(business);
+  perform acf_private.validate_backup_business_links(business);
   -- Every record owner must resolve to a current employee. Historical actor IDs are separate.
   select count(distinct owners.id) into missing_users from (
    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id
