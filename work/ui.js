@@ -274,3 +274,135 @@ export function createDateRange({startLabel,endLabel,startValue="",endValue="",r
   sync();
   return {root,start,end,days,sync};
 }
+
+// Shared checkbox list skeleton (batch 4): grouping, select-all and count
+// chrome only. Default-checked/disabled rules stay with the caller, passed
+// per item. Variants: boxed (fieldset), plain, cards (toolbar + card list).
+export function createCheckboxList(items, {legend, grouped=false, groups, selectAll, count, onChange, variant="boxed", renderItem, emptyText, safe}={}) {
+  const root = document.createElement(legend ? "fieldset" : "div");
+  root.className = "uiCheckList uiCheckList--" + variant;
+  if (legend) root.append(node("legend", legend));
+  const toolbar = variant === "cards" ? node("div") : null;
+  if (toolbar) { toolbar.className = "uiCheckListToolbar"; root.append(toolbar); }
+  const list = variant === "cards" ? node("div") : root;
+  if (toolbar) root.append(list);
+  const entries = [], checks = [];
+  const countEl = count ? node("small") : null;
+  if (countEl) countEl.setAttribute("aria-live", "polite");
+  let allField = null, commandButtons = [];
+  const selectedItems = () => entries.filter(e => e.field.checked).map(e => e.item);
+  function sync() {
+    const n = checks.filter(c => c.checked).length;
+    if (countEl) countEl.textContent = typeof count === "function" ? count(n, items.length) : n + " / " + items.length;
+    if (allField) {
+      allField.checked = items.length > 0 && n === items.length;
+      allField.indeterminate = n > 0 && n < items.length;
+      allField.disabled = !items.length;
+    }
+    commandButtons.forEach(b => b.disabled = !n);
+    onChange?.(selectedItems());
+  }
+  function addEntry(item) {
+    const field = createCheckbox(item.ariaLabel || null, {ariaOnly:true});
+    if (item.value !== undefined) field.value = item.value;
+    field.checked = Boolean(item.checked);
+    field.disabled = Boolean(item.disabled);
+    field.addEventListener("change", sync);
+    let row;
+    if (variant === "cards") {
+      row = createCard({variant:"management", tag:"article"});
+      row.append(field);
+      renderItem?.(row, item, field);
+    } else {
+      row = node("label");
+      row.className = "uiCheckChoice";
+      row.append(field, node("span", item.label ?? ""));
+    }
+    const entry = {item, field, row};
+    entries.push(entry); checks.push(field);
+    return entry;
+  }
+  if (grouped) {
+    const order = groups || [...new Set(items.map(i => i.group))].map(key => ({key, label:key}));
+    for (const {key, label} of order) {
+      const group = items.filter(i => i.group === key);
+      if (!group.length) continue;
+      const heading = node("div", label);
+      heading.className = "uiCheckGroup";
+      list.append(heading);
+      group.forEach(item => list.append(addEntry(item).row));
+    }
+  } else {
+    items.forEach(item => list.append(addEntry(item).row));
+  }
+  if (!items.length && emptyText) list.append(createEmpty(emptyText));
+  if (selectAll?.mode === "checkbox") {
+    allField = createCheckbox(selectAll.label, {ariaOnly:true});
+    const allLabel = node("label");
+    allLabel.className = "uiCheckChoice";
+    allLabel.append(allField, node("span", selectAll.label));
+    allField.onchange = () => { checks.forEach(c => c.checked = allField.checked); sync(); };
+    (toolbar || root).append(allLabel);
+  }
+  if (countEl) (toolbar || root).append(countEl);
+  if (selectAll?.commands) {
+    commandButtons = selectAll.commands.map(([label, fn, variant]) =>
+      createAction(label, () => fn(selectedItems()), safe, variant));
+    (toolbar || root).append(...commandButtons);
+  }
+  if (selectAll?.mode === "buttons") {
+    const setAll = value => () => { checks.forEach(c => c.checked = value); sync(); };
+    root.append(
+      createAction(selectAll.label, setAll(true), safe),
+      createAction(selectAll.noneLabel, setAll(false), safe));
+    if (countEl) root.append(countEl);
+  }
+  sync();
+  return {root, toolbar, list, entries, checks,
+    values: () => entries.filter(e => e.field.checked).map(e => e.field.value),
+    selectedItems, sync};
+}
+
+// Shared item-list editor skeleton (batch 4): rows + remove/add buttons only.
+// Field construction, validation, dirty/canClose rules stay with the caller.
+// createField(value, index) returns an element, or {root, ...} kept as entry.data.
+export function createItemListEditor({createField, minItems=1, onDirty, addLabel, removeLabel, safe,
+  renumber, removeVariant="secondary", removeClassName, removeText, removeAriaLabel,
+  removePlacement="append", hideRemoveWhenMin=false, addClassName, initial=[]}={}) {
+  const root = node("div");
+  root.className = "uiItemList";
+  const entries = [];
+  function syncRemove() {
+    if (hideRemoveWhenMin)
+      entries.forEach(e => { if (e.remove) e.remove.hidden = entries.length <= minItems; });
+  }
+  function remove(entry) {
+    if (entries.length <= minItems) return false;
+    entries.splice(entries.indexOf(entry), 1);
+    entry.root.remove();
+    renumber?.(entries);
+    syncRemove();
+    onDirty?.();
+    return true;
+  }
+  function add(value) {
+    const made = createField(value, entries.length);
+    const entry = made instanceof HTMLElement ? {root: made, data: made} : {root: made.root, data: made};
+    if (removeLabel || removeText) {
+      entry.remove = createAction(removeText || removeLabel, () => remove(entry), safe, removeVariant);
+      if (removeClassName) entry.remove.className = removeClassName;
+      if (removeAriaLabel) entry.remove.setAttribute("aria-label", removeAriaLabel);
+      if (removePlacement === "prepend") entry.root.prepend(entry.remove);
+      else entry.root.append(entry.remove);
+    }
+    entries.push(entry);
+    root.append(entry.root);
+    renumber?.(entries);
+    syncRemove();
+    return entry;
+  }
+  initial.forEach(value => add(value));
+  const addButton = addLabel ? createAction(addLabel, () => { add(); onDirty?.(); }, safe) : null;
+  if (addButton && addClassName) addButton.className = addClassName;
+  return {root, entries, add, remove, addButton};
+}

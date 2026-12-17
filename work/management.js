@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createCheckbox, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createSegmentedNav } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createSegmentedNav, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
@@ -48,7 +48,6 @@ export function createReportManagement({
     panel.replaceChildren(node("h3", title), body);
     return body;
   }
-  const checkbox = label => createCheckbox(label, {ariaOnly:true});
   const input = (type, label, value = "") => createInput(type, label, {value, ariaOnly:true});
   const select = (label, choices) => createSelect(label, choices, {ariaOnly:true});
   async function pages(query) {
@@ -122,36 +121,18 @@ export function createReportManagement({
     await refresh();
   }
   function selectionControls(rows, render, commands) {
-    const checks = new Map(),
-      toolbar = node("div"),
-      list = node("div");
-    toolbar.className = "managementSelection";
-    const selected = () => rows.filter((row) => checks.get(row)?.checked);
-    const buttons = commands.map(([label, fn, variant]) => action(label, () => fn(selected()), variant));
-    const all = checkbox(uiText("全选")), allLabel = node("label"), count = node("small");
-    allLabel.append(all, node("span",uiText("全选")));
-    function sync() {
-      const n=selected().length;
-      all.checked=rows.length>0 && n===rows.length;
-      all.indeterminate=n>0 && n<rows.length;
-      all.disabled=!rows.length;
-      count.textContent=uiText("已选")+ " "+n+" / "+rows.length;
-      buttons.forEach(button => button.disabled=!n);
-    }
-    all.onchange=()=>{ checks.forEach(field=>field.checked=all.checked); sync(); };
-    toolbar.append(allLabel,count,...buttons);
-    rows.forEach((row) => {
-      const field = checkbox(uiText("选择 ") + (row.work_date || planRangeLabel(row.period_start, row.period_end)));
-      field.onchange = sync;
-      checks.set(row, field);
-      const card = createCard({variant:"management", tag:"article"});
-      card.append(field);
-      render(card, row);
-      list.append(card);
+    const list = createCheckboxList(rows, {
+      variant: "cards", safe,
+      selectAll: {mode: "checkbox", label: uiText("全选"), commands},
+      count: (n, total) => uiText("已选") + " " + n + " / " + total,
+      renderItem: (card, row, field) => {
+        field.setAttribute("aria-label",
+          uiText("选择 ") + (row.work_date || planRangeLabel(row.period_start, row.period_end)));
+        render(card, row);
+      },
+      emptyText: uiText("暂无记录"),
     });
-    sync();
-    if (!rows.length) list.append(createEmpty(uiText("暂无记录")));
-    return [toolbar, list];
+    return [list.toolbar, list.list];
   }
   function toolbar(current) {
     const items=[];
@@ -302,24 +283,14 @@ export function createReportManagement({
     container.append(
       createEmpty(uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
     );
-    const choices = [];
-    row.items.forEach((item, index) => {
-      const label = node("label");
-      const field = checkbox(uiText("恢复第") + (index + 1) + uiText("项"));
-      field.disabled =
-        current?.items.some((existing) =>
-          Object.keys(item).every((key) => item[key] === existing[key]),
-        ) ?? false;
-      label.append(
-        field,
-        node(
-          "span",
-          index + 1 + "、" + item.job + (field.disabled ? uiText("（已存在）") : ""),
-        ),
-      );
-      container.append(label);
-      choices.push(field);
-    });
+    const choiceList = createCheckboxList(row.items.map((item, index) => {
+      const disabled = current?.items.some((existing) =>
+        Object.keys(item).every((key) => item[key] === existing[key])) ?? false;
+      return {ariaLabel: uiText("恢复第") + (index + 1) + uiText("项"), disabled,
+        label: index + 1 + "、" + item.job + (disabled ? uiText("（已存在）") : "")};
+    }), {variant: "stack"});
+    container.append(choiceList.root);
+    const choices = choiceList.checks;
     container.append(
       action(uiText("确认追加所选项目"), async () => {
         const positions = choices.flatMap((field, i) =>
@@ -587,22 +558,13 @@ export function createReportManagement({
     container.append(
       createEmpty(uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
     );
-    const choices = [];
-    row.items.forEach((item, index) => {
-      const label = node("label");
-      const field = checkbox(uiText("恢复第") + (index + 1) + uiText("项"));
-      field.disabled =
-        current?.items.some((existing) => existing.content === item.content) ?? false;
-      label.append(
-        field,
-        node(
-          "span",
-          index + 1 + "、" + item.content + (field.disabled ? uiText("（已存在）") : ""),
-        ),
-      );
-      container.append(label);
-      choices.push(field);
-    });
+    const choiceList = createCheckboxList(row.items.map((item, index) => {
+      const disabled = current?.items.some((existing) => existing.content === item.content) ?? false;
+      return {ariaLabel: uiText("恢复第") + (index + 1) + uiText("项"), disabled,
+        label: index + 1 + "、" + item.content + (disabled ? uiText("（已存在）") : "")};
+    }), {variant: "stack"});
+    container.append(choiceList.root);
+    const choices = choiceList.checks;
     container.append(
       action(uiText("确认追加所选项目"), async () => {
         const positions = choices.flatMap((field, i) =>

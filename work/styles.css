@@ -75,8 +75,8 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 #preferences textarea, #systemForm textarea { min-height:70px; }
 .passwordDialog { width:min(92vw,420px); box-sizing:border-box; }
 .passwordDialog form { display:grid; gap:12px; }
-#navigationPreferences .navigationChoice { display:flex; align-items:center; gap:10px; }
-#navigationPreferences input[type=checkbox] { width:20px; height:20px; margin:0; }
+#navigationPreferences .uiCheckChoice { gap:10px; }
+#navigationPreferences input[type=checkbox] { width:20px; height:20px; }
 
 /* Records and reports */
 #dailyRecords { margin-top:12px; border-top:1px solid var(--ui-border-soft); padding-top:8px; }
@@ -141,7 +141,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 
 /* Employee administration */
 #users article { padding:12px; margin:8px 0; }
-#users .permissions, #users .member-list { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; }
+#users .member-list { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; }
 #users label { display:inline-flex; align-items:center; gap:5px; margin:0; font-size:14px; }
 #users input[type="checkbox"] { margin:0; width:16px; height:16px; }
 #users button { padding:7px 12px; margin:3px 6px 3px 0; }

@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions, createCheckboxList, createItemListEditor } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -212,26 +212,33 @@ async function refreshPersonalPlans(){
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
   const modify=action(planWord("申请修改","Request changes","Solicitar cambios"),async()=>{
    try{
-    const fields=v.items.map(item=>{const field=document.createElement("textarea");field.value=item.content;field.maxLength=10000;field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));return field;});
+    const itemEditor=createItemListEditor({
+     createField:(value="")=>{
+      const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
+      field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));
+      const row=document.createElement("div"),label=document.createElement("label");
+      label.append(document.createTextNode(""),field);row.append(label);
+      return {root:row,field,label};
+     },
+     minItems:0,safe,
+     removeLabel:planWord("删除此项","Remove item","Eliminar elemento"),
+     addLabel:planWord("新增一项","Add item","Añadir elemento"),
+     renumber:entries=>entries.forEach((entry,i)=>{
+      entry.data.label.firstChild.textContent=planWord("第","Item ","Elemento ")+(i+1);
+     }),
+     initial:v.items.map(item=>item.content),
+    });
+    const fields=()=>itemEditor.entries.map(e=>e.data.field);
     const editor=document.createElement("div");
     const original=createFoldCard(planWord("原内容","Original content","Contenido original"));
     for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;original.append(p);}
-    editor.append(original);
-    const edited=document.createElement("div");editor.append(edited);
-    const render=()=>{edited.replaceChildren();fields.forEach((field,i)=>{
-     const row=document.createElement("div"),label=document.createElement("label");
-     label.append(planWord("第","Item ","Elemento ")+(i+1),field);
-     const remove=action(planWord("删除此项","Remove item","Eliminar elemento"),()=>{fields.splice(fields.indexOf(field),1);render();});
-     row.append(label,remove);edited.append(row);
-    });};
-    const append=action(planWord("新增一项","Add item","Añadir elemento"),()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();});
-    editor.append(append);render();
+    editor.append(original,itemEditor.root,itemEditor.addButton);
     const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
     const initialFields=JSON.stringify(v.items.map(item=>item.content));
-    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=> (JSON.stringify(fields.map(f=>f.value))===initialFields&&!reason.value.trim())||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
     if(!ok)return;
-    if(fields.some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
-    const proposed=fields.map(f=>({content:f.value.trim()}));
+    if(fields().some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
+    const proposed=fields().map(f=>({content:f.value.trim()}));
     if(JSON.stringify(proposed.map(item=>item.content))===initialFields){msg(planWord("内容没有变化","No changes","Sin cambios"));return;}
     check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
     msg(planWord("已提交修改申请","Change request submitted","Solicitud de cambio enviada"));
@@ -460,35 +467,18 @@ function publicationDialog(title,body){
 // recipients who have since been disabled stay visible (checked, marked)
 // so an edit does not silently drop them.
 function recipientPicker(candidates,selected=null,extra=[]){
- const root=node("fieldset");root.className="reminderEmployees";
- root.append(node("legend",planWord("接收人","Recipients","Destinatarios")));
- const checks=[];
  const known=new Set(candidates.map(c=>c.employee_id));
  const entries=[...candidates,...extra.filter(e=>!known.has(e.employee_id))];
  const roleLabel=role=>role==="admin"?planWord("管理员","Admin","Administrador")
   :role==="leader"?planWord("领导","Leader","Líder"):planWord("员工","Employee","Empleado");
- const count=node("small");count.setAttribute("aria-live","polite");
- const sync=()=>{count.textContent=planWord("已选 ","Selected ","Seleccionados ")
-  +checks.filter(c=>c.checked).length+planWord(" 人","","");};
- for(const role of ["employee","leader","admin"]){
-  const group=entries.filter(e=>(e.role||"employee")===role);
-  if(!group.length)continue;
-  const heading=node("div",roleLabel(role));heading.style.fontWeight="600";root.append(heading);
-  for(const person of group){
-   const field=createCheckbox(null,{ariaOnly:true}),label=node("label");
-   field.value=person.employee_id;
-   field.checked=selected?selected.includes(person.employee_id):Boolean(person.default_selected);
-   field.addEventListener("change",sync);
-   label.append(field,node("span",person.display_name
-    +(person.active===false?planWord("（已停用）"," (disabled)"," (desactivado)"):"")));
-   root.append(label);checks.push(field);
-  }
- }
- const all=action(uiText("全选"),()=>{checks.forEach(c=>c.checked=true);sync();});
- const none=action(uiText("取消全选"),()=>{checks.forEach(c=>c.checked=false);sync();});
- root.append(all,none,count);
- sync();
- return {root,values:()=>checks.filter(c=>c.checked).map(c=>c.value),sync};
+ return createCheckboxList(entries.map(person=>({
+   value:person.employee_id, group:person.role||"employee",
+   label:person.display_name+(person.active===false?planWord("（已停用）"," (disabled)"," (desactivado)"):""),
+   checked:selected?selected.includes(person.employee_id):Boolean(person.default_selected),
+ })),{legend:planWord("接收人","Recipients","Destinatarios"),grouped:true,
+  groups:["employee","leader","admin"].map(role=>({key:role,label:roleLabel(role)})),
+  selectAll:{mode:"buttons",label:uiText("全选"),noneLabel:uiText("取消全选")},safe,
+  count:n=>planWord("已选 ","Selected ","Seleccionados ")+n+planWord(" 人","","")});
 }
 // Shared editor for drafts and formal publications of both kinds.
 function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],submitLabel=null,onSubmit=null,onDirty=null}={}){
@@ -508,40 +498,29 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   title.setAttribute("aria-label",planWord("通知标题","Notice title","Título del aviso"));
   form.append(createField(planWord("通知标题","Notice title","Título del aviso"),title,{span:true}));
  }
- const itemsBox=node("div");
- const fields=[];
- function addItem(value=""){
-  const field=createTextarea(publicationKinds[kind].itemLabel(),{ariaOnly:true});
-  field.required=true;field.maxLength=10000;field.value=value;
-  const wrapper=createField(publicationKinds[kind].itemLabel()
-   +(kind==="arrangement"?" "+(fields.length+1):""),field,{span:true});
-  if(kind==="arrangement"){
-   const remove=action(planWord("删除此项","Remove item","Eliminar elemento"),()=>{
-    if(fields.length<=1)return;
-    fields.splice(fields.indexOf(field),1);wrapper.remove();renumber();onDirty?.();
-   });
-   wrapper.append(remove);
-  }
-  fields.push(field);itemsBox.append(wrapper);
-  return field;
- }
- function renumber(){
-  [...itemsBox.children].forEach((wrapper,i)=>{
-   wrapper.querySelector("span").textContent=publicationKinds[kind].itemLabel()+" "+(i+1);
-  });
- }
- const initialItems=initial.items?.length?initial.items:[{content:""}];
- initialItems.forEach(item=>addItem(item.content));
- form.append(itemsBox);
- if(kind==="arrangement"){
-  form.append(action(planWord("新增一项","Add item","Añadir elemento"),()=>{addItem();renumber();onDirty?.();}));
- }
+ const itemEditor=createItemListEditor({
+  createField:(value="")=>{
+   const field=createTextarea(publicationKinds[kind].itemLabel(),{ariaOnly:true});
+   field.required=true;field.maxLength=10000;field.value=value;
+   const wrapper=createField(publicationKinds[kind].itemLabel(),field,{span:true});
+   return {root:wrapper,field};
+  },
+  minItems:1,onDirty,safe,
+  removeLabel:kind==="arrangement"?planWord("删除此项","Remove item","Eliminar elemento"):null,
+  addLabel:kind==="arrangement"?planWord("新增一项","Add item","Añadir elemento"):null,
+  renumber:kind==="arrangement"?entries=>entries.forEach((entry,i)=>{
+   entry.root.querySelector("span").textContent=publicationKinds[kind].itemLabel()+" "+(i+1);
+  }):null,
+  initial:(initial.items?.length?initial.items:[{content:""}]).map(item=>item.content),
+ });
+ form.append(itemEditor.root);
+ if(itemEditor.addButton)form.append(itemEditor.addButton);
  const picker=recipientPicker(candidates,initial.recipients||null,extraRecipients);
  form.append(picker.root);
  form.addEventListener("input",()=>onDirty?.());
  form.addEventListener("change",()=>onDirty?.());
  function read(){
-  const contents=fields.map(f=>f.value.trim());
+  const contents=itemEditor.entries.map(e=>e.data.field.value.trim());
   if(contents.some(c=>!c))throw Error(planWord("内容不能为空","Content cannot be empty","El contenido no puede estar vacío"));
   const payload={items:contents.map(content=>({content}))};
   if(kind==="arrangement"){
@@ -561,8 +540,8 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   },"primary");
   form.append(submit);
  }
- return {root:form,read,fields,
-  clearItems(){fields.forEach(f=>f.value="");if(title)title.value="";}};
+ return {root:form,read,get fields(){return itemEditor.entries.map(e=>e.data.field);},
+  clearItems(){itemEditor.entries.forEach(e=>e.data.field.value="");if(title)title.value="";}};
 }
 function publicationExportText(kind,row){
  const lines=[publicationKinds[kind].title()+" · "+publicationSummary(kind,row),
@@ -2146,23 +2125,13 @@ async function loadEmployeeManagementContent(){
       a.append(summary);
       if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
       const details = employeeDetails(a);
-      const perms = document.createElement("div");
-      perms.className = "permissions";
-      details.append(perms);
-      const fields = {};
-      for (const [k, t] of Object.entries({
+      const permList = createCheckboxList(Object.entries({
         active: uiText("启用"),
         is_leader: uiText("领导"),
-
-      })) {
-        const c = createCheckbox(null,{ariaOnly:true});
-        c.style.width = "auto";
-        const l = createField(t,c,{controlFirst:true});
-        c.checked = u[k];
-        c.disabled = u.id === me.id && k === "active";
-        fields[k] = c;
-        perms.append(l);
-      }
+      }).map(([k,t])=>({value:k,label:t,checked:u[k],disabled:u.id===me.id&&k==="active"})),
+        {variant:"plain"});
+      details.append(permList.root);
+      const fields = Object.fromEntries(permList.entries.map(e=>[e.item.value,e.field]));
       let saving = false;
       const resetFields = () => {
         for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
@@ -2652,7 +2621,7 @@ async function sendRequest(date, revision, items, reason, drafts) {
   msg(uiText("申请已提交"));
   await pending();
 }
-function editItem(container, item, baseIds) {
+function editItem(item, baseIds) {
   const fields = {};
   const section = node("div");
   section.className = "requestEditor";
@@ -2694,21 +2663,11 @@ function editItem(container, item, baseIds) {
     section.append(label);
     fields[key] = field;
   }
-  const remove = action(uiText("删除此项"), () => {
-    if (container.children.length > 1) section.remove();
-    syncRequestRemove(container);
-  });
-  remove.className = "requestRemove";
-  section.prepend(remove);
   section.readItem = () => ({
     ...itemValues((key) => fields[key].value),
     ...(baseIds.has(item.item_id) ? { item_id: item.item_id } : {}),
   });
-  container.append(section);
-  syncRequestRemove(container);
-}
-function syncRequestRemove(container) {
-  for (const button of container.querySelectorAll(".requestRemove")) button.hidden = container.children.length <= 1;
+  return section;
 }
 async function requestEditor(date, previous) {
   const current = await effectiveReport(date);
@@ -2716,7 +2675,6 @@ async function requestEditor(date, previous) {
   const panel = $("workflowPanel");
   setRecordAction(previous ? "applications" : "revision");
   panel.replaceChildren();
-  const items = node("div");
   const form = node("form");
   const base = current?.revision ?? 0;
   const stale = previous && previous.base_revision !== base;
@@ -2738,9 +2696,15 @@ async function requestEditor(date, previous) {
     note: "",
   };
   const baseIds = new Set((current?.items ?? []).map(item => item.item_id).filter(Boolean));
-  (contents.length ? contents : [blank]).forEach((item) =>
-    editItem(items, item, baseIds),
-  );
+  const itemEditor = createItemListEditor({
+    createField: item => editItem(item, baseIds),
+    minItems: 1, hideRemoveWhenMin: true, safe,
+    removeLabel: uiText("删除此项"), removeClassName: "requestRemove",
+    removePlacement: "prepend",
+    addLabel: uiText("增加工作项"), addClassName: "requestAdd",
+    initial: contents.length ? contents : [blank],
+  });
+  const items = itemEditor.root;
   const kind = current ? uiText("修改") : uiText("补交");
   const reason = reasonField(current?uiText("修改原因"):uiText("补交原因"));
   reason.value = previous?.request_reason ?? "";
@@ -2755,8 +2719,8 @@ async function requestEditor(date, previous) {
   });
   form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   styleButton(cancel);
-  const add = action(uiText("增加工作项"), () => editItem(items, {...blank, shift:items.lastElementChild?.readItem().shift || blank.shift}, baseIds));
-  styleButton(add);add.classList.add("requestAdd");
+  const add = itemEditor.addButton;
+  add.onclick = safe(() => itemEditor.add({...blank, shift:itemEditor.entries.at(-1)?.root.readItem().shift || blank.shift}));
   const actions = node("div"); actions.className = "uiActions uiActions--grid2";
   actions.append(submit, cancel);
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
@@ -3151,25 +3115,21 @@ async function editDelegations(destination) {
 async function assignTasks(business="work") {
   if(!me||!teamPermission("can_assign_tasks"))return;
   const owner=me.id;
-  const employees=node("fieldset");
-  employees.className="reminderEmployees";
-  employees.append(node("legend",uiText("选择员工（可多选）")));
-  const checks=[];
+  const people=[];
   for(let start=0;;start+=500){
     const page=check(await db.rpc("task_recipients").order("display_name").order("employee_id").range(start,start+499));
-    for(const person of page){
-      const field=createCheckbox(null,{ariaOnly:true}),label=node("label");
-      field.value=person.employee_id;
-      label.append(field,node("span",person.display_name));
-      employees.append(label);checks.push(field);
-    }
+    people.push(...page);
     if(me?.id!==owner||activeRecordAction!=="assign")return;
     if(page.length<500) break;
   }
-  if(!checks.length){
+  if(!people.length){
     $("workflowPanel").replaceChildren(createEmpty(uiText("暂无可选择的员工")));
     return;
   }
+  const employeeList=createCheckboxList(
+    people.map(person=>({value:person.employee_id,label:person.display_name})),
+    {legend:uiText("选择员工（可多选）")});
+  const employees=employeeList.root, checks=employeeList.checks;
   const panel = $("workflowPanel"), form = node("div");
   form.className = "requestForm reminderForm";
   const dates = node("div");
@@ -3210,16 +3170,20 @@ async function assignTasks(business="work") {
     submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : new Set(values).size!==values.length);
     dates.querySelectorAll("button").forEach(button=>button.hidden=inputs.length===1);
   }
-  function addDate() {
-    const row=node("div"), input=dateField();
-    row.className="reminderDateRow";
-    input.addEventListener("input",sync);
-    input.addEventListener("change",sync);
-    const remove=action(uiText("移除日期"),()=>{if(dateInputs().length>1){row.remove();sync();}},"danger");
-    remove.textContent="×";
-    remove.setAttribute("aria-label",uiText("移除日期"));
-    row.append(input,remove); dates.append(row); sync();
-  }
+  const dateEditor=createItemListEditor({
+    createField:()=>{
+      const input=dateField();
+      input.addEventListener("input",sync);
+      input.addEventListener("change",sync);
+      const row=node("div");row.className="uiItemRow";
+      row.append(input);
+      return {root:row,input};
+    },
+    minItems:1,hideRemoveWhenMin:true,safe,onDirty:sync,
+    removeText:"×",removeVariant:"danger",removeAriaLabel:uiText("移除日期"),
+    addLabel:uiText("增加日期"),
+  });
+  dates.append(dateEditor.root);
   form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay))) || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
@@ -3235,7 +3199,7 @@ async function assignTasks(business="work") {
     range.start.oninput=range.end.oninput=sync;
     dates.append(range.root);
   }else{
-    form.append(action(uiText("增加日期"),addDate));addDate();
+    form.append(dateEditor.addButton);dateEditor.add();
   }
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }

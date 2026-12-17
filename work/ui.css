@@ -20,10 +20,6 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 .catalogAdd button { margin:0; }
 .managementNav { display:flex; gap:6px; margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid var(--ui-line); }
 .managementNav button { flex:1; min-width:0; margin:0; padding:6px 3px; font-size:14px; }
-.managementSelection { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
-.managementSelection label { display:flex; align-items:center; gap:5px; }
-.managementSelection input { width:auto; margin:0; }
-.managementSelection button { margin:0; }
 .managementScope { border-top:1px solid var(--ui-line); margin-top:12px; padding-top:10px; text-align:center; }
 
 #recordActionGroup.uiDisclosure { border:1px solid var(--ui-border); border-radius:12px; padding:10px; }
@@ -39,13 +35,6 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 .employeeName { color:#174ea6; font-size:16px; font-weight:700; overflow-wrap:anywhere; }
 .dayPerson { color:var(--ui-muted); font-size:13px; }
 
-.reminderEmployees { display:flex; flex-wrap:wrap; gap:8px 16px; border:1px solid var(--ui-border); border-radius:8px; padding:10px; min-width:0; }
-.reminderEmployees label { display:inline-flex; align-items:center; gap:6px; margin:0; min-width:0; }
-.reminderEmployees input[type=checkbox] { width:auto; margin:0; flex:none; }
-.reminderDateRow { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
-.reminderDateRow input { flex:1; min-width:0; margin:0; }
-.reminderDateRow button { margin:0; }
-.reminderDateRow button[hidden] { display:none!important; }
 
 /* Pending shared actions: preserve the caller's native disabled state. */
 button[data-variant][aria-busy="true"] { opacity:.65; cursor:wait; pointer-events:none; }
@@ -135,3 +124,17 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 .password-wrap input { padding-right:48px; }
 .password-wrap .passwordToggle, .password-wrap > button { position:absolute; right:4px; top:5px; background:transparent; color:var(--ui-muted); border:0; margin:0; padding:9px; display:grid; place-items:center; min-height:0; }
 .password-wrap button[aria-pressed="false"] .slash { display:none; }
+
+/* Shared checkbox list + item-list editor skeletons (batch 4) */
+.uiCheckList--boxed { display:flex; flex-wrap:wrap; gap:8px 16px; border:1px solid var(--ui-border); border-radius:8px; padding:10px; min-width:0; margin:0; }
+.uiCheckList--plain { display:flex; flex-wrap:wrap; gap:6px 16px; margin:8px 0; }
+.uiCheckList--stack { display:grid; gap:6px; margin:8px 0; }
+.uiCheckChoice { display:inline-flex; align-items:center; gap:6px; margin:0; min-width:0; }
+.uiCheckChoice input[type=checkbox] { width:auto; margin:0; flex:none; }
+.uiCheckGroup { flex-basis:100%; font-weight:600; }
+.uiCheckListToolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
+.uiCheckListToolbar button { margin:0; }
+.uiItemRow { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+.uiItemRow input { flex:1; min-width:0; margin:0; }
+.uiItemRow button { margin:0; }
+.uiItemRow button[hidden] { display:none!important; }
