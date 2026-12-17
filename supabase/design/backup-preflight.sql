@@ -35,6 +35,15 @@ begin
  ) as entries(name,relation) loop
   if exists(select 1 from jsonb_array_elements(payload->section.name) e where jsonb_typeof(e) is distinct from 'object') then raise exception '备份数据结构无效';end if;
   perform acf_private.validate_backup_unique_keys(payload->section.name,section.relation);
+  -- Sections a full restore writes back verbatim must carry exactly the
+  -- exported columns; audit sections are validated but never rewritten.
+  if section.name in ('user_preferences','operation_grants') then
+   if exists(select 1 from jsonb_array_elements(payload->section.name) entry
+    where (select array_agg(key order by key) from jsonb_object_keys(entry) key) is distinct from
+     (select array_agg(attname::text order by attname) from pg_catalog.pg_attribute
+      where attrelid=section.relation and attnum>0 and not attisdropped))
+   then raise exception '备份数据结构无效';end if;
+  end if;
  end loop;
  for item in select value from jsonb_array_elements(payload->'user_preferences') loop
   p:=jsonb_populate_record(null::public.user_preferences,item);
@@ -357,11 +366,74 @@ exception when data_exception then raise exception '备份数据结构无效';
 end $rows$;
 revoke all on function acf_private.validate_backup_business_rows(jsonb) from public,anon,authenticated;
 
+-- Normalize a full-backup payload through the actual table types so the
+-- concurrency token and post-restore comparison do not depend on array
+-- ordering or timestamp text formats in the transported file.
+create function acf_private.normalize_full_data(data jsonb)
+returns jsonb language plpgsql stable set search_path='' as $normalize_full$
+declare section record; result jsonb; rows jsonb; employees jsonb;
+begin
+ -- Timestamp JSON text follows the session timezone; pin it so the token
+ -- is identical no matter which session settings preview and restore use.
+ perform set_config('timezone','UTC',true);
+ select coalesce(jsonb_agg(
+   jsonb_set(e,'{retired_at}',case when e->'retired_at'='null'::jsonb then 'null'::jsonb
+     else to_jsonb((e->>'retired_at')::timestamptz) end)
+   order by e->>'id'),'[]'::jsonb)
+ into employees from jsonb_array_elements(data->'employees') e;
+ result:=jsonb_build_object(
+  'business',acf_private.normalize_business_data(data->'business'),
+  'configuration',data->'configuration',
+  'employees',employees,
+  'owner_id',data->'owner_id');
+ for section in select * from (values
+  ('user_preferences','public.user_preferences'::regclass),
+  ('operation_grants','acf_private.operation_grants'::regclass),
+  ('operation_grant_audit','acf_private.operation_grant_audit'::regclass),
+  ('employee_identity_log','acf_private.employee_identity_log'::regclass),
+  ('report_management_logs','public.report_management_logs'::regclass),
+  ('owner_email_audit','acf_private.owner_email_audit'::regclass)
+ ) as entries(name,relation) loop
+  execute format('select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),''[]''::jsonb) from jsonb_populate_recordset(null::%s,$1) x',section.relation)
+   into rows using coalesce(data->section.name,'[]'::jsonb);
+  result:=result||jsonb_build_object(section.name,rows);
+ end loop;
+ return result;
+exception when data_exception then raise exception '备份数据结构无效';
+end $normalize_full$;
+revoke all on function acf_private.normalize_full_data(jsonb) from public,anon,authenticated;
+
+-- The state a full restore is responsible for reproducing, taken from a
+-- normalized payload relative to the backup being restored. Audit history
+-- is append-only and never rewound, login accounts live in Auth and are
+-- never rewritten, the sole owner's own profile row is preserved as-is,
+-- and employees created after the backup keep their profile, preferences
+-- and grants; none of those may make an otherwise exact restore fail.
+create function acf_private.full_restore_scope(data jsonb, backup_data jsonb)
+returns jsonb language plpgsql stable set search_path='' as $scope$
+declare normalized jsonb:=acf_private.normalize_full_data(data); owner text:=backup_data->>'owner_id';
+begin
+ return jsonb_build_object(
+  'business',normalized->'business',
+  'configuration',normalized->'configuration',
+  'owner_id',normalized->'owner_id',
+  'employees',(select coalesce(jsonb_agg(e-'login_account' order by e->>'id'),'[]'::jsonb)
+   from jsonb_array_elements(normalized->'employees') e where e->>'id'<>owner
+   and exists(select 1 from jsonb_array_elements(backup_data->'employees') b where b->>'id'=e->>'id')),
+  'user_preferences',(select coalesce(jsonb_agg(r order by r::text),'[]'::jsonb)
+   from jsonb_array_elements(normalized->'user_preferences') r
+   where exists(select 1 from jsonb_array_elements(backup_data->'employees') e where e->>'id'=r->>'user_id')),
+  'operation_grants',(select coalesce(jsonb_agg(r order by r::text),'[]'::jsonb)
+   from jsonb_array_elements(normalized->'operation_grants') r
+   where exists(select 1 from jsonb_array_elements(backup_data->'employees') e where e->>'id'=r->>'holder')));
+end $scope$;
+revoke all on function acf_private.full_restore_scope(jsonb,jsonb) from public,anon,authenticated;
+
 -- Read-only backup preflight; no restore, delete, update, or authentication writes.
 -- PostgreSQL JSONB canonical serialization matches the exporter checksum.
 create function public.preview_backup_restore(backup jsonb)
 returns jsonb language plpgsql stable security definer set search_path='' as $preview$
-declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; owner_matches boolean:=true; current_business_checksum text;
+declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; owner_matches boolean:=true; current_business_checksum text; current_full_data jsonb; current_full_checksum text;
 begin
  if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
   raise exception '没有备份权限' using errcode='42501';
@@ -374,6 +446,7 @@ begin
  if backup->>'checksum' is distinct from acf_private.backup_checksum(payload) then raise exception '备份校验失败';end if;
  if kind='full' then
   expected:=public.export_full_backup()->'data';
+  current_full_data:=expected;
   if backup->'authentication_included' is distinct from 'false'::jsonb then raise exception '备份格式无效';end if;
   if (select array_agg(key order by key) from jsonb_object_keys(payload) key) is distinct from
      (select array_agg(key order by key) from jsonb_object_keys(expected) key) then raise exception '备份数据结构无效';end if;
@@ -408,11 +481,16 @@ begin
   perform acf_private.validate_backup_business_links(business);
   perform acf_private.validate_backup_business_rows(business);
   -- Every record owner must resolve to a current employee. Historical actor IDs are separate.
+  -- A full restore also rewrites employee identities, so every employee in
+  -- the backup must still exist; Auth identities are never recreated.
   select count(distinct owners.id) into missing_users from (
    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id
    from jsonb_each(business) t cross join lateral jsonb_array_elements(t.value) item
    union all
    select item->>'requested_by' from jsonb_array_elements(business->'plan_tasks') item
+   union all
+   select item->>'id' from jsonb_array_elements(
+     case when kind='full' then payload->'employees' else '[]'::jsonb end) item
   ) owners where owners.id is not null and not exists(select 1 from public.profiles p where p.id::text=owners.id);
  end if;
  if kind in ('configuration','full') then
@@ -426,10 +504,14 @@ begin
   end loop;
   perform acf_private.validate_backup_configuration(configuration);
  end if;
+ if kind='full' then
+  current_full_checksum:=acf_private.backup_checksum(acf_private.normalize_full_data(current_full_data));
+ end if;
  return jsonb_build_object('kind',kind,'checksum_valid',true,'counts',counts,'current_counts',current_counts,
  'missing_current_employees',missing_users,'owner_matches',owner_matches,
- 'restore_enabled',(kind='configuration' or (kind='business' and missing_users=0)),
+ 'restore_enabled',(kind='configuration' or (kind in ('business','full') and missing_users=0)),
  'current_business_checksum',current_business_checksum,
+ 'current_full_checksum',current_full_checksum,
  'current_configuration_checksum',case when kind in ('configuration','full') then acf_private.backup_checksum(expected) end,
  'preflight_scope','checksum_structure_and_current_record_owners');
 end $preview$;
@@ -594,3 +676,192 @@ begin
 end $restore$;
 revoke all on function public.restore_business_backup(jsonb,text) from public,anon,authenticated;
 grant execute on function public.restore_business_backup(jsonb,text) to authenticated;
+
+-- Candidate full-system restore: business + configuration + employee
+-- identities (profiles) + personal preferences + extra operation grants,
+-- overwritten as one batch in a single transaction, with a protected
+-- before-image snapshot and optimistic concurrency on the normalized
+-- current full state. The sole owner's profile row and every Auth
+-- credential are preserved untouched (auth.users is never written, login
+-- accounts are not restored), no second administrator can be created
+-- (backup validation plus the sole-admin guard stay enabled), and the
+-- owner's own grants are never added to or removed. Audit sections in
+-- the backup are validated but not rewound; the restore appends its own
+-- grant-diff and management audit entries instead. Employees created
+-- after the backup keep their profile, preferences and grants, because
+-- their Auth identity cannot be deleted by a restore either.
+create table acf_private.full_restore_history (
+ id uuid primary key default gen_random_uuid(),
+ actor uuid not null,
+ restored_at timestamptz not null default clock_timestamp(),
+ previous_backup jsonb not null,
+ previous_checksum text not null,
+ restored_checksum text not null,
+ counts jsonb not null
+);
+alter table acf_private.full_restore_history enable row level security;
+revoke all on acf_private.full_restore_history from public,anon,authenticated;
+
+create function public.restore_full_backup(backup jsonb, expected_current_checksum text)
+returns jsonb language plpgsql volatile security definer set search_path='' as $restore$
+declare previous jsonb; preview jsonb; receipt uuid; actual jsonb; payload jsonb; business jsonb;
+ target public.system_settings%rowtype; owner_profile_before jsonb; owner_grants_before jsonb;
+ scoped_grants_before jsonb; restored_counts jsonb;
+begin
+ if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
+  raise exception '没有备份权限' using errcode='42501';
+ end if;
+ if backup->>'format' is distinct from 'openaa-full-backup-v1' then raise exception '备份格式无效';end if;
+ perform set_config('lock_timeout','15s',true);
+ perform set_config('statement_timeout','5min',true);
+ -- Same first lock as business restore: writers hold the system-state row
+ -- FOR SHARE through check_generation, so FOR UPDATE waits for in-flight
+ -- writers and blocks new ones without deadlocking on later table locks.
+ perform 1 from acf_private.report_system_state for update;
+ perform acf_private.check_generation();
+ lock table public.profiles,public.report_versions,public.work_drafts,public.report_requests,
+  public.report_tasks,public.report_recycle_bin,acf_private.report_review_dismissals,
+  public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,
+  acf_private.plan_review_dismissals,acf_private.draft_save_receipts,
+  public.system_settings,public.user_preferences,acf_private.operation_grants,
+  acf_private.operation_grant_audit,acf_private.employee_identity_log,
+  public.report_management_logs,acf_private.owner_email_audit
+  in share row exclusive mode;
+ previous:=public.export_full_backup();
+ if expected_current_checksum is distinct from
+    acf_private.backup_checksum(acf_private.normalize_full_data(previous->'data')) then
+  raise exception '完整系统数据已变化，请重新检查备份';
+ end if;
+ preview:=public.preview_backup_restore(backup);
+ if preview->>'kind' is distinct from 'full' then raise exception '备份格式无效';end if;
+ if (preview->>'missing_current_employees')::bigint>0 then
+  raise exception '备份缺少对应员工，无法恢复';
+ end if;
+ payload:=backup->'data';
+ business:=payload->'business';
+ -- An employee retired after the backup had their Auth login deleted;
+ -- a restore must not resurrect that identity, so refuse before writing.
+ if exists(select 1 from jsonb_array_elements(payload->'employees') e
+   join public.profiles p on p.id=(e->>'id')::uuid
+   where e->>'retired_at' is null and p.retired_at is not null) then
+  raise exception '备份员工已注销登录账号，无法恢复其身份';
+ end if;
+ select to_jsonb(p) into strict owner_profile_before from public.profiles p where p.id=auth.uid();
+ select coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text),'[]'::jsonb) into owner_grants_before
+  from acf_private.operation_grants g where g.holder=auth.uid();
+ select coalesce(jsonb_agg(to_jsonb(g)),'[]'::jsonb) into scoped_grants_before
+  from acf_private.operation_grants g
+  where g.holder<>auth.uid() and exists(select 1 from jsonb_array_elements(payload->'employees') e
+   where (e->>'id')::uuid=g.holder);
+ -- Historical records are restored verbatim, as in business restore. The
+ -- retired-profile freeze and the role-change grant cleanup are likewise
+ -- live-entry rules superseded here by the backup as the authority: the
+ -- exact retired state is rewritten and grants are overwritten below with
+ -- their own diff audit. The sole-admin and owner-protection guards, the
+ -- generation guard and the name-change audit stay enabled.
+ alter table public.work_drafts disable trigger check_draft_date;
+ alter table public.report_versions disable trigger tag_version_items;
+ alter table public.report_requests disable trigger tag_requested_items;
+ alter table public.profiles disable trigger preserve_retired_profile;
+ alter table public.profiles disable trigger review_operation_grants_on_role_change;
+ -- Business sections: children before parents out, parents before children in.
+ delete from acf_private.report_review_dismissals;
+ delete from acf_private.plan_review_dismissals;
+ delete from acf_private.plan_tasks;
+ delete from acf_private.draft_save_receipts;
+ delete from public.work_drafts;
+ delete from public.report_requests;
+ delete from public.report_tasks;
+ delete from public.report_recycle_bin;
+ delete from public.report_versions;
+ delete from public.plan_drafts;
+ delete from public.plan_requests;
+ delete from public.plan_versions;
+ perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
+ perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
+ perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
+ perform acf_private.restore_business_section(business->'report_tasks','public.report_tasks');
+ perform acf_private.restore_business_section(business->'report_recycle_bin','public.report_recycle_bin');
+ perform acf_private.restore_business_section(business->'report_review_dismissals','acf_private.report_review_dismissals');
+ perform acf_private.restore_business_section(business->'plan_versions','public.plan_versions');
+ perform acf_private.restore_business_section(business->'plan_drafts','public.plan_drafts');
+ perform acf_private.restore_business_section(business->'plan_requests','public.plan_requests');
+ perform acf_private.restore_business_section(business->'plan_tasks','acf_private.plan_tasks');
+ perform acf_private.restore_business_section(business->'plan_review_dismissals','acf_private.plan_review_dismissals');
+ perform acf_private.restore_business_section(business->'draft_save_receipts','acf_private.draft_save_receipts');
+ -- System configuration, exactly the exported fields.
+ target:=jsonb_populate_record(null::public.system_settings,payload->'configuration');
+ update public.system_settings set
+  submission_deadline_days=target.submission_deadline_days,
+  factory_timezone=target.factory_timezone,
+  areas=target.areas,inactive_areas=target.inactive_areas,
+  lines=target.lines,inactive_lines=target.inactive_lines,
+  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words
+ where id=1;
+ -- Employee identities: exported profile fields only, never the owner's
+ -- own row, never a login account. Validation already proved the backup
+ -- has exactly one administrator and it is the caller.
+ update public.profiles p set
+  display_name=e.display_name,active=e.active,is_leader=e.is_leader,
+  is_admin=e.is_admin,retired_at=e.retired_at
+ from jsonb_to_recordset(payload->'employees') as e(
+  id uuid,display_name text,active boolean,is_leader boolean,is_admin boolean,
+  retired_at timestamptz,login_account text)
+ where p.id=e.id and e.id<>auth.uid();
+ -- Personal preferences and extra grants for backup employees, verbatim;
+ -- the owner's grants are outside the scope and stay untouched.
+ delete from public.user_preferences
+  where user_id in (select (e->>'id')::uuid from jsonb_array_elements(payload->'employees') e);
+ perform acf_private.restore_business_section(payload->'user_preferences','public.user_preferences');
+ delete from acf_private.operation_grants
+  where holder<>auth.uid() and holder in
+   (select (e->>'id')::uuid from jsonb_array_elements(payload->'employees') e);
+ perform acf_private.restore_business_section(payload->'operation_grants','acf_private.operation_grants');
+ alter table public.work_drafts enable trigger check_draft_date;
+ alter table public.report_versions enable trigger tag_version_items;
+ alter table public.report_requests enable trigger tag_requested_items;
+ alter table public.profiles enable trigger preserve_retired_profile;
+ alter table public.profiles enable trigger review_operation_grants_on_role_change;
+ -- Audit the net grant change once; name changes were audited by trigger.
+ insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+ select auth.uid(),b.holder,b.permission,false
+ from jsonb_populate_recordset(null::acf_private.operation_grants,scoped_grants_before) b
+ where not exists(select 1 from jsonb_populate_recordset(null::acf_private.operation_grants,payload->'operation_grants') a
+  where a.holder=b.holder and a.permission=b.permission);
+ insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
+ select auth.uid(),a.holder,a.permission,true
+ from jsonb_populate_recordset(null::acf_private.operation_grants,payload->'operation_grants') a
+ where not exists(select 1 from jsonb_populate_recordset(null::acf_private.operation_grants,scoped_grants_before) b
+  where b.holder=a.holder and b.permission=a.permission);
+ -- Verify the restored scope matches the backup exactly and the owner is
+ -- untouched before recording success; any mismatch rolls everything back.
+ actual:=public.export_full_backup();
+ if acf_private.full_restore_scope(actual->'data',payload)
+    is distinct from acf_private.full_restore_scope(payload,payload)
+ then raise exception '备份校验失败';end if;
+ if (select to_jsonb(p) from public.profiles p where p.id=auth.uid())
+    is distinct from owner_profile_before
+ or (select coalesce(jsonb_agg(to_jsonb(g) order by to_jsonb(g)::text),'[]'::jsonb)
+     from acf_private.operation_grants g where g.holder=auth.uid())
+    is distinct from owner_grants_before
+ or (select count(*) from public.profiles p where p.is_admin)<>1
+ or not exists(select 1 from public.profiles p where p.id=auth.uid() and p.is_admin and p.active)
+ then raise exception '备份校验失败';end if;
+ restored_counts:=(preview->'counts')||jsonb_build_object(
+  'employees',jsonb_array_length(payload->'employees'),
+  'user_preferences',jsonb_array_length(payload->'user_preferences'),
+  'operation_grants',jsonb_array_length(payload->'operation_grants'));
+ insert into acf_private.full_restore_history(actor,previous_backup,previous_checksum,restored_checksum,counts)
+ values(auth.uid(),previous,previous->>'checksum',backup->>'checksum',restored_counts)
+ returning id into receipt;
+ perform acf_private.log_management(gen_random_uuid(),'full_restore',null,null,'[]','receipt:'||receipt,0);
+ -- Invalidate stale pages so pre-restore state cannot be written back.
+ update acf_private.report_system_state set generation=gen_random_uuid();
+ actual:=public.export_full_backup();
+ return jsonb_build_object('kind','full','restored',true,'receipt_id',receipt,
+ 'previous_checksum',previous->>'checksum','restored_checksum',backup->>'checksum',
+ 'counts',restored_counts,
+ 'current_full_checksum',acf_private.backup_checksum(acf_private.normalize_full_data(actual->'data')));
+end $restore$;
+revoke all on function public.restore_full_backup(jsonb,text) from public,anon,authenticated;
+grant execute on function public.restore_full_backup(jsonb,text) to authenticated;
