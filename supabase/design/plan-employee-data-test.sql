@@ -12,6 +12,8 @@ begin
  insert into public.profiles(id,display_name,is_admin) values(owner,'Plan purge owner',true),(target,'Plan purge target',false),(other_id,'Other employee',false);
  insert into acf_private.system_owner(user_id) values(owner);
  perform set_config('request.jwt.claim.sub',owner::text,true);
+ -- Match the generation header sent by the real application; keep the guard enabled.
+ perform set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
  insert into public.plan_drafts(user_id,period_start,period_end,content) values(target,d,d,'target draft'),(other_id,d,d,'other draft');
  insert into public.plan_versions(user_id,period_start,period_end,revision,items,recorded_by)
  values(target,d,d,1,'[{"content":"target plan"}]',target),(other_id,d,d,1,'[{"content":"other plan"}]',target);
