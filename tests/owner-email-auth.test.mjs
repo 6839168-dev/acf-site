@@ -119,6 +119,26 @@ function businessSnapshot(){
  );`));
 }
 const businessBefore=businessSnapshot();
+const exportBusiness=tok=>request("/rest/v1/rpc/export_business_backup",anon,tok,{});
+const exportedBefore=await exportBusiness(token);
+assert.ok(exportedBefore.ok,"Owner business backup failed: "+exportedBefore.status);
+const backupData=exportedBefore.data;
+assert.equal(backupData.format,"openaa-business-backup-v1");
+assert.match(backupData.checksum,/^[0-9a-f]{64}$/);
+const expectedSections=["report_versions","work_drafts","report_requests","report_tasks","report_recycle_bin","report_task_history","report_review_dismissals","plan_drafts","plan_versions","plan_requests","plan_tasks","plan_review_dismissals","draft_save_receipts"];
+assert.deepEqual(Object.keys(backupData.data).sort(),expectedSections.sort());
+for(const name of expectedSections){
+ assert.ok(Array.isArray(backupData.data[name]),"Missing backup section: "+name);
+ assert.equal(backupData.counts[name],backupData.data[name].length,"Backup count mismatch: "+name);
+}
+for(const name of ["work_drafts","report_versions","plan_drafts","plan_versions","plan_requests","draft_save_receipts"]){
+ assert.deepEqual(backupData.data[name].filter(row=>(row.user_id??row.employee)===uid).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),businessBefore[name==="draft_save_receipts"?"save_receipts":name].slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),"Business backup fixture mismatch: "+name);
+}
+for(const actor of [employee.access_token,leader.access_token]){
+ const denied=await exportBusiness(actor);
+ assert.equal(denied.status,403,"Non-owner must not export business data");
+}
+
 for(const name of ["work_drafts","report_versions","plan_drafts","plan_versions","plan_requests","save_receipts"]){
  assert.ok(businessBefore[name].length>0,"Missing business fixture: "+name);
 }
@@ -157,5 +177,12 @@ assert.deepEqual(leaderAfter.data,leaderProfile.data,"Leader role or session aff
 const after=await profile(fresh.data.access_token);
 assert.deepEqual(after.data,before.data,"Owner profile changed");
 assert.deepEqual(businessSnapshot(),businessBefore,"Credential change altered stored business data");
+const oldBackup=await exportBusiness(token);
+assert.ok(!oldBackup.ok,"Revoked owner session could export backup");
+const newBackup=await exportBusiness(fresh.data.access_token);
+assert.ok(newBackup.ok,"New owner session cannot export backup");
+assert.deepEqual(newBackup.data.data,backupData.data,"Business backup changed after credential change");
+assert.equal(newBackup.data.checksum,backupData.checksum,"Backup checksum changed despite identical data");
+
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
