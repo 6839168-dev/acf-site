@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createCheckbox, createReasonField, createCard, styleButton, confirmDialog, createEmpty } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createCheckbox, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createSegmentedNav } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
@@ -154,13 +154,9 @@ export function createReportManagement({
     return [toolbar, list];
   }
   function toolbar(current) {
-    const nav = node("div");
-    nav.className = "managementNav";
-    function add(label, handler, key) {
-      const button=action(uiText(label),handler,"navigation");
-      button.setAttribute("aria-pressed",String(current===key));
-      nav.append(button);
-    }
+    const items=[];
+    const add=(label,handler,key)=>items.push({key,title:uiText(label),
+      button:action(uiText(label),handler,"navigation")});
     if (teamPermission("can_manage_reports")) add("正式报表",open,"reports");
     if (teamPermission("can_manage_reports")) add("计划管理",openPlans,"planReports");
     if (teamPermission("can_read_logs")) add("操作日志",logs,"logs");
@@ -168,7 +164,9 @@ export function createReportManagement({
     if (!profile().is_admin && teamPermission("can_purge_reports")) add("计划永久删除",planPurgePanel,"planPurge");
     if (teamPermission("can_restore_reports")) add("报表回收站",recycle,"recycle");
     if (teamPermission("can_restore_reports")) add("计划回收站",planRecycle,"planRecycle");
-    return nav;
+    const nav=createSegmentedNav(items,{});
+    nav.select(current);
+    return nav.root;
   }
   async function readEmployees() {
     employees.clear();

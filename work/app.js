@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -100,14 +100,9 @@ function renderOptions() {
   const presetWords = new Set(["检查", "维修", "更换", "调整", "清理", "恢复正常"]);
   for (const w of prefs.quick_words ?? settings.quick_words) {
     const label = prefs.quick_words == null && presetWords.has(w) ? uiText(w) : w;
-    const b = document.createElement("button");
-    b.type = "button";
-    styleButton(b);
-    b.textContent = label;
-    b.onclick = () => {
+    $("quick").append(action(label, () => {
       $("job").value += ($("job").value ? " " : "") + label;
-    };
-    $("quick").append(b);
+    }));
   }
 }
 
@@ -158,25 +153,15 @@ $("entry").after(planSection);
 const planLabels=({"zh-CN":["开始日期","结束日期","计划内容","确定"],en:["Start date","End date","Plan content","Confirm"],es:["Fecha de inicio","Fecha de fin","Contenido del plan","Confirmar"]})[language]||["开始日期","结束日期","计划内容","确定"];
 const planForm=document.createElement("form");
 planForm.id="planForm";
-const planStart=document.createElement("input"),planEnd=document.createElement("input");
-for(const field of [planStart,planEnd]){field.type="date";field.required=true;}
-function syncPlanRange(){
- planEnd.min=planStart.value;
- if(planStart.value&&(!planEnd.value||planEnd.value<planStart.value))planEnd.value=planStart.value;
- planDays.textContent=planStart.value&&planEnd.value&&planEnd.value>planStart.value
-  ? planWord("共"+planRangeDays(workPlanRange(planStart.value,planEnd.value))+"天",planRangeDays(workPlanRange(planStart.value,planEnd.value))+" days",planRangeDays(workPlanRange(planStart.value,planEnd.value))+" días") : "";
-}
-const planDays=document.createElement("small");
-planDays.setAttribute("aria-live","polite");
-planStart.onchange=syncPlanRange;
-planEnd.onchange=syncPlanRange;
+const planRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],required:true,
+ formatDays:(start,end)=>start&&end&&end>start
+  ? planWord("共"+planRangeDays(workPlanRange(start,end))+"天",planRangeDays(workPlanRange(start,end))+" days",planRangeDays(workPlanRange(start,end))+" días") : ""});
+const planStart=planRange.start,planEnd=planRange.end,planDays=planRange.days;
+const syncPlanRange=planRange.sync;
 const planContent=createTextarea(null,{ariaOnly:true});
 planContent.required=true;planContent.maxLength=10000;
-const planDateRow=document.createElement("div");planDateRow.className="pair";
-for(const [label,field] of [[planLabels[0],planStart],[planLabels[1],planEnd],[planLabels[2],planContent]]){
- const wrapper=createField(label,field);
- (field===planContent?planForm:planDateRow).append(wrapper);
-}
+const planDateRow=planRange.root;
+planForm.append(createField(planLabels[2],planContent));
 planForm.prepend(planDateRow,planDays);
 const planSave=document.createElement("button");
 planSave.type="submit";planSave.textContent=planLabels[3];planForm.append(planSave);
@@ -225,11 +210,7 @@ async function refreshPersonalPlans(){
  for(const v of versions){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
-  const modify=document.createElement("button");modify.type="button";styleButton(modify);
-  modify.textContent=planWord("申请修改","Request changes","Solicitar cambios");
-  modify.onclick=safe(async()=>{
-   if(modify.disabled)return;
-   modify.disabled=true;
+  const modify=action(planWord("申请修改","Request changes","Solicitar cambios"),async()=>{
    try{
     const fields=v.items.map(item=>{const field=document.createElement("textarea");field.value=item.content;field.maxLength=10000;field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));return field;});
     const editor=document.createElement("div");
@@ -240,11 +221,10 @@ async function refreshPersonalPlans(){
     const render=()=>{edited.replaceChildren();fields.forEach((field,i)=>{
      const row=document.createElement("div"),label=document.createElement("label");
      label.append(planWord("第","Item ","Elemento ")+(i+1),field);
-     const remove=document.createElement("button");remove.type="button";styleButton(remove);remove.textContent=planWord("删除此项","Remove item","Eliminar elemento");
-     remove.onclick=()=>{fields.splice(fields.indexOf(field),1);render();};row.append(label,remove);edited.append(row);
+     const remove=action(planWord("删除此项","Remove item","Eliminar elemento"),()=>{fields.splice(fields.indexOf(field),1);render();});
+     row.append(label,remove);edited.append(row);
     });};
-    const append=document.createElement("button");append.type="button";styleButton(append);append.textContent=planWord("新增一项","Add item","Añadir elemento");
-    append.onclick=()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();};
+    const append=action(planWord("新增一项","Add item","Añadir elemento"),()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();});
     editor.append(append);render();
     const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
     const initialFields=JSON.stringify(v.items.map(item=>item.content));
@@ -256,7 +236,7 @@ async function refreshPersonalPlans(){
     check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
     msg(planWord("已提交修改申请","Change request submitted","Solicitud de cambio enviada"));
     await refreshPersonalPlans();await pending();
-   }finally{modify.disabled=false;}
+   }finally{}
   });
   card.append(modify);
   personalPlanList.append(card);
@@ -287,8 +267,7 @@ async function refreshPlanDrafts(){
   const card=createRecordCard(planRangeLabel(group[0].period_start,group[0].period_end),planItemCount(group.length));
   for(const [i,d] of group.entries()){
    const row=planRecordItem(d.content,i);
-   const editButton=document.createElement("button");editButton.type="button";styleButton(editButton);editButton.textContent=planWord("修改","Edit","Editar");
-   editButton.onclick=safe(async()=>{
+   const editButton=action(planWord("修改","Edit","Editar"),async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",planWord("修改计划内容","Edit plan content","Editar contenido del plan"));
     const ok=await confirmDialog(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),"",{fields:[field],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>field.value===d.content||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
@@ -297,26 +276,20 @@ async function refreshPlanDrafts(){
     check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:d.period_start,period_end:d.period_end,content:value.trim()}}));
     await refreshPlanDrafts();
    });
-   const remove=document.createElement("button");remove.type="button";styleButton(remove);remove.textContent=planWord("删除","Delete","Eliminar");
-   remove.onclick=safe(async()=>{
+   const remove=action(planWord("删除","Delete","Eliminar"),async()=>{
     if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
     check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
     await refreshPlanDrafts();await pending();
    });
    row.append(editButton,remove);card.append(row);
   }
-  const submit=document.createElement("button");
-  submit.type="button";
   const first=group[0];
   const matchingTask=tasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
   const late=isWorkPlanOverdue(first.period_start,first.period_end,today());
   const needsReview=late||Boolean(matchingTask);
   const reviewLabel=matchingTask?.task_type==="revision"?uiText("申请修改"):uiText("申请补交");
   if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
-  submit.textContent=needsReview?reviewLabel:planWord("提交计划","Submit plan","Enviar plan");
-  submit.onclick=safe(async()=>{
-   if(submit.disabled)return;
-   submit.disabled=true;
+  const submit=action(needsReview?reviewLabel:planWord("提交计划","Submit plan","Enviar plan"),async()=>{
    try{
     const reason=document.createElement("textarea");
     reason.placeholder=uiText("原因（选填）");
@@ -341,7 +314,7 @@ async function refreshPlanDrafts(){
     await refreshPersonalPlans();
     await pending();
     msg(needsReview?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
-   }finally{submit.disabled=false;}
+   }finally{}
   });
   card.append(submit);
   planDraftList.append(card);
@@ -409,8 +382,8 @@ const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange
 const teamPlanEmployee=document.createElement("select");
 teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose employee","Elegir empleado"));
 const teamPlanList=document.createElement("div");
-const teamPlanMore=document.createElement("button");teamPlanMore.type="button";teamPlanMore.hidden=true;
-teamPlanMore.textContent=planWord("加载更多","Load more","Cargar más");
+const teamPlanMore=action(planWord("加载更多","Load more","Cargar más"),()=>refreshTeamPlans(true));
+teamPlanMore.hidden=true;
 const teamPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
 const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.share;
 teamPlanExport.hidden=teamPlanShare.hidden=true;
@@ -437,7 +410,6 @@ async function refreshTeamPlans(append=false){
  }
  teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
 }
-teamPlanMore.onclick=safe(()=>refreshTeamPlans(true));
 teamPlanEmployee.onchange=safe(()=>refreshTeamPlans());
 teamPlanTab.onclick=safe(async()=>{
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
@@ -479,13 +451,8 @@ function publicationItems(kind,items){
  return box;
 }
 function publicationDialog(title,body){
- const dialog=node("dialog"),heading=node("h3",title);
- dialog.className="managementDialog";
- dialog.append(heading,body);
- document.body.append(dialog);
- attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar")});
- dialog.addEventListener("close",()=>dialog.remove(),{once:true});
- try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+ const {dialog,show}=createDialog(title,body,{closeLabel:planWord("关闭","Close","Cerrar")});
+ show();
  return dialog;
 }
 // Recipient picker: enabled employees are pre-selected by the server flag;
@@ -529,23 +496,13 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  let start=null,end=null,title=null,days=null;
  if(kind==="arrangement"){
   const range=initial.period_start?{start:initial.period_start,end:initial.period_end}:defaultWorkPlanRange(today());
-  const row=node("div");row.className="pair";
-  start=node("input");end=node("input");
-  for(const [label,field,value] of [[planLabels[0],start,range.start],[planLabels[1],end,range.end]]){
-   field.type="date";field.required=true;field.value=value;
-   row.append(createField(label,field,{span:true,className:"inline"}));
-  }
-  days=node("small");days.setAttribute("aria-live","polite");
-  const syncRange=()=>{
-   end.min=start.value;
-   if(start.value&&(!end.value||end.value<start.value))end.value=start.value;
-   days.textContent=start.value&&end.value&&end.value>start.value
-    ?planWord("共"+planRangeDays(workPlanRange(start.value,end.value))+"天",
-      planRangeDays(workPlanRange(start.value,end.value))+" days",
-      planRangeDays(workPlanRange(start.value,end.value))+" días"):"";
-  };
-  start.onchange=end.onchange=syncRange;syncRange();
-  form.append(row,days);
+  const dateRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
+   startValue:range.start,endValue:range.end,required:true,span:true,fieldClassName:"inline",
+   formatDays:(a,b)=>a&&b&&b>a?planWord("共"+planRangeDays(workPlanRange(a,b))+"天",
+      planRangeDays(workPlanRange(a,b))+" days",
+      planRangeDays(workPlanRange(a,b))+" días"):""});
+  start=dateRange.start;end=dateRange.end;days=dateRange.days;
+  form.append(dateRange.root,days);
  }else{
   title=node("input");title.required=true;title.maxLength=200;title.value=initial.title||"";
   title.setAttribute("aria-label",planWord("通知标题","Notice title","Título del aviso"));
@@ -1069,6 +1026,10 @@ window.addEventListener("beforeunload",event=>{
   event.preventDefault();
   event.returnValue="";
 });
+const mainNav=createSegmentedNav(
+  [["entry","entryTab"],["records","recordsTab"],["team","teamTab"],["arrangements","arrangementsTab"],["notices","noticesTab"],["admin","adminTab"]]
+   .map(([key,id])=>({key,button:$(id)})),
+  {root:document.querySelector("nav"),className:""});
 function view(id, refresh = true) {
   for (const k of ["entry", "records", "planEntry", "personalPlans", "teamPlans", "arrangements", "notices", "admin", "preferences"])
     $(k).hidden = k !== id;
@@ -1079,8 +1040,7 @@ function view(id, refresh = true) {
   teamSwitch.root.hidden = !(id==="teamPlans" || (id==="records"&&team)) || teamPlanTab.hidden;
   teamSwitch.select(id==="teamPlans"?"plan":"work");
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
-  for (const [k,v] of Object.entries({entryTab:"entry",recordsTab:"records",teamTab:"team",arrangementsTab:"arrangements",noticesTab:"notices",adminTab:"admin"}))
-    $(k).setAttribute("aria-pressed",String(v===active));
+  mainNav.select(active);
   if (id === "entry" && refresh) refreshDaily();
 }
 function syncEntryDate(preferred = $("date").value) {
@@ -1191,15 +1151,8 @@ async function init() {
   else void initialPage().catch(backgroundError);
   void pending().catch(backgroundError);
 }
-$("togglePassword").onclick = () => {
-  const p = $("password"),
-    b = $("togglePassword"),
-    show = p.type === "password";
-  p.type = show ? "text" : "password";
-  b.setAttribute("aria-label", show ? uiText("隐藏密码") : uiText("显示密码"));
-  b.setAttribute("aria-pressed", String(show));
-  $("eyeSlash").style.display = show ? "" : "none";
-};
+attachPasswordToggle($("password"),$("togglePassword"),
+  {showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码"),slash:$("eyeSlash")});
 let loginAttempt = 0, loginBusy = false;
 function clearLoginHelp() {
   loginAttempt++;
@@ -1744,10 +1697,9 @@ const backupSectionLabels={
  publication_hides:"安排通知隐藏记录",publication_audit:"安排通知审计"
 };
 function showBackupPreview(filename,result,backup,owner){
- const dialog=node("dialog"),heading=node("h3",uiText("备份文件检查结果"));
- dialog.className="managementDialog";dialog.append(heading);
  let restoring=false;
- attachDialogClose(dialog,heading,{label:uiText("关闭"),canClose:()=>!restoring});
+ const {dialog,show:showBackupDialog}=createDialog(uiText("备份文件检查结果"),null,
+  {closeLabel:uiText("关闭"),canClose:()=>!restoring});
  dialog.append(node("p",filename));
  const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
  dialog.append(node("p",uiText(type)),node("p",uiText("基础预检通过")));
@@ -1825,9 +1777,7 @@ function showBackupPreview(filename,result,backup,owner){
   },"danger");
   dialog.append(restore);
  }
- document.body.append(dialog);
- dialog.addEventListener("close",()=>dialog.remove(),{once:true});
- try{dialog.showModal();}catch(error){dialog.remove();throw error;}
+ showBackupDialog();
 }
 backupChoose.onclick=()=>{
  if(!systemOwner||!me?.active||backupBusy||preflightBusy||restoreBusy)return;
@@ -2224,10 +2174,7 @@ async function loadEmployeeManagementContent(){
       const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
       styleButton(cancel, "neutral");
       permissionActions.append(cancel);
-      const b = styleButton(document.createElement("button"), "primary");
-      b.textContent = uiText("保存权限");
-      b.type = "button";
-      b.onclick = safe(async () => {
+      const b = action(uiText("保存权限"), async () => {
         if (saving) return;
         saving = true;
         b.disabled = cancel.disabled = true;
@@ -2255,7 +2202,7 @@ async function loadEmployeeManagementContent(){
           b.disabled = cancel.disabled = false;
           Object.values(fields).forEach((c,i) => c.disabled = disabledBefore[i]);
         }
-      });
+      }, "primary");
       permissionActions.append(b);
       details.append(permissionActions);
 
@@ -2278,16 +2225,12 @@ async function loadEmployeeManagementContent(){
           styleButton(rename);
           accountActions.append(rename);
         }
-        const reset = document.createElement("button");
-        reset.textContent = uiText("重置密码");
-        reset.onclick = safe(async () => {
+        const reset = action(uiText("重置密码"), async () => {
           const password = await askInput(uiText("输入至少6位新密码"),"","password");
           if (password === null) return;
           await manage({ action: "reset", id: u.id, password });
           msg(uiText("密码已重置"));
         });
-        reset.type = "button";
-        styleButton(reset);
         const retire = retireButton(u.id,u.display_name);
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
@@ -2368,30 +2311,26 @@ $("newEmployee").onsubmit = safe(async () => {
 $("changePassword").onclick = safe(async () => {
   if(ownerEmailBusy)return;
   clearOwnerEmailForm();$("ownerEmailPanel").open=false;
-  const dialog=node("dialog"), form=node("form");
-  dialog.className="managementDialog passwordDialog";
-  form.append(node("h3",uiText("修改密码")));
+  const form=node("form");
   const fields=[];
   for(const [title,autocomplete] of [["原密码","current-password"],["新密码","new-password"],["确认新密码","new-password"]]){
-    const label=node("label",uiText(title)), row=node("div"), input=node("input");
-    row.className="passwordField";
-    input.type="password"; input.autocomplete=autocomplete; input.required=true;
-    if(autocomplete==="new-password") input.minLength=6;
-    const toggle=node("button",uiText("显示密码"));
-    toggle.type="button"; styleButton(toggle);
-    toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
-    row.append(input,toggle);label.append(row);form.append(label);fields.push(input);
+    const field=createPasswordField(uiText(title),{autocomplete,
+      minLength:autocomplete==="new-password"?6:undefined,
+      showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
+    form.append(field.root);fields.push(field.input);
   }
   const error=node("p");error.className="uiError";error.setAttribute("role","alert");
   const buttons=node("div");buttons.className="uiActions uiActions--equal";
   const cancel=node("button",uiText("取消")), submit=node("button",uiText("修改密码"));
   cancel.type="button";styleButton(cancel);submit.type="submit";
   cancel.onclick=()=>dialog.close();
-  buttons.append(cancel,submit);form.append(error,buttons);dialog.append(form);document.body.append(dialog);
+  buttons.append(cancel,submit);form.append(error,buttons);
   let busy=false;
-  const close=attachDialogClose(dialog,form.querySelector("h3"),{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy&&(!fields.some(f=>f.value)||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?")))});
+  const {dialog,close,show}=createDialog(uiText("修改密码"),form,{className:"passwordDialog",
+   closeLabel:planWord("关闭","Close","Cerrar"),
+   canClose:()=>!busy&&(!fields.some(f=>f.value)||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?")))});
   cancel.onclick=()=>close.click();
-  dialog.addEventListener("close",()=>{form.reset();dialog.remove();},{once:true});
+  dialog.addEventListener("close",()=>form.reset(),{once:true});
   form.onsubmit=async e=>{
     e.preventDefault();if(busy)return;
     const [oldPassword,password,confirmation]=fields.map(f=>f.value);
@@ -2419,7 +2358,7 @@ $("changePassword").onclick = safe(async () => {
       if(dialog.open&&error.textContent===uiText("原密码不正确")){fields[0].value="";fields[0].focus();}
     }
   };
-  dialog.showModal();
+  show();
 });
 // Owner-only credential change, separate from ordinary password changes.
 let ownerEmailBusy=false;
@@ -2430,17 +2369,18 @@ for(const [name,title,type,autocomplete] of [
  ["newEmail","新邮箱","email","off"],["confirmEmail","确认新邮箱","email","off"],
  ["newPassword","新密码","password","new-password"],["confirmPassword","确认新密码","password","new-password"]
 ]){
- const label=node("label",uiText(title)),input=node("input");
- input.name=name;input.type=type;input.required=true;input.autocomplete=autocomplete;
- if(type==="email"){input.maxLength=254;input.autocapitalize="none";input.spellcheck=false;label.append(input);}
- else {
-  if(autocomplete==="new-password")input.minLength=6;
-  const row=node("div"),toggle=node("button",uiText("显示密码"));
-  row.className="passwordField";toggle.type="button";styleButton(toggle);
-  toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
-  row.append(input,toggle);label.append(row);
+ let input,root;
+ if(type==="email"){
+  input=node("input");input.name=name;input.type=type;input.required=true;input.autocomplete=autocomplete;
+  input.maxLength=254;input.autocapitalize="none";input.spellcheck=false;
+  root=createField(uiText(title),input);
+ }else{
+  const field=createPasswordField(uiText(title),{autocomplete,
+   minLength:autocomplete==="new-password"?6:undefined,
+   showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
+  input=field.input;input.name=name;input.resetVisibility=field.reset;root=field.root;
  }
- ownerEmailFields.push(input);ownerEmailForm.append(label);
+ ownerEmailFields.push(input);ownerEmailForm.append(root);
 }
 ownerEmailForm.append(node("p",uiText("更换成功后，请使用新邮箱和新密码重新登录。原有数据及权限不变。")),node("p",uiText("新邮箱未经邮件验证，请仔细核对。")));
 const ownerEmailError=node("p");ownerEmailError.className="uiError";ownerEmailError.setAttribute("role","alert");
@@ -2448,9 +2388,7 @@ const ownerEmailSubmit=node("button",uiText("确认更换"));ownerEmailSubmit.ty
 ownerEmailForm.append(ownerEmailError,ownerEmailSubmit);
 function clearOwnerEmailForm(){
  ownerEmailForm.reset();ownerEmailError.textContent="";
- for(const field of ownerEmailFields)if(field.name.endsWith("Password")){
-  field.type="password";field.nextElementSibling.textContent=uiText("显示密码");
- }
+ for(const field of ownerEmailFields)field.resetVisibility?.();
 }
 $("preferences").addEventListener("click",event=>{
  const summary=event.target.closest("summary");
@@ -2657,6 +2595,7 @@ async function refreshDaily() {
     $("dailyItems").textContent = translateError(error.message);
   }
 }
+$("submissionDialog").classList.add("uiDialog");
 attachDialogClose($("submissionDialog"),$("submissionTitle"),{label:planWord("关闭","Close","Cerrar")});
 $("submitReports").onclick = safe(async () => {
   const button = $("submitReports");
@@ -3289,21 +3228,18 @@ async function assignTasks(business="work") {
   form.append(businessSwitch.root,employees,hint,dates);
   if(isPlan){
     hint.textContent=planWord("选择要求修改或补交的计划日期范围","Choose the plan date range","Seleccione el intervalo del plan");
-    dates.classList.add("dateQueryRange");
-    const start=node("input"),end=node("input");
-    for(const [field,label] of [[start,planWord("开始日期","Start date","Fecha de inicio")],[end,planWord("结束日期","End date","Fecha de fin")]]){
-      field.type="date";field.required=true;field.value=initialRange.start;
-      dates.append(createField(label,field));
-    }
-    function syncRange(){end.min=start.value;if(start.value&&(!end.value||end.value<start.value))end.value=start.value;sync();}
-    start.onchange=end.onchange=syncRange;start.oninput=end.oninput=sync;
-    syncRange();
+    const range=createDateRange({startLabel:planWord("开始日期","Start date","Fecha de inicio"),
+      endLabel:planWord("结束日期","End date","Fecha de fin"),
+      startValue:initialRange.start,endValue:initialRange.start,required:true,
+      className:"dateQueryRange",onChange:sync});
+    range.start.oninput=range.end.oninput=sync;
+    dates.append(range.root);
   }else{
     form.append(action(uiText("增加日期"),addDate));addDate();
   }
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
-let activeRecordAction = "";
+let activeRecordAction = "", recordNav = null;
 // The disclosure is only useful when it holds an action other than the team
 // reports button, which just points at the page already being shown.
 function hasTeamDisclosureActions(actionKeys) {
@@ -3331,13 +3267,15 @@ $("teamActionToggle").onclick = safe(async () => {
 });
 function setRecordAction(key) {
   activeRecordAction = key;
+  recordNav=createSegmentedNav(
+    [...$("recordActions").querySelectorAll("[data-record-action]")]
+     .map(button=>({key:button.dataset.recordAction,button})),
+    {root:$("recordActions"),className:""});
   if (team) { if (key) setTeamDisclosure(true); }
   else $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
-  for (const button of $("recordActions").querySelectorAll("[data-record-action]")) {
-    const selected = button.dataset.recordAction === key;
-    button.setAttribute("aria-pressed", String(selected));
-    button.setAttribute("aria-expanded", String(selected));
-  }
+  recordNav?.select(key);
+  for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
+    button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
 }
 function closeRecordAction() {
   applicationRenderSeq++;
@@ -3453,8 +3391,6 @@ $("approvalNotice").onclick = safe(async () => {
 // Shared acknowledgment dialog: opening and closing never mark a notice as read.
 function showAcknowledgmentDialog({title,body,owner,onRead}){
   if(me?.id!==owner)return;
-  const dialog=node("dialog"),heading=node("h3",title);
-  dialog.className="managementDialog";
   let busy=false;
   const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
     if(busy||me?.id!==owner)return;
@@ -3465,11 +3401,9 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
       if(me?.id===owner)await pending();
     }finally{busy=false;}
   });
-  dialog.append(heading,body,read);
-  document.body.append(dialog);
-  attachDialogClose(dialog,heading,{label:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
-  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-  try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+  const {dialog,show}=createDialog(title,[body,read],
+   {closeLabel:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
+  show();
 }
 let pendingSeq=0;
 async function pending() {

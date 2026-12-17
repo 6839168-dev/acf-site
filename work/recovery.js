@@ -1,6 +1,7 @@
 import { createClient } from "./supabase-client.js";
 import { projectUrl, publishableKey } from "./config.js";
 import { uiText, localizePage } from "./i18n.js";
+import { attachPasswordToggle } from "./ui.js";
 localizePage();
 
 const el = id => document.getElementById(id);
@@ -23,15 +24,9 @@ function fieldError(id, message) {
 for (const id of ["address", "first", "second"]) {
   el(id).oninput = () => fieldError(id, "");
 }
-for (const button of document.querySelectorAll("[data-toggle]")) {
-  button.onclick = () => {
-    const input = el(button.dataset.toggle);
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    button.setAttribute("aria-pressed", String(show));
-    button.setAttribute("aria-label", show ? uiText("隐藏密码") : uiText("显示密码"));
-  };
-}
+for (const button of document.querySelectorAll("[data-toggle]"))
+  attachPasswordToggle(el(button.dataset.toggle),button,
+    {showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
 function expired() {
   setMode(false);
   el("reset").reset();

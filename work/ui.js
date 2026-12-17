@@ -108,46 +108,63 @@ export function attachDialogClose(dialog, heading, {label="Close", canClose=()=>
   return close;
 }
 
+// Shared dialog base: only the top-right x (or Esc via cancel) requests close;
+// closing never implies read/approved. canClose may veto (dirty/busy).
+export function createDialog(title, body, {canClose=()=>true, onClose, closeLabel, className=""}={}) {
+  const dialog=document.createElement("dialog");
+  dialog.className="uiDialog"+(className?" "+className:"");
+  const heading=document.createElement("h3"); heading.textContent=title;
+  dialog.append(heading);
+  if(body) dialog.append(...[].concat(body));
+  document.body.append(dialog);
+  const lang=document.documentElement.lang;
+  const close=attachDialogClose(dialog,heading,{label:closeLabel||(lang.startsWith("zh")?"关闭":lang.startsWith("es")?"Cerrar":"Close"),canClose,onClose:onClose?()=>onClose(dialog):undefined});
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
+}
 export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose}={}) {
-  const dialog=document.createElement("dialog"), form=document.createElement("form");
-  dialog.className="managementDialog";
+  const form=document.createElement("form");
   form.method="dialog";
-  const heading=document.createElement("h3"), detail=document.createElement("p");
-  heading.textContent=title; detail.textContent=description;
+  const detail=document.createElement("p");
+  detail.textContent=description;
   detail.className="preWrap";
   const cancel=styleButton(document.createElement("button"),"neutral");
   cancel.type="button"; cancel.textContent=cancelLabel;
   const submit=styleButton(document.createElement("button"),variant);
   submit.type="submit"; submit.textContent=confirmLabel;
-  form.append(heading,detail,...fields);
+  form.append(detail,...fields);
   if(reason) form.append(reason);
-  form.append(cancel,submit); dialog.append(form); document.body.append(dialog);
-  const lang=document.documentElement.lang;
-  const close=attachDialogClose(dialog,heading,{label:closeLabel||(lang.startsWith("zh")?"关闭":lang.startsWith("es")?"Cerrar":"Close"),canClose});
+  form.append(cancel,submit);
+  const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel});
   cancel.onclick=()=>close.click();
   form.onsubmit=e=>{e.preventDefault();dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
-    dialog.addEventListener("close",()=>{const ok=dialog.returnValue==="confirm";dialog.remove();resolve(ok);},{once:true});
-    try{dialog.showModal();cancel.focus();}catch(e){dialog.remove();reject(e);}
+    dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true});
+    try{show();cancel.focus();}catch(e){reject(e);}
   });
 }
 
-// Shared business switch; callers own navigation guards and business loading.
-export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
-  const root=document.createElement("div");
-  root.className="managementNav";
-  root.setAttribute("role","group");
-  root.setAttribute("aria-label",label);
+// Shared segmented navigation: aria-pressed selection, caller owns guards.
+export function createSegmentedNav(items,{label,onSelect,root,className="managementNav"}={}){
+  root=root||document.createElement("div");
+  if(className)root.classList.add(...className.split(" "));
+  if(label){root.setAttribute("role","group");root.setAttribute("aria-label",label);}
   const buttons=new Map();
-  for(const [key,title] of [["work",workLabel],["plan",planLabel]]){
-    const button=styleButton(document.createElement("button"),"navigation");
-    button.type="button";button.textContent=title;
-    button.onclick=()=>onSelect(key);
-    buttons.set(key,button);root.append(button);
+  for(const {key,title,button:existing,hidden=false} of items){
+    const button=existing||styleButton(document.createElement("button"),"navigation");
+    if(!existing){button.type="button";button.textContent=title;root.append(button);}
+    else styleButton(button,"navigation");
+    if(!existing)button.hidden=hidden;
+    if(onSelect)button.onclick=()=>onSelect(key,button);
+    buttons.set(key,button);
   }
   const select=key=>{for(const [value,button] of buttons)button.setAttribute("aria-pressed",String(value===key));};
-  select("work");
   return {root,select,buttons};
+}
+export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
+  const nav=createSegmentedNav([{key:"work",title:workLabel},{key:"plan",title:planLabel}],{label,onSelect});
+  nav.select("work");
+  return nav;
 }
 export function createRecordCard(title,total){
   const card=document.createElement("article"),head=document.createElement("div");
@@ -174,11 +191,10 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
  month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day);
  const monthField=existing.monthField||month;root.append(monthField,day);
- const rangeRow=document.createElement("div");rangeRow.className="dateQueryRange";
- const start=document.createElement("input"),end=document.createElement("input");
- for(const [field,label] of [[start,labels.start],[end,labels.end]]){field.type="date";field.setAttribute("aria-label",label);const wrapper=document.createElement("label");wrapper.append(label,field);rangeRow.append(wrapper);}
+ const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
+ const rangeRow=range.root,start=range.start,end=range.end;
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
- function sync(){end.min=start.value;if(start.value&&end.value&&end.value<start.value)end.value=start.value;}
+ const sync=range.sync;
  function select(key){mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));monthField.hidden=key!=="month";day.hidden=key!=="day";rangeRow.hidden=key!=="range";error.textContent="";}
  function read(){try{let bounds;if(mode==="month")bounds=monthRange(month.value);else if(mode==="day")bounds=validateRange(day.value,day.value);else bounds=validateRange(start.value,end.value);error.textContent="";return bounds;}catch{error.textContent=labels.invalid;return null;}}
  for(const f of [month,day,start,end])f.onchange=()=>{if(f===start||f===end)sync();onChange();};
@@ -210,4 +226,51 @@ export function createExportActions({downloadLabel,shareLabel,onDownload,onShare
   const share=createAction(shareLabel,onShare,safe);
   root.append(download,share);
   return {root,download,share};
+}
+
+// Shared password field: eye toggle inside the field (login/recovery style).
+export function attachPasswordToggle(input, button, {showLabel, hideLabel, slash}={}) {
+  const lang=document.documentElement.lang;
+  showLabel=showLabel||(lang.startsWith("zh")?"显示密码":lang.startsWith("es")?"Mostrar contraseña":"Show password");
+  hideLabel=hideLabel||(lang.startsWith("zh")?"隐藏密码":lang.startsWith("es")?"Ocultar contraseña":"Hide password");
+  const sync=()=>{const show=input.type!=="password";
+    button.setAttribute("aria-label",show?hideLabel:showLabel);
+    button.setAttribute("aria-pressed",String(show));
+    if(slash)slash.style.display=show?"":"none";};
+  button.onclick=()=>{input.type=input.type==="password"?"text":"password";sync();};
+  sync();
+  return {reset(){input.type="password";sync();}};
+}
+export function createPasswordField(label,{autocomplete="current-password",required=true,minLength,showLabel,hideLabel}={}) {
+  const input=document.createElement("input");
+  input.type="password"; input.autocomplete=autocomplete; input.required=required;
+  if(minLength)input.minLength=minLength;
+  if(label)input.setAttribute("aria-label",label);
+  const wrap=document.createElement("span"); wrap.className="password-wrap";
+  const toggle=document.createElement("button");
+  toggle.type="button"; toggle.className="passwordToggle";
+  toggle.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>';
+  wrap.append(input,toggle);
+  const {reset}=attachPasswordToggle(input,toggle,{showLabel,hideLabel,slash:toggle.querySelector(".slash")});
+  const root=label?createField(label,wrap):wrap;
+  return {root,input,toggle,reset};
+}
+// Shared date range: UI + end.min sync only; callers keep their validation.
+export function createDateRange({startLabel,endLabel,startValue="",endValue="",required=false,span=false,fieldClassName,className="pair",onChange,formatDays}={}) {
+  const root=document.createElement("div"); if(className)root.className=className;
+  const start=document.createElement("input"),end=document.createElement("input");
+  for(const [field,label,value] of [[start,startLabel,startValue],[end,endLabel,endValue]]){
+    field.type="date"; field.required=required; field.value=value;
+    if(label)field.setAttribute("aria-label",label);
+    root.append(createField(label,field,{span,className:fieldClassName}));
+  }
+  const days=document.createElement("small"); days.setAttribute("aria-live","polite");
+  function sync(){
+    end.min=start.value;
+    if(start.value&&(!end.value||end.value<start.value))end.value=start.value;
+    days.textContent=formatDays?formatDays(start.value,end.value):"";
+  }
+  start.onchange=end.onchange=()=>{sync();onChange?.();};
+  sync();
+  return {root,start,end,days,sync};
 }
