@@ -65,11 +65,21 @@ Deno.serve(async req=>{
       writeResolved=changed.data.user?.id===user.id && changed.data.user?.email?.toLowerCase()===newEmail;
       if(!writeResolved)return reply({error:"更换结果暂不明确，请联系维护人员"},503);
       return reply({ok:true});
+    } catch {
+      console.error("owner-email: unexpected exception",writeStarted?"auth-write":"pre-write");
+      return reply({error:writeStarted?"更换结果暂不明确，请联系维护人员":"操作失败，请检查输入或重新登录"},writeStarted?503:400);
     } finally {
       if(claimed && (!writeStarted || writeResolved)) {
-        await admin.rpc("acf_release_owner_email_change",{p_owner:user.id,p_request:requestId}).catch(()=>{});
+        // PostgREST builders are PromiseLike, not native Promises with .catch().
+        // Cleanup must never replace the already determined credential outcome.
+        try {
+          const released=await admin.rpc("acf_release_owner_email_change",{p_owner:user.id,p_request:requestId});
+          if(released.error)console.error("owner-email: lock release failed");
+        } catch {
+          console.error("owner-email: lock release exception");
+        }
       }
-      await verifier.auth.signOut({scope:"local"}).catch(()=>{});
+      try { await verifier.auth.signOut({scope:"local"}); } catch { console.error("owner-email: verifier cleanup failed"); }
     }
   } catch {
     return reply({error:"操作失败，请检查输入或重新登录"},400);
