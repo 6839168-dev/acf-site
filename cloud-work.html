@@ -243,6 +243,13 @@
               </select></label><button>保存提交期限</button></form></details>
         <details name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
         <details name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">回收站</button></details>
+        <details id="backupPanel" name="admin-settings" hidden><summary>备份与恢复</summary>
+          <p>备份文件含内部资料，请妥善保管。</p>
+          <button type="button" id="backupBusiness" data-variant="secondary">下载业务数据备份</button>
+          <button type="button" id="backupConfiguration" data-variant="secondary">下载系统配置备份</button>
+          <button type="button" id="backupFull" data-variant="secondary">下载完整系统备份</button>
+          <p>暂不支持从备份文件恢复数据。</p>
+        </details>
         <details name="admin-settings"><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
 <label>员工<select id="cleanupEmployee" required></select></label><label>日期<input id="cleanupDay" type="date" required></label>
 <label>资料类型<select id="cleanupKind"><option value="area">工序</option><option value="line">线号</option></select></label>
