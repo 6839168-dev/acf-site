@@ -32,6 +32,7 @@ jobs:
           node tests/owner-email-ui.test.mjs
           node tests/backup-ui.test.mjs
           node tests/static-cache.test.mjs
+          node tests/render-batches.test.mjs
       - name: Start isolated database
         run: |
           supabase init

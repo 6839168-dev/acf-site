@@ -1,3 +1,4 @@
+import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery } from "./ui.js";
@@ -923,7 +924,7 @@ async function load(employeeNames=null) {
     details.append(heading,...$("total").children);
     $("total").replaceChildren(details);
   }
-  renderDays($("items"), rows, isTeam);
+  await renderDays($("items"), rows, isTeam, current);
   } catch (error) {
     if(seq!==loadSeq||$("records").hidden||$("recordList").hidden||team!==isTeam)return;
     rows=[];
@@ -1028,7 +1029,7 @@ function bindCopy(card, value) {
     }
   });
 }
-function renderDays(target, list, showTeam = false) {
+function renderDays(target, list, showTeam = false, current = null) {
   target.replaceChildren();
   if (!list.length) {
     target.textContent = uiText("暂无记录");
@@ -1051,7 +1052,7 @@ function renderDays(target, list, showTeam = false) {
       section.append(heading); target.append(section); daySections.set(date,section);
     }
   }
-  for (const group of groups.values()) {
+  const renderGroup = (group) => {
     const name =
       group[0].user_id === me.id
         ? me.display_name
@@ -1078,7 +1079,10 @@ function renderDays(target, list, showTeam = false) {
     bindCopy(card, reportText(group, name));
     wrap.append(card);
     (showTeam ? daySections.get(group[0].work_date) : target).append(wrap);
-  }
+  };
+  // Only the large report listing uses asynchronous rendering. Draft and review callers remain synchronous.
+  if (current) return renderInBatches(groups.values(), renderGroup, current, {weight: group => group.length});
+  for (const group of groups.values()) renderGroup(group);
 }
 function recordItem(r, i, showTeam, mixed) {
   const a = document.createElement("div");
