@@ -57,3 +57,8 @@ jobs:
         if: github.ref == 'refs/heads/work-management-permissions'
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-tasks.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql
+
+      - name: Sole administrator protection regression
+        if: github.ref == 'refs/heads/work-management-permissions'
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/sole-owner.sql -f supabase/design/sole-owner-test.sql
