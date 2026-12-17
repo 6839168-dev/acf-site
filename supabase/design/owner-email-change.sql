@@ -101,14 +101,42 @@ $$;
 revoke all on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) to service_role;
 
--- GoTrue can write email and app metadata in separate statements. The legacy
--- BEFORE email trigger may see the previous logical account. Enforce uniqueness
--- on the final logical account, including metadata-only changes.
--- Refuse cutover if historic duplicate names already exist.
-create unique index acf_unique_logical_login
- on auth.users (lower(coalesce(raw_app_meta_data->>'acf_account',email)));
--- Preflight both the physical Auth email and the logical employee login before
--- dispatching a credential update. The index remains the race-safe backstop.
+-- Keep the uniqueness registry in our own schema, rather than creating an
+-- index on Supabase-managed auth.users. Its primary key serializes competing
+-- logical account assignments, including metadata-only updates.
+create table acf_private.logical_login_registry (
+ login_name text primary key,
+ user_id uuid not null unique
+);
+alter table acf_private.logical_login_registry enable row level security;
+revoke all on acf_private.logical_login_registry from public,anon,authenticated;
+-- Fail closed on pre-existing duplicates; never silently rename accounts.
+insert into acf_private.logical_login_registry(login_name,user_id)
+select lower(coalesce(raw_app_meta_data->>'acf_account',email)),id
+from auth.users where coalesce(raw_app_meta_data->>'acf_account',email) is not null;
+create function acf_private.sync_logical_login_registry()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare new_login text;
+begin
+ if tg_op='DELETE' then
+  delete from acf_private.logical_login_registry where user_id=old.id;
+  return old;
+ end if;
+ new_login:=lower(coalesce(new.raw_app_meta_data->>'acf_account',new.email));
+ if new_login is null then
+  delete from acf_private.logical_login_registry where user_id=new.id;
+ else
+  insert into acf_private.logical_login_registry(login_name,user_id)
+  values(new_login,new.id)
+  on conflict(user_id) do update set login_name=excluded.login_name;
+ end if;
+ return new;
+end $$;
+revoke all on function acf_private.sync_logical_login_registry() from public,anon,authenticated;
+create trigger sync_logical_login_registry
+after insert or update of email,raw_app_meta_data or delete on auth.users
+for each row execute function acf_private.sync_logical_login_registry();
+-- Preflight both physical and logical login before dispatching the Auth write.
 create function public.acf_owner_email_available(p_owner uuid,p_session uuid,p_email text)
 returns boolean language sql stable security definer set search_path='' as $$
  select public.acf_owner_session_valid(p_owner,p_session)
