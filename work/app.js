@@ -1171,7 +1171,7 @@ for(const [id,rpc,kind] of backupActions){
     }
   });
 }
-// Backup preflight; only validated configuration files can enter the restore confirmation flow.
+// Backup preflight; validated business/configuration files can enter the restore confirmation flow.
 const backupFile=$("backupFile"),backupChoose=$("backupChoose");
 let preflightBusy=false,restoreBusy=false;
 const backupSectionLabels={
@@ -1204,25 +1204,29 @@ function showBackupPreview(filename,result,backup,owner){
   dialog.append(table);
  }
  dialog.append(node("p",uiText("仅完成基础预检，尚未修改系统数据。")));
- if(result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")){
+ if(result.kind==="business"&&result.missing_current_employees>0)
+  dialog.append(node("p",uiText("缺少对应员工，无法恢复业务数据。请处理缺少的员工身份后重新检查。")));
+ const restoreKind=result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")?"configuration":
+  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":null;
+ if(restoreKind){
   const stillCurrent=()=>dialog.open&&me?.id===owner&&me.active&&systemOwner&&!$("admin").hidden&&$("backupPanel").open;
-  const restore=action(uiText("恢复系统配置"),async()=>{
+  const restore=action(uiText(restoreKind==="business"?"恢复业务数据":"恢复系统配置"),async()=>{
    if(restoring||restoreBusy||backupBusy||preflightBusy||!stillCurrent())return;
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");dialog.append(status);
    try{
-    if(!await askConfirm(uiText("确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。"),"danger"))return;
+    if(!await askConfirm(uiText(restoreKind==="business"?"确认整批覆盖当前业务数据？系统会自动保留恢复前的数据，不影响员工账号及系统配置。":"确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。"),"danger"))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
-    const receipt=check(await db.rpc("restore_configuration_backup",{backup,expected_current_checksum:result.current_configuration_checksum}));
-    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText("恢复结果无法确认，请重新检查当前配置。"));
+    const receipt=check(await db.rpc(restoreKind==="business"?"restore_business_backup":"restore_configuration_backup",{backup,expected_current_checksum:restoreKind==="business"?result.current_business_checksum:result.current_configuration_checksum}));
+    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText(restoreKind==="business"?"恢复结果无法确认，请重新检查当前业务数据。":"恢复结果无法确认，请重新检查当前配置。"));
     if(!stillCurrent())return;
     restore.remove();
-    status.textContent=uiText("系统配置已恢复。");
+    status.textContent=uiText(restoreKind==="business"?"业务数据已恢复。":"系统配置已恢复。");
     try{
-     await loadAdmin();
-     if(stillCurrent()){renderOptions();syncEntryDate();}
-    }catch(error){status.textContent=uiText("系统配置已恢复，请刷新页面。");}
+     if(restoreKind==="business"){generation=check(await db.rpc("report_generation"));await loadAdmin();await refreshApprovalNotice();}
+     else{await loadAdmin();if(stillCurrent()){renderOptions();syncEntryDate();}}
+    }catch(error){status.textContent=uiText(restoreKind==="business"?"业务数据已恢复，请刷新页面。":"系统配置已恢复，请刷新页面。");}
    }catch(error){
     status.textContent=translateError(error.message);
     // No blind retry after an ambiguous network response. Require a new preflight.
@@ -1258,7 +1262,7 @@ backupFile.onchange=safe(async()=>{
   const result=check(await db.rpc("preview_backup_restore",{backup}));
   if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
   if(!check(await db.rpc("is_system_owner"))||me?.id!==owner||$("admin").hidden||!$("backupPanel").open)return;
-  if(result?.checksum_valid!==true||result.restore_enabled!==false||!["business","configuration","full"].includes(result.kind))throw Error(uiText("备份格式无效"));
+  if(result?.checksum_valid!==true||typeof result.restore_enabled!=="boolean"||!["business","configuration","full"].includes(result.kind))throw Error(uiText("备份格式无效"));
   showBackupPreview(file.name,result,backup,owner);
  }finally{
   msg("");preflightBusy=false;backupChoose.disabled=false;backupChoose.removeAttribute("aria-busy");
