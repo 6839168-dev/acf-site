@@ -56,7 +56,7 @@
         <div>
           <button
             id="preferencesTab"
-            class="secondary"
+            data-variant="secondary"
             aria-label="设置"
             title="设置"
           >
@@ -79,12 +79,12 @@
       </div>
       <button type="button" id="approvalNotice" hidden><span>待审批申请</span><span id="approvalCount" class="uiBadge"></span></button>
       <nav>
-        <button id="entryTab">工作录入</button
-        ><button id="recordsTab">我的记录</button
-        ><button id="teamTab" hidden>团队报表</button
-        ><button id="arrangementsTab">工作安排</button
-        ><button id="noticesTab">通知公告</button
-        ><button id="adminTab" hidden>后台管理</button>
+        <button id="entryTab" data-variant="navigation" aria-pressed="false">工作录入</button
+        ><button id="recordsTab" data-variant="navigation" aria-pressed="false">我的记录</button
+        ><button id="teamTab" data-variant="navigation" aria-pressed="false" hidden>团队报表</button
+        ><button id="arrangementsTab" data-variant="navigation" aria-pressed="false">工作安排</button
+        ><button id="noticesTab" data-variant="navigation" aria-pressed="false">通知公告</button
+        ><button id="adminTab" data-variant="navigation" aria-pressed="false" hidden>后台管理</button>
       </nav>
       <div id="pendingNotice" hidden></div>
       <dialog id="submissionDialog" aria-labelledby="submissionTitle">
@@ -93,7 +93,7 @@
           <p id="submissionSummary"></p>
           <p>提交后不能直接修改、删除或撤回。</p>
           <div>
-            <button value="cancel" data-variant="neutral" class="secondary" autofocus>取消</button
+            <button value="cancel" data-variant="neutral" autofocus>取消</button
             ><button value="submit">确认提交</button>
           </div>
         </form>
@@ -152,7 +152,7 @@
           <label class="inline"
             ><span>备注</span><input id="note" placeholder="选填" /></label
           ><button type="submit">保存草稿</button
-          ><button type="button" id="cancelEdit" data-variant="neutral" class="secondary" hidden>
+          ><button type="button" id="cancelEdit" data-variant="neutral" hidden>
             取消修改
           </button>
         </form>
@@ -169,7 +169,7 @@
         <div id="recordList">
           <div class="recordFilters">
             <button id="monthMode" type="button">按月查看</button
-            ><button id="dateMode" type="button" class="secondary">
+            ><button id="dateMode" type="button" data-variant="secondary">
               指定日期</button
             ><label id="monthField"><span id="monthDisplay" aria-hidden="true"></span><input id="monthPick" type="month" aria-label="选择月份" /></label><input
               id="dayPick"
@@ -185,7 +185,7 @@
           </div>
           <p id="total"></p>
           <div id="items"></div>
-          <button id="reportMore" type="button" class="secondary" hidden>查看更多</button>
+          <button id="reportMore" type="button" data-variant="secondary" hidden>查看更多</button>
         </div>
       </section>
       <section id="preferences" hidden>
@@ -210,10 +210,10 @@
             >个人快捷词（每行一个，按行排序）<textarea
               id="customWords"
             ></textarea></label
-          ><button type="button" id="copyWords" data-variant="neutral" class="secondary">
+          ><button type="button" id="copyWords" data-variant="neutral">
             复制系统默认词</button
            ></details><button>保存个人设置</button></form>
-        <button id="changePassword" class="secondary">修改密码</button>
+        <button id="changePassword" data-variant="secondary">修改密码</button>
         <details class="foldCard" id="ownerEmailPanel" name="personal-settings" hidden><summary>更换邮箱</summary><form id="ownerEmailForm"></form></details>
         <div class="personalActions">
           <a href="/">返回首页</a>
