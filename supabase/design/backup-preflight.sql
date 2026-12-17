@@ -23,6 +23,8 @@ begin
   end if;
  end loop;
  if exists(select 1 from jsonb_array_elements(payload->'employees') e group by (e->>'id')::uuid having count(*)>1)
+ or exists(select 1 from jsonb_array_elements(payload->'employees') e
+ group by lower(btrim(e->>'display_name')) having count(*)>1)
  or exists(select 1 from jsonb_array_elements(payload->'employees') e where nullif(btrim(e->>'login_account'),'') is not null
  group by lower(btrim(e->>'login_account')) having count(*)>1) then raise exception '备份数据结构无效';end if;
  for section in select * from (values
@@ -433,7 +435,7 @@ revoke all on function acf_private.full_restore_scope(jsonb,jsonb) from public,a
 -- PostgreSQL JSONB canonical serialization matches the exporter checksum.
 create function public.preview_backup_restore(backup jsonb)
 returns jsonb language plpgsql stable security definer set search_path='' as $preview$
-declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; owner_matches boolean:=true; current_business_checksum text; current_full_data jsonb; current_full_checksum text;
+declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; retired_users bigint:=0; owner_matches boolean:=true; current_business_checksum text; current_full_data jsonb; current_full_checksum text;
 begin
  if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
   raise exception '没有备份权限' using errcode='42501';
@@ -459,6 +461,12 @@ begin
    or not exists(select 1 from jsonb_array_elements(payload->'employees') p where p->>'id'=auth.uid()::text and p->'is_admin'='true'::jsonb and p->'active'='true'::jsonb)
    then raise exception '备份管理员身份不匹配';end if;
   perform acf_private.validate_backup_full_identity(payload);
+  -- A name now held by someone outside the backup (created after it) cannot
+  -- be overwritten by a restore; display names stay unique system-wide.
+  if exists(select 1 from jsonb_array_elements(payload->'employees') e
+   join public.profiles p on lower(btrim(p.display_name))=lower(btrim(e->>'display_name'))
+   where p.id<>(e->>'id')::uuid) then
+   raise exception '姓名已被使用，请添加数字或其他文字区分';end if;
   business:=payload->'business'; configuration:=payload->'configuration';
  elsif kind='business' then business:=payload;
  else configuration:=payload;
@@ -492,6 +500,26 @@ begin
    select item->>'id' from jsonb_array_elements(
      case when kind='full' then payload->'employees' else '[]'::jsonb end) item
   ) owners where owners.id is not null and not exists(select 1 from public.profiles p where p.id::text=owners.id);
+  -- An employee whose login account has since been deleted (retired) blocks
+  -- restore exactly like a missing employee: the preflight must say so up
+  -- front instead of letting the restore fail after confirmation. A full
+  -- backup taken after the retirement already records the retired state and
+  -- stays restorable; a business backup carries no employee section, so any
+  -- record owner who is retired now blocks it.
+  if kind='full' then
+   select count(distinct e->>'id') into retired_users
+   from jsonb_array_elements(payload->'employees') e
+   join public.profiles p on p.id=(e->>'id')::uuid
+   where e->>'retired_at' is null and p.retired_at is not null;
+  else
+   select count(distinct owners.id) into retired_users from (
+    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id
+    from jsonb_each(business) t cross join lateral jsonb_array_elements(t.value) item
+    union all
+    select item->>'requested_by' from jsonb_array_elements(business->'plan_tasks') item
+   ) owners join public.profiles p on p.id::text=owners.id
+   where p.retired_at is not null;
+  end if;
  end if;
  if kind in ('configuration','full') then
   expected:=public.export_configuration_backup()->'data';
@@ -508,8 +536,8 @@ begin
   current_full_checksum:=acf_private.backup_checksum(acf_private.normalize_full_data(current_full_data));
  end if;
  return jsonb_build_object('kind',kind,'checksum_valid',true,'counts',counts,'current_counts',current_counts,
- 'missing_current_employees',missing_users,'owner_matches',owner_matches,
- 'restore_enabled',(kind='configuration' or (kind in ('business','full') and missing_users=0)),
+ 'missing_current_employees',missing_users,'retired_current_employees',retired_users,'owner_matches',owner_matches,
+ 'restore_enabled',(kind='configuration' or (kind in ('business','full') and missing_users=0 and retired_users=0)),
  'current_business_checksum',current_business_checksum,
  'current_full_checksum',current_full_checksum,
  'current_configuration_checksum',case when kind in ('configuration','full') then acf_private.backup_checksum(expected) end,
@@ -626,6 +654,9 @@ begin
  if (preview->>'missing_current_employees')::bigint>0 then
   raise exception '备份缺少对应员工，无法恢复';
  end if;
+ if (preview->>'retired_current_employees')::bigint>0 then
+  raise exception '备份含已注销登录账号的员工，无法恢复业务数据';
+ end if;
  business:=backup->'data';
  -- Historical drafts/items must be restored verbatim: the entry-date guard
  -- and item-identity tagging are for live entry, not for restore. The
@@ -737,6 +768,9 @@ begin
  if (preview->>'missing_current_employees')::bigint>0 then
   raise exception '备份缺少对应员工，无法恢复';
  end if;
+ if (preview->>'retired_current_employees')::bigint>0 then
+  raise exception '备份员工已注销登录账号，无法恢复其身份';
+ end if;
  payload:=backup->'data';
  business:=payload->'business';
  -- An employee retired after the backup had their Auth login deleted;
@@ -764,6 +798,7 @@ begin
  alter table public.report_requests disable trigger tag_requested_items;
  alter table public.profiles disable trigger preserve_retired_profile;
  alter table public.profiles disable trigger review_operation_grants_on_role_change;
+ alter table public.profiles disable trigger log_employee_name;
  -- Business sections: children before parents out, parents before children in.
  delete from acf_private.report_review_dismissals where true;
  delete from acf_private.plan_review_dismissals where true;
@@ -800,7 +835,18 @@ begin
  where id=1;
  -- Employee identities: exported profile fields only, never the owner's
  -- own row, never a login account. Validation already proved the backup
- -- has exactly one administrator and it is the caller.
+ -- has exactly one administrator and it is the caller. Names are unique
+ -- system-wide, so audit the net change, park every restored name on a
+ -- per-employee temporary value, then write the backup names; this also
+ -- restores a pair of names that were swapped after the backup.
+ insert into acf_private.employee_identity_log(employee_id,actor_id,field,old_value,new_value)
+ select p.id,auth.uid(),'display_name',p.display_name,e.display_name
+ from public.profiles p
+ join jsonb_to_recordset(payload->'employees') as e(id uuid,display_name text) on e.id=p.id
+ where e.id<>auth.uid() and p.display_name is distinct from e.display_name;
+ update public.profiles p set display_name='__acf_restore__'||p.id::text
+ where p.id<>auth.uid()
+ and exists(select 1 from jsonb_array_elements(payload->'employees') e where (e->>'id')::uuid=p.id);
  update public.profiles p set
   display_name=e.display_name,active=e.active,is_leader=e.is_leader,
   is_admin=e.is_admin,retired_at=e.retired_at
@@ -822,7 +868,8 @@ begin
  alter table public.report_requests enable trigger tag_requested_items;
  alter table public.profiles enable trigger preserve_retired_profile;
  alter table public.profiles enable trigger review_operation_grants_on_role_change;
- -- Audit the net grant change once; name changes were audited by trigger.
+ alter table public.profiles enable trigger log_employee_name;
+ -- Audit the net grant change once; name changes were audited above.
  insert into acf_private.operation_grant_audit(actor,recipient,permission,enabled)
  select auth.uid(),b.holder,b.permission,false
  from jsonb_populate_recordset(null::acf_private.operation_grants,scoped_grants_before) b

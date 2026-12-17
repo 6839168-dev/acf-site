@@ -23,6 +23,11 @@ begin
  select * into target from public.profiles where id=recipient for update;
  if not found or target.is_admin or (enabled and not target.active) or exists(select 1 from acf_private.system_owner where user_id=recipient) then
  raise exception '不能修改该账号授权'; end if;
+ -- Identity management is fixed to leaders and the administrator; an extra
+ -- grant must not give an ordinary employee account/identity powers.
+ if enabled and not target.is_leader and capability in
+  ('can_rename_accounts','can_rename_employees','can_reset_passwords','can_set_employee_status','can_retire_accounts') then
+ raise exception '不能修改该账号授权'; end if;
  if enabled then
  insert into acf_private.operation_grants(holder,permission,granted_by)
  values(recipient,capability,auth.uid()) on conflict(holder,permission) do nothing;
@@ -45,9 +50,34 @@ begin
  (p.is_admin or exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
  or exists(select 1 from acf_private.operation_grants g where g.holder=p.id and g.permission='can_create_employees')))
  then raise exception '没有创建员工的权限'; end if;
+ if exists(select 1 from public.profiles p
+  where lower(btrim(p.display_name))=lower(btrim(provision->>'name'))) then
+  raise exception '姓名已被使用，请添加数字或其他文字区分'; end if;
  insert into public.profiles(id,display_name) values(new.id,trim(provision->>'name'));
  return new;
 end $$;
+-- Display names are unique across the whole system (trimmed, case-insensitive
+-- for Latin letters), including disabled and retired accounts. Creation and
+-- rename check first for a clear error; this index is the database backstop.
+-- NOTE: applying it to a database that already has duplicate names fails;
+-- check for duplicates before the production migration.
+create unique index profiles_display_name_unique
+ on public.profiles (lower(btrim(display_name)));
+-- Rename keeps the scoped identity-access rule and adds the same immediate
+-- duplicate-name rejection as creation.
+create or replace function public.rename_managed_employee(employee uuid,new_name text) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ if not acf_private.report_access('can_rename_employees',employee) or employee=auth.uid()
+ or new_name is null or length(trim(new_name)) not between 1 and 100 then raise exception '无权修改或姓名无效'; end if;
+ if exists(select 1 from public.profiles p where p.id<>employee
+  and lower(btrim(p.display_name))=lower(trim(new_name))) then
+  raise exception '姓名已被使用，请添加数字或其他文字区分'; end if;
+ update public.profiles set display_name=trim(new_name) where id=employee and not is_admin;
+ if not found then raise exception '无法修改该员工';end if;
+end $$;
+revoke all on function public.rename_managed_employee(uuid,text) from public,anon;
+grant execute on function public.rename_managed_employee(uuid,text) to authenticated;
 revoke all on function public.operation_can_create_employee(),public.set_operation_grant(uuid,text,boolean),acf_private.operation_provision_employee() from public,anon,authenticated;
 grant execute on function public.operation_can_create_employee(),public.set_operation_grant(uuid,text,boolean) to authenticated;
 

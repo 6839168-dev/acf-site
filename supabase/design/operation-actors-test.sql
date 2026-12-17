@@ -29,7 +29,12 @@ begin
  perform set_config('request.jwt.claim.sub',t.admin::text,true);
  perform public.set_operation_grant(t.subject,'can_approve_reports',false);
  perform public.set_operation_grant(t.staff,'can_view_team_reports',true);
- perform public.set_operation_grant(t.staff,'can_rename_accounts',true);
+ begin
+  perform public.set_operation_grant(t.staff,'can_rename_accounts',true);
+  raise exception 'employee identity grant accepted';
+ exception when others then
+  if sqlerrm <> '不能修改该账号授权' then raise; end if;
+ end;
  perform set_config('request.jwt.claim.sub',t.staff::text,true);
  if not acf_private.operation_report_access('can_view_team_reports',t.subject) then raise exception 'grant missing'; end if;
  if acf_private.operation_identity_access('can_rename_accounts',t.subject) then raise exception 'staff identity access leaked'; end if;
@@ -96,6 +101,27 @@ begin
  values(created,encode(sha256(created::text::bytea),'hex')||'@login.acf.invalid',
  jsonb_build_object('acf_provision',jsonb_build_object('actor',t.admin,'name','QA-'||created::text)));
  if not exists(select 1 from public.profiles where id=created) then raise exception 'employee provisioning missing'; end if;
+ -- Display names are unique system-wide: trimmed, case-insensitive, and a
+ -- disabled or retired account keeps its name.
+ declare dup uuid:=gen_random_uuid();
+ begin
+  insert into auth.users(id,email,raw_app_meta_data)
+  values(dup,encode(sha256(dup::text::bytea),'hex')||'@login.acf.invalid',
+  jsonb_build_object('acf_provision',jsonb_build_object('actor',t.admin,'name',' qa-'||created::text||' ')));
+  raise exception 'duplicate display name accepted at creation';
+ exception when others then
+  if sqlerrm <> '姓名已被使用，请添加数字或其他文字区分' then raise; end if;
+ end;
+ perform set_config('request.jwt.claim.sub',t.leader::text,true);
+ begin
+  perform public.rename_managed_employee(created,'QA-'||t.subject::text);
+  raise exception 'duplicate display name accepted at rename';
+ exception when others then
+  if sqlerrm <> '姓名已被使用，请添加数字或其他文字区分' then raise; end if;
+ end;
+ perform public.rename_managed_employee(created,'QA renamed-'||created::text);
+ if not exists(select 1 from public.profiles where id=created and display_name='QA renamed-'||created::text) then raise exception 'leader rename failed'; end if;
+ perform set_config('request.jwt.claim.sub',t.admin::text,true);
  perform set_config('request.jwt.claim.sub',created::text,true);
  if not acf_private.operation_allowed('can_write') then raise exception 'new employee fixed write missing'; end if;
  if acf_private.operation_allowed('can_view_team_reports') then raise exception 'new employee unexpected team access'; end if;
