@@ -15,7 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.72.7
+          # Pin a release after supabase/cli#4721 (hybrid JWT verification).
+          version: 2.90.0
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
@@ -112,4 +113,7 @@ jobs:
             if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
             sleep 2
           done
-          node tests/owner-email-auth.test.mjs
+          if ! node tests/owner-email-auth.test.mjs; then
+            tail -60 /tmp/acf-owner-edge.log
+            exit 1
+          fi
