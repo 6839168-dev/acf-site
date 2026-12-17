@@ -35,3 +35,43 @@ returns boolean language sql stable security definer set search_path='' as $$
 $$;
 revoke all on function public.acf_owner_session_valid(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.acf_owner_session_valid(uuid,uuid) to service_role;
+
+-- Restrictive policies apply in addition to the existing permissive policies.
+-- A revoked owner JWT must not retain ordinary table read/write access.
+create function acf_private.owner_session_current()
+returns boolean language sql stable security definer set search_path='' as $$
+ select case when not exists(select 1 from acf_private.system_owner o where o.user_id=auth.uid()) then true
+ else exists(select 1 from auth.sessions s where s.user_id=auth.uid()
+ and s.id::text=auth.jwt()->>'session_id') end
+$$;
+revoke all on function acf_private.owner_session_current() from public,anon,authenticated;
+grant execute on function acf_private.owner_session_current() to authenticated;
+do $$
+declare t record;
+begin
+ for t in select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+ where n.nspname='public' and c.relkind in ('r','p') and c.relrowsecurity
+ loop
+ execute format('create policy owner_session_current on public.%I as restrictive for all to authenticated using (acf_private.owner_session_current()) with check (acf_private.owner_session_current())',t.relname);
+ end loop;
+end $$;
+-- Security-definer business operations must also reject revoked owner sessions.
+create or replace function acf_private.allowed(flag text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select coalesce((select p.active and acf_private.owner_session_current() and case flag
+ when 'active' then true when 'write' then true
+ when 'admin' then exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
+ when 'leader' then p.is_leader or exists(select 1 from acf_private.system_owner o where o.user_id=p.id)
+ else false end from public.profiles p where p.id=auth.uid()),false)
+$$;
+create or replace function acf_private.operation_allowed(capability text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select coalesce((select p.active and acf_private.owner_session_current() and (
+ acf_private.fixed_operation(case when exists(select 1 from acf_private.system_owner o where o.user_id=p.id) then 'admin' when p.is_leader then 'leader' else 'employee' end,capability)
+ or exists(select 1 from acf_private.operation_grants g where g.holder=p.id and g.permission=capability))
+ from public.profiles p where p.id=auth.uid()),false)
+$$;
+create or replace function public.is_system_owner()
+returns boolean language sql stable security definer set search_path='' as $$
+ select acf_private.allowed('admin')
+$$;
