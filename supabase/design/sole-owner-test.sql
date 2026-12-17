@@ -5,8 +5,8 @@ insert into owner_fixture values(gen_random_uuid(),gen_random_uuid());
 -- The installation is empty in CI. Bootstrap a temporary owner through the
 -- maintenance-only singleton registration, then set its compatibility flag.
 insert into auth.users(id,email)
- select owner_id,owner_id::text||'@example.invalid' from owner_fixture
- union all select staff_id,staff_id::text||'@example.invalid' from owner_fixture;
+ select owner_id,encode(sha256(owner_id::text::bytea),'hex')||'@login.acf.invalid' from owner_fixture
+ union all select staff_id,encode(sha256(staff_id::text::bytea),'hex')||'@login.acf.invalid' from owner_fixture;
 insert into public.profiles(id,display_name) select owner_id,'Owner test' from owner_fixture
  union all select staff_id,'Staff test' from owner_fixture;
 -- The historical protection also blocks initial promotion once registered.
@@ -15,6 +15,7 @@ alter table public.profiles disable trigger guard_sole_admin_profile;
 update public.profiles set is_admin=true where id=(select owner_id from owner_fixture);
 alter table public.profiles enable trigger guard_sole_admin_profile;
 insert into acf_private.system_owner(user_id) select owner_id from owner_fixture;
+update auth.users set email='owner-test@example.invalid' where id=(select owner_id from owner_fixture);
 do $$
 declare t owner_fixture;
 begin
