@@ -6,6 +6,7 @@ const html = await readFile(new URL("../cloud-work.html", import.meta.url), "utf
 const messages = await readFile(new URL("../work/messages.js", import.meta.url), "utf8");
 const sql = await readFile(new URL("../supabase/design/arrangements-notices.sql", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/report-regression.yml", import.meta.url), "utf8");
+const migration = await readFile(new URL("../supabase/migrations/20261217040000_owner_and_publications.sql", import.meta.url), "utf8");
 
 // First-level navigation order: entry, records, team, arrangements, notices, admin.
 const navOrder = ["entryTab","recordsTab","teamTab","arrangementsTab","noticesTab","adminTab"]
@@ -56,8 +57,12 @@ for (const statement of sql.replace(/\s+/g, " ").split(";")) {
   }
 }
 
-// CI runs the SQL regression and this static test.
-assert.ok(workflow.includes("arrangements-notices.sql -f supabase/design/arrangements-notices-test.sql"),
+// CI runs the migration (which embeds the design SQL verbatim, so the two
+// cannot drift) plus the SQL regression and this static test.
+assert.ok(migration.includes(sql.trim()),
+  "migration must embed arrangements-notices.sql verbatim");
+assert.ok(workflow.includes("20261217040000_owner_and_publications.sql") &&
+  workflow.includes("-f supabase/design/arrangements-notices-test.sql"),
   "workflow must run the arrangement/notice SQL regression");
 assert.ok(workflow.includes("node tests/arrangements-notices.test.mjs"),
   "workflow must run the arrangement/notice static test");
