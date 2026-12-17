@@ -65,7 +65,9 @@ begin
  update public.profiles set is_leader=true where id=t.staff;
  if exists(select 1 from acf_private.operation_grants where holder=t.staff) then raise exception 'role change retained grants'; end if;
  if (select count(*) from acf_private.operation_grant_audit where recipient=t.staff and permission='can_view_team_reports')<>4 then raise exception 'incorrect grant audit count'; end if;
- if acf_private.fixed_operation('admin','unknown') then raise exception 'unknown admin capability'; end if;
+ if not acf_private.fixed_operation('admin','can_future_feature') then raise exception 'admin future capability missing'; end if;
+ if acf_private.fixed_operation('admin',null) or acf_private.fixed_operation('admin','') then raise exception 'empty admin capability accepted'; end if;
+ if acf_private.fixed_operation('leader','can_future_feature') or acf_private.fixed_operation('employee','can_future_feature') then raise exception 'future capability leaked'; end if;
 end $$;
 -- Exercise actual API database role, not only privileged test helpers.
 grant select on actors to authenticated;
