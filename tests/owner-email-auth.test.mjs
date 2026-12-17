@@ -41,6 +41,31 @@ assert.equal(mismatch.status,400,"Mismatched email must be rejected");
 assert.equal(mismatch.data?.error,"请检查新邮箱及确认邮箱","Mismatched email test did not reach validation: "+JSON.stringify(mismatch.data));
 assert.ok(!(await login(newEmail,newPassword)).ok,"New account unexpectedly exists");
 assert.ok((await login(oldEmail,oldPassword)).ok,"Failed change damaged original login");
+// Create managed accounts using the same server-controlled metadata as production.
+import {createHash} from "node:crypto";
+const employeePassword="AcfLocalTest-Employee-2026!";
+const occupiedEmail="acf-occupied@example.invalid";
+async function createEmployee(account,name){
+ const address=createHash("sha256").update(account.toLowerCase()).digest("hex")+"@login.acf.invalid";
+ const created=await request("/auth/v1/admin/users",service,service,{
+  email:address,password:employeePassword,email_confirm:true,
+  app_metadata:{acf_account:account,acf_auth_address:address,acf_provision:{actor:uid,name}}
+ });
+ assert.ok(created.ok,"Managed fixture creation failed: "+created.status+" "+JSON.stringify(created.data));
+ const signed=await login(address,employeePassword);
+ assert.ok(signed.ok,"Managed fixture login failed: "+signed.status);
+ return signed.data;
+}
+const employee=await createEmployee(occupiedEmail,"Integration employee");
+const employeeDenied=await change(employee.access_token,body);
+assert.equal(employeeDenied.status,403,"Employee must not change owner credentials");
+assert.equal(employeeDenied.data?.error,"没有权限或登录已失效","Employee denial must come from owner authorization");
+const secondDevice=await login(oldEmail,oldPassword);
+assert.ok(secondDevice.ok,"Second owner device login failed");
+const occupied=await change(token,{...body,newEmail:occupiedEmail,confirmEmail:occupiedEmail});
+assert.equal(occupied.status,400,"Occupied employee login must be rejected without an ambiguous outcome");
+assert.ok((await login(oldEmail,oldPassword)).ok,"Occupied email failure damaged original login");
+assert.ok((await profile(secondDevice.data.access_token)).data?.length===1,"Failed change revoked another owner device");
 console.log("Checking successful credential change");
 const changed=await change(token,body);
 assert.ok(changed.ok&&changed.data?.ok===true,"Email change failed: "+changed.status+" "+JSON.stringify(changed.data));
@@ -49,6 +74,12 @@ assert.ok(!(await login(newEmail,oldPassword)).ok,"Old password still valid");
 assert.ok(!(await change(token,body)).ok,"Revoked token can change email");
 const stale=await profile(token);
 assert.ok(!stale.ok||stale.data?.length===0,"Revoked token can read profile");
+const secondStale=await profile(secondDevice.data.access_token);
+assert.ok(!secondStale.ok||secondStale.data?.length===0,"Second device retained owner access");
+const refreshed=await request("/auth/v1/token?grant_type=refresh_token",anon,anon,{refresh_token:secondDevice.data.refresh_token});
+assert.ok(!refreshed.ok,"Old device refresh token survived email change");
+const employeeStillValid=await request("/auth/v1/user",anon,employee.access_token,undefined,"GET");
+assert.ok(employeeStillValid.ok&&employeeStillValid.data?.id===employee.user.id,"Unrelated employee session was affected");
 const fresh=await login(newEmail,newPassword);
 assert.ok(fresh.ok,"New login failed");
 assert.equal(fresh.data.user.id,uid,"Owner UUID changed");
