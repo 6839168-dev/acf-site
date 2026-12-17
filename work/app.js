@@ -33,13 +33,27 @@ for (const eventName of ["input","change"]) document.addEventListener(eventName,
   const field=event.target;
   if(field.matches?.("[aria-invalid=true]") && field.validity?.valid) field.removeAttribute("aria-invalid");
 });
-const askConfirm=(message,variant="primary")=>confirmDialog(uiText("确认"),message,{cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),variant});
-async function askInput(message, initial="", type="text"){
+// Confirmation buttons name the actual actions; destructive confirms get a
+// red action button and the safe option as primary (see confirmDialog).
+const askConfirm=(message,options={})=>{
+  if(typeof options==="string")options={variant:options};
+  return confirmDialog(uiText("确认"),message,{
+    cancelLabel:options.cancelLabel||uiText("取消"),
+    confirmLabel:options.confirmLabel||uiText("确认"),
+    variant:options.variant||"primary"});
+};
+const askDiscard=(message)=>askConfirm(
+  message||planWord("有未保存的修改，确定放弃吗？","Discard unsaved changes?","¿Descartar los cambios sin guardar?"),
+  {cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃修改"),variant:"danger"});
+async function askInput(message, initial="", type="text", options={}){
   const field=document.createElement("input");
   field.type=type;field.value=initial??"";field.required=true;
   field.setAttribute("aria-label",message);
   if(type==="password"){field.autocomplete="new-password";field.minLength=6;}
-  const ok=await confirmDialog(uiText("确认"),message,{fields:[field],cancelLabel:uiText("取消"),confirmLabel:uiText("确认")});
+  const ok=await confirmDialog(uiText("确认"),message,{fields:[field],
+    cancelLabel:options.cancelLabel||uiText("取消"),
+    confirmLabel:options.confirmLabel||uiText("保存"),
+    variant:options.variant||"primary"});
   return ok?field.value:null;
 }
 import { projectUrl, publishableKey } from "./config.js";
@@ -235,7 +249,7 @@ async function refreshPersonalPlans(){
     editor.append(original,itemEditor.root,itemEditor.addButton);
     const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
     const initialFields=JSON.stringify(v.items.map(item=>item.content));
-    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard()});
     if(!ok)return;
     if(fields().some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
     const proposed=fields().map(f=>({content:f.value.trim()}));
@@ -277,14 +291,14 @@ async function refreshPlanDrafts(){
    const editButton=action(planWord("修改","Edit","Editar"),async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",planWord("修改计划内容","Edit plan content","Editar contenido del plan"));
-    const ok=await confirmDialog(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),"",{fields:[field],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>field.value===d.content||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+    const ok=await confirmDialog(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),"",{fields:[field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),canClose:()=>field.value===d.content||askDiscard()});
     const value=ok?field.value:null;
     if(value===null||!value.trim())return;
     check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:d.period_start,period_end:d.period_end,content:value.trim()}}));
     await refreshPlanDrafts();
    });
    const remove=action(planWord("删除","Delete","Eliminar"),async()=>{
-    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
+    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
     await refreshPlanDrafts();await pending();
    });
@@ -301,8 +315,8 @@ async function refreshPlanDrafts(){
     const reason=document.createElement("textarea");
     reason.placeholder=uiText("原因（选填）");
     if(needsReview){
-      if(!await confirmDialog(reviewLabel,planWord("将本日期范围草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>!reason.value.trim()||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))}))return;
-    }else if(!await askConfirm(planWord("提交本日期范围全部草稿？提交后不能直接修改。","Submit all drafts for this date range? Changes require approval.","¿Enviar todos los borradores del intervalo de fechas? Los cambios requieren aprobación.")))return;
+      if(!await confirmDialog(reviewLabel,planWord("将本日期范围草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
+    }else if(!await askConfirm(planWord("提交本日期范围全部草稿？提交后不能直接修改。","Submit all drafts for this date range? Changes require approval.","¿Enviar todos los borradores del intervalo de fechas? Los cambios requieren aprobación."),{confirmLabel:uiText("提交审批")}))return;
     const tokens=group.map(d=>d.change_token);
     const latestTasks=check(await db.rpc("my_plan_tasks"));
     const latestTask=latestTasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
@@ -615,9 +629,9 @@ async function refreshPublications(kind){
       .map(id=>({employee_id:id,display_name:planWord("已停用账号","Disabled account","Cuenta desactivada"),role:"employee",active:false}))});
     const initial=JSON.stringify(editor.read());
     const ok=await confirmDialog(planWord("修改草稿","Edit draft","Editar borrador"),"",
-     {fields:[editor.root],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),
+     {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
       canClose:()=>JSON.stringify(editor.read())===initial
-       ||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+       ||askDiscard()});
     if(!ok)return;
     const {payload,recipients}=editor.read();
     check(await db.rpc("update_publication_draft",
@@ -625,13 +639,13 @@ async function refreshPublications(kind){
     await refreshPublications(kind);
    }),
    action(planWord("删除","Delete","Eliminar"),async()=>{
-    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
+    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     check(await db.rpc("delete_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     await refreshPublications(kind);
    },"danger"),
    action(planWord("发布","Publish","Publicar"),async()=>{
     if(!draft.recipients.length){msg(planWord("请选择接收人","Select at least one recipient","Seleccione al menos un destinatario"));return;}
-    if(!await askConfirm(planWord("发布后接收人将收到提醒，确认发布？","Recipients will be reminded. Publish now?","Los destinatarios recibirán un aviso. ¿Publicar ahora?")))return;
+    if(!await askConfirm(planWord("发布后接收人将收到提醒，确认发布？","Recipients will be reminded. Publish now?","Los destinatarios recibirán un aviso. ¿Publicar ahora?"),{cancelLabel:uiText("暂不发布"),confirmLabel:uiText("发布")}))return;
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     msg(planWord("已发布","Published","Publicado"));
     await refreshPublications(kind);await pending();
@@ -710,9 +724,9 @@ function managedCard(kind,row,candidates){
      planWord("内容变更后，全部接收人需要重新阅读确认；仅修改名单不影响已读状态。",
       "Content changes require every recipient to read again; recipient-only changes keep read status.",
       "Los cambios de contenido requieren que todos vuelvan a leer; cambiar solo destinatarios conserva el estado."),
-     {fields:[editor.root],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),
+     {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
       canClose:()=>JSON.stringify(editor.read())===initial
-       ||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))});
+       ||askDiscard()});
     if(!ok)return;
     const {payload,recipients:chosen}=editor.read();
     check(await db.rpc("update_publication",
@@ -723,7 +737,7 @@ function managedCard(kind,row,candidates){
    action(planWord("撤销","Revoke","Retirar"),async()=>{
     if(!await askConfirm(planWord("撤销后接收端将不再显示，历史保留。确认撤销？",
       "Recipients will no longer see this; history is kept. Revoke?",
-      "Los destinatarios ya no lo verán; el historial se conserva. ¿Retirar?"),"danger"))return;
+      "Los destinatarios ya no lo verán; el historial se conserva. ¿Retirar?"),{cancelLabel:uiText("保留"),confirmLabel:uiText("撤销"),variant:"danger"}))return;
     check(await db.rpc("revoke_publication",{publication_id:row.id,expected_token:row.change_token}));
     msg(planWord("已撤销","Revoked","Retirado"));
     await refreshPublications(kind);await pending();
@@ -900,7 +914,7 @@ $("systemConfigForm").onsubmit=async(e)=>{
     const values=systemConfigValues();
     // Changing the factory time zone re-bases every civil-date rule.
     if(values.factory_timezone!==settings.factory_timezone
-      && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),"danger"))return;
+      && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("修改时区"),variant:"danger"}))return;
     settings=check(await db.rpc("save_system_configuration",{config:values}).single());
     applyDisplayConfig(settings,language);
     syncSystemConfigForm();
@@ -975,17 +989,17 @@ document.addEventListener("click",async event=>{
   try {
     if(planSave.disabled)return;
     if(dirtyPublication){
-      if(!await askConfirm(planWord("有未保存的内容，确定放弃吗？","Discard the unsaved content?","¿Descartar el contenido sin guardar?")))return;
+      if(!await askDiscard(planWord("有未保存的内容，确定放弃吗？","Discard the unsaved content?","¿Descartar el contenido sin guardar?")))return;
       for(const state of Object.values(publicationState)){state.dirty=false;state.editor?.clearItems();}
       if(!hasUnsavedSettings()&&!dirtyPlan){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if(dirtyPlan){
-      if(!await askConfirm(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+      if(!await askDiscard(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
       planContent.value="";planSaveAttempt=null;
       if(!hasUnsavedSettings()){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.isSaving?.())) return;
-    if(!await askConfirm(uiText("有未保存的设置，确定放弃修改吗？"))) return;
+    if(!await askDiscard(uiText("有未保存的设置，确定放弃修改吗？"))) return;
     for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
     $("deadline").value=settings.submission_deadline_days ?? "";
     syncSystemConfigForm();
@@ -1645,7 +1659,7 @@ for(const [id,rpc,kind] of backupActions){
   $(id).onclick=safe(async()=>{
     if(backupBusy||preflightBusy||restoreBusy||!systemOwner||!me?.active)return;
     const owner=me.id;
-    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。")))return;
+    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消下载"),confirmLabel:uiText("继续下载")}))return;
     if(backupBusy||preflightBusy||restoreBusy||!systemOwner||me?.id!==owner)return;
     backupBusy=true;
     for(const [key] of backupActions)$(key).disabled=true;
@@ -1732,7 +1746,7 @@ function showBackupPreview(filename,result,backup,owner){
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");dialog.append(status);
    try{
-    if(!await askConfirm(uiText(restoreText.confirm),"danger"))return;
+    if(!await askConfirm(uiText(restoreText.confirm),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
     const receipt=check(await db.rpc(restoreRpc,{backup,expected_current_checksum:expectedChecksum}));
@@ -1863,6 +1877,9 @@ const reportLabels = {
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
   can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),can_publish_arrangements:uiText("发布工作安排"),can_publish_notices:uiText("发布通知公告"),
 };
+// Capabilities a leader holds by role (mirrors acf_private.fixed_operation);
+// shown checked+locked in the grant list, never written as extra grants.
+const leaderFixedCapabilities=new Set(["can_view_team_reports","can_export_reports","can_approve_reports","can_assign_tasks","can_publish_arrangements","can_publish_notices","can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status"]);
 function renderCatalog() {
   const panel=$("catalogPanel");
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
@@ -1917,7 +1934,7 @@ function renderCatalog() {
               uiText("，版本 ")+count.versions+uiText("，申请 ")+count.requests+uiText("，回收记录 ")+count.recycled);
             return;
           }
-          if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"))) return;
+          if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("移除"),variant:"danger"})) return;
           check(await db.rpc("remove_inactive_catalog_value",args));
           await loadAdmin();
         }, "danger"));
@@ -1940,10 +1957,10 @@ function employeePurgeButton(id,name) {
   return action(uiText("完全删除员工及个人数据"),async()=>{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
     const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
-    if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"))) return;
+    if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
-    if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"))) return;
-    const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"));
+    if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
+    const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"),"","text",{cancelLabel:uiText("取消删除"),confirmLabel:uiText("永久删除"),variant:"danger"});
     if(!confirmation) return;
     check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation}));
     await loadAdmin();
@@ -1958,7 +1975,7 @@ function employeeBackupButton(id) {
 }
 function retireButton(id,name) {
   return action(uiText("删除登录账号"),async()=>{
-    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"));
+    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
     await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
@@ -1984,7 +2001,7 @@ $("admin").addEventListener("click",async event=>{
   event.preventDefault();
   if(current.isSaving?.()) return;
   try {
-    if(!await askConfirm(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
+    if(!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
     current.open=false;
     if(target!==current) target.open=!target.open;
   } catch(error) { msg(translateError(error.message)); }
@@ -2016,7 +2033,7 @@ async function loadScopedEmployees() {
     if(item.status){
       const person=item.status,verb=uiText(person.active?"停用":"启用");
       details.append(action(verb,async()=>{
-        if(!await askConfirm(verb+uiText("员工「")+item.name+"」？")) return;
+        if(!await askConfirm(verb+uiText("员工「")+item.name+"」？",{confirmLabel:verb,variant:person.active?"danger":"primary"})) return;
         check(await db.rpc("set_managed_employee_status",{employee:id,expected:person.active,enabled:!person.active}));
         await loadScopedEmployees();
       }));
@@ -2029,7 +2046,7 @@ async function loadScopedEmployees() {
       if(!item.account[cap]) continue;
       details.append(action(label,async()=>{
         if (key === "account") return renameLogin(id, initial, loadScopedEmployees);
-        const value=await askInput(label,initial,key==="password"?"password":"text");
+        const value=await askInput(label,initial,key==="password"?"password":"text",{confirmLabel:key==="password"?uiText("重置密码"):uiText("保存")});
         if(value===null||value===initial) return;
         await manage({action:cap==="reset_password"?"reset":cap,id,[key]:value});
         await loadScopedEmployees();msg(uiText("已保存"));
@@ -2141,14 +2158,31 @@ async function loadEmployeeManagementContent(){
       const granted = new Set(grantsByUser.get(u.id) || []);
       const grantList = createCheckboxList(
         Object.entries(reportLabels).filter(([k])=>k!=="can_write")
-          .map(([k,t])=>({value:k,label:t,checked:granted.has(k)})),
+          .map(([k,t])=>({value:k,label:t,checked:granted.has(k),
+            note:leaderFixedCapabilities.has(k)?uiText("领导自带"):undefined})),
         {legend:uiText("额外授权")});
       details.append(grantList.root);
       const grantFields = Object.fromEntries(grantList.entries.map(e=>[e.item.value,e.field]));
+      const grantRows = Object.fromEntries(grantList.entries.map(e=>[e.item.value,e.row]));
+      // Leader state drives the fixed set: checked, locked and labelled;
+      // unchecking leader restores each item to its extra-grant state.
+      const syncLeaderGrants = () => {
+        const leader = fields.is_leader.checked;
+        for (const key of leaderFixedCapabilities) {
+          const field = grantFields[key];
+          if (!field) continue;
+          field.checked = leader || granted.has(key);
+          field.disabled = leader;
+          grantRows[key].classList.toggle("uiCheckChoice--fixed", leader);
+        }
+      };
+      fields.is_leader.addEventListener("change", syncLeaderGrants);
+      syncLeaderGrants();
       let saving = false;
       const resetFields = () => {
         for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
         for (const [key, field] of Object.entries(grantFields)) field.checked = granted.has(key);
+        syncLeaderGrants();
         b.disabled = false;
       };
       details.classList.add("employeePermissionEditor");
@@ -2179,6 +2213,8 @@ async function loadEmployeeManagementContent(){
         );
         for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
         for (const [capability, field] of Object.entries(grantFields)) {
+          // Role-fixed capabilities are never written as extra grants.
+          if (fields.is_leader.checked && leaderFixedCapabilities.has(capability)) continue;
           if (field.checked === granted.has(capability)) continue;
           check(await db.rpc("set_operation_grant",
             {recipient:u.id, capability, enabled:field.checked}));
@@ -2216,7 +2252,7 @@ async function loadEmployeeManagementContent(){
           accountActions.append(rename);
         }
         const reset = action(uiText("重置密码"), async () => {
-          const password = await askInput(uiText("输入至少6位新密码"),"","password");
+          const password = await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
           if (password === null) return;
           await manage({ action: "reset", id: u.id, password });
           msg(uiText("密码已重置"));
@@ -2229,7 +2265,9 @@ async function loadEmployeeManagementContent(){
       details.dataset.employeeEditor="true";
       details.hasUnsavedChanges=()=>saving
         || Object.entries(fields).some(([key,field])=>field.checked!==!!u[key])
-        || Object.entries(grantFields).some(([key,field])=>field.checked!==granted.has(key));
+        || Object.entries(grantFields).some(([key,field])=>
+            !(fields.is_leader.checked && leaderFixedCapabilities.has(key))
+            && field.checked!==granted.has(key));
       details.isSaving=()=>saving;
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
@@ -2320,7 +2358,7 @@ $("changePassword").onclick = safe(async () => {
   let busy=false;
   const {dialog,close,show}=createDialog(uiText("修改密码"),form,{className:"passwordDialog",
    closeLabel:planWord("关闭","Close","Cerrar"),
-   canClose:()=>!busy&&(!fields.some(f=>f.value)||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?")))});
+   canClose:()=>!busy&&(!fields.some(f=>f.value)||askDiscard())});
   cancel.onclick=()=>close.click();
   dialog.addEventListener("close",()=>form.reset(),{once:true});
   form.onsubmit=async e=>{
@@ -2406,7 +2444,7 @@ ownerEmailForm.onsubmit=async event=>{
  ownerEmailBusy=true;
  const controls=[...ownerEmailForm.querySelectorAll("input,button")];controls.forEach(f=>f.disabled=true);
  try{
-  if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。")))return;
+  if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。"),{confirmLabel:uiText("确认更换")}))return;
   const result=await invokeAccountFunction("change-owner-email",body);
   if(result?.ok!==true)throw Error("更换结果暂不明确，请联系维护人员");
   clearOwnerEmailForm();
@@ -2467,7 +2505,7 @@ async function saveNewDraft(item) {
     try { attempt=JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
   }
   if (attempt && attempt.digest !== digest &&
-      !await askConfirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"))) {
+      !await askConfirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"),{cancelLabel:uiText("继续核对"),confirmLabel:uiText("保存为新项")})) {
     throw Error(uiText("已保留当前输入"));
   }
   if (!attempt || attempt.digest !== digest) attempt={key:storageKey,digest,id:crypto.randomUUID()};
@@ -2564,7 +2602,7 @@ async function refreshDaily() {
         badge,
         reason,
         action(uiText("申请补交"), async () => {
-          if (!await askConfirm(uiText("确认申请补交 ") + fmtDate(date) + uiText(" 的报表？"))) return;
+          if (!await askConfirm(uiText("确认申请补交 ") + fmtDate(date) + uiText(" 的报表？"),{confirmLabel:uiText("确认申请")})) return;
           const current = await effectiveReport(date);
           await sendRequest(
             date,
@@ -2737,10 +2775,10 @@ async function requestEditor(date, previous) {
   const snapshot = () => JSON.stringify([reason.value, [...items.querySelectorAll("input,select,textarea")].map(field => field.value)]);
   const initial = snapshot();
   const cancel = action(uiText("取消"), async () => {
-    if (snapshot() !== initial && !await askConfirm(uiText("当前内容尚未提交，确定取消吗？"))) return;
+    if (snapshot() !== initial && !await askDiscard(uiText("当前内容尚未提交，确定取消吗？"))) return;
     closeRecordAction();
   });
-  form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
+  form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
   styleButton(cancel);
   const add = itemEditor.addButton;
   add.onclick = safe(() => itemEditor.add({...blank, shift:itemEditor.entries.at(-1)?.root.readItem().shift || blank.shift}));
@@ -2752,7 +2790,7 @@ async function requestEditor(date, previous) {
     if (submit.disabled) return;
     submit.disabled = cancel.disabled = true;
     try {
-      if (!await askConfirm(submit.textContent)) return;
+      if (!await askConfirm(submit.textContent,{confirmLabel:submit.textContent})) return;
       await sendRequest(
         date,
         base,
@@ -2912,7 +2950,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       controls.forEach(button => button.disabled = true);
       let committed = false;
       try {
-        if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请")))) return;
+        if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请"),{cancelLabel:uiText("返回"),confirmLabel:uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请"),variant:decision==="approved"?"success":"danger"}))) return;
         check(
           await db.rpc("decide_report_request", {
             request_id: application.id,
@@ -2953,7 +2991,7 @@ async function applications(review, filter = "", requestId = null, business = "w
     const history=approvalGroup(planWord("已审批","Reviewed","Revisados"),completed.length);
     if(completed.length){
       history.append(action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
-        if(!await askConfirm(planWord("清除所有已审批显示信息？","Clear all reviewed notices?","¿Ocultar todos los avisos revisados?")))return;
+        if(!await askConfirm(planWord("清除所有已审批显示信息？","Clear all reviewed notices?","¿Ocultar todos los avisos revisados?"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
         check(await db.rpc("dismiss_all_report_reviews"));if(current())await applications(true);
       }));
     }
@@ -2995,7 +3033,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       completed.sort((a,b)=>String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
       if(completed.length){
         const clearAll=action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
-          if(!await askConfirm(planWord("清除所有已处理计划信息？","Clear all reviewed plan notices?","¿Ocultar todos los avisos de planes revisados?")))return;
+          if(!await askConfirm(planWord("清除所有已处理计划信息？","Clear all reviewed plan notices?","¿Ocultar todos los avisos de planes revisados?"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
           check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
         });
         history.append(clearAll);
@@ -3012,7 +3050,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
       if(review&&q.status==="pending"){
         appendApprovalControls(details,async(decision,reason)=>{
-          if(!await askConfirm(uiText(decision==="approved"?"同意":"退回")))return;
+          if(!await askConfirm(uiText(decision==="approved"?"同意":"退回"),{cancelLabel:uiText("返回"),confirmLabel:uiText(decision==="approved"?"同意":"退回"),variant:decision==="approved"?"success":"danger"}))return;
           check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:reason}));
           await applications(true,"",null,"plan");await pending();
         });
@@ -3092,7 +3130,7 @@ async function sentTasks(business="work") {
           if(!visible()||cancel.disabled)return;
           cancel.disabled=true;
           try{
-            if(!await askConfirm(uiText("取消催办")+"？"))return;
+            if(!await askConfirm(uiText("取消催办")+"？",{cancelLabel:uiText("保留催办"),confirmLabel:uiText("取消催办"),variant:"danger"}))return;
             if(!visible())return;
             check(await db.rpc(isPlan?"cancel_plan_task":"cancel_report_task",{task_id:task.id}));
             if(visible())await sentTasks(business);
@@ -3207,7 +3245,7 @@ async function assignTasks(business="work") {
     addLabel:uiText("增加日期"),
   });
   dates.append(dateEditor.root);
-  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay))) || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
+  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay))) || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
@@ -3467,7 +3505,7 @@ async function pending() {
         if(!me?.active||planTab.hidden||planSave.disabled||ownerEmailBusy)return;
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
-          if(!await askConfirm(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+          if(!await askDiscard(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
           planContent.value="";planSaveAttempt=null;
         }
         if(me?.id!==owner)return;
@@ -3578,8 +3616,8 @@ $("cleanupForm").onsubmit=safe(async()=>{
   if(!(p.drafts+p.versions+p.requests+p.recycled)){msg(uiText("该范围没有匹配记录"));return;}
   const impact=select.selectedOptions[0].text+" · "+args.day+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
-  if(!await askConfirm(impact)) return;
-  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"));
+  if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
+  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"","text",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
   if(confirmation!==uiText("确认清理")) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
@@ -3657,7 +3695,7 @@ document.addEventListener("input", event => {
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
   if(planSave.disabled||ownerEmailBusy){picker.value=language;return;}
-  if ((hasTypedInput||planContent.value.trim()||ownerEmailFields.some(f=>f.value)) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
+  if ((hasTypedInput||planContent.value.trim()||ownerEmailFields.some(f=>f.value)) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"),{cancelLabel:uiText("不切换"),confirmLabel:uiText("切换语言"),variant:"danger"})) {
     picker.value=language;
     return;
   }

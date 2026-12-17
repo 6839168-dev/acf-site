@@ -2,9 +2,9 @@
    defined once here (batch 3 reorganization, final values preserved). */
 body { font:16px system-ui; margin:0; background:#f4f6f9; color:var(--ui-text); }
 main { max-width:760px; margin:auto; padding:16px 14px 24px; min-width:0; box-sizing:border-box; }
-section, article { background:white; border:1px solid var(--ui-border-soft); border-radius:12px; padding:16px; margin:12px 0; min-width:0; box-sizing:border-box; }
+section, article { background:white; border:1px solid var(--ui-border); border-radius:12px; padding:16px; margin:12px 0; min-width:0; box-sizing:border-box; }
 form, label, .pair { min-width:0; box-sizing:border-box; }
-input, select, textarea, button { font:inherit; padding:10px; border:1px solid #bbc5d2; border-radius:8px; box-sizing:border-box; max-width:100%; }
+input, select, textarea, button { font:inherit; padding:10px; border:1px solid var(--ui-border); border-radius:8px; box-sizing:border-box; max-width:100%; }
 input, textarea, select { width:100%; margin:5px 0 12px; }
 button { background:var(--ui-blue); color:white; cursor:pointer; margin:4px; overflow-wrap:anywhere; }
 button:disabled { opacity:.55; cursor:default; }
@@ -25,10 +25,10 @@ h2 { font-size:20px; margin:4px 0; }
 .pageHeader .interfaceLanguage { margin-left:auto; }
 .interfaceLanguage { display:flex; align-items:center; justify-content:flex-end; gap:.5rem; }
 .interfaceLanguage select { width:auto; margin:0; }
-#appHeader { display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid var(--ui-border-soft); gap:10px; }
+#appHeader { display:flex; align-items:center; justify-content:space-between; padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid var(--ui-border); gap:10px; }
 #appHeader > div { display:flex; align-items:center; gap:8px; }
 #appHeader button { font-size:14px; padding:6px; margin:0; }
-#appHeader #preferencesTab { display:grid; place-items:center; width:40px; height:40px; box-sizing:border-box; border:1px solid var(--ui-border-soft); border-radius:50%; background:#fff; color:var(--ui-slate); text-decoration:none; flex-shrink:0; }
+#appHeader #preferencesTab { display:grid; place-items:center; width:40px; height:40px; box-sizing:border-box; border:1px solid var(--ui-border); border-radius:50%; background:var(--ui-surface); color:var(--ui-text); text-decoration:none; flex-shrink:0; }
 #who { margin:0; font-size:17px; font-weight:650; color:var(--ui-text); overflow-wrap:anywhere; }
 #msg { margin:5px 0; font-size:14px; }
 #msg:empty { display:none; }
@@ -36,7 +36,7 @@ h2 { font-size:20px; margin:4px 0; }
 
 /* Main navigation */
 nav { display:flex; gap:6px; flex-wrap:wrap; overflow-x:auto; }
-nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 2px; font-size:14px; border-color:var(--ui-border-soft); white-space:nowrap; }
+nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 2px; font-size:14px; border-color:transparent; white-space:nowrap; }
 
 /* Entry forms */
 #entry { padding:12px; margin:14px 0; }
@@ -62,7 +62,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 #quick { display:flex; gap:5px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; touch-action:pan-x; }
 #quick::-webkit-scrollbar { display:block; height:3px; }
 #quick button { white-space:nowrap; font-size:13px; padding:6px 8px; margin:0; flex-shrink:0; }
-#quick button, #quickMore { background:#f1f5f9; border-color:transparent; color:var(--ui-blue); min-height:32px; }
+#quick button, #quickMore { background:var(--ui-surface); border-color:transparent; color:var(--ui-text); min-height:32px; }
 #quickMore { margin:0; padding:4px 8px; font-size:13px; }
 #quick.expanded { flex-wrap:wrap; overflow:visible; }
 
@@ -96,7 +96,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 .recordFilters input[type="month"], .recordFilters input[type="date"] { display:block; appearance:none; -webkit-appearance:none; min-width:0; max-width:100%; width:100%; box-sizing:border-box; overflow:hidden; }
 .recordFilters input[hidden] { display:none; }
 .recordFilters input::-webkit-date-and-time-value { min-width:0; }
-.recordItem + .recordItem { border-top:1px solid #edf0f3; margin-top:8px; padding-top:8px; }
+.recordItem + .recordItem { border-top:1px solid var(--ui-line); margin-top:8px; padding-top:8px; }
 .recordItem button { min-height:28px; padding:3px 8px; font-size:12px; }
 .itemMeta { display:flex; align-items:baseline; white-space:nowrap; overflow-x:auto; font-size:12px; color:var(--ui-muted); scrollbar-width:none; }
 .itemMeta > * { flex-shrink:0; }
@@ -107,7 +107,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 .dayPerson { display:block; margin-bottom:6px; }
 #teamExports button { font-size:14px; padding:7px 10px; }
 #pendingNotice button { color:#9b1c1c; background:#fff1f0; border-color:#f4c7c3; }
-#approvalNotice:not([hidden]) { display:flex; align-items:center; gap:10px; width:100%; background:white; color:var(--ui-red); border:1px solid var(--ui-danger); margin:8px 0; padding:10px 12px; text-align:left; }
+#approvalNotice:not([hidden]) { display:flex; align-items:center; gap:10px; width:100%; background:#fff1f0; color:#9b1c1c; border:1px solid #f4c7c3; margin:8px 0; padding:10px 12px; text-align:left; }
 #recordActionGroup { min-width:0; margin-bottom:14px; }
 #recordActionGroup.expanded { border:1px solid var(--ui-blue); border-radius:12px; padding:10px; }
 #recordActionGroup:not(.expanded) #recordActions { margin-bottom:0; }
@@ -117,9 +117,9 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 
 /* Request editors */
 .requiredMark { color:var(--ui-danger); }
-.requestForm { border:1px solid var(--ui-border-soft); border-radius:12px; padding:12px; margin:12px 0 20px; }
+.requestForm { border:1px solid var(--ui-border); border-radius:12px; padding:12px; margin:12px 0 20px; }
 .requestAdd { margin:0; width:100%; margin-bottom:10px; }
-.requestEditor { display:grid; gap:8px; padding:10px; margin:8px 0; border:1px solid #ddd; border-radius:10px; }
+.requestEditor { display:grid; gap:8px; padding:10px; margin:8px 0; border:1px solid var(--ui-border); border-radius:10px; }
 .requestEditor textarea { min-height:2.6em; }
 .requestEditor .requestRemove { justify-self:end; background:transparent; border:0; color:var(--ui-error); padding:4px; margin:0; }
 .requestRemove[hidden] { display:none; }
@@ -149,8 +149,8 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 #users .member-list { border-top:1px solid var(--ui-line); padding-top:8px; }
 #users .employeePermissionEditor[open] { padding:10px; }
 #users .permissionActions, #users .employeeAccountActions { display:grid; gap:6px; margin-top:12px; }
-#users .permissionActions { grid-template-columns:minmax(0,1.5fr) minmax(0,.75fr) minmax(0,1fr); }
-#users .employeeAccountActions { grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1px solid var(--ui-border-soft); padding-top:12px; }
+#users .permissionActions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+#users .employeeAccountActions { grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1px solid var(--ui-border); padding-top:12px; }
 #users .permissionActions button, #users .employeeAccountActions button { margin:0; min-width:0; min-height:40px; padding:7px 4px; font-size:14px; line-height:1.3; }
 
 @media (max-width:350px) {

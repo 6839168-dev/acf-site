@@ -128,13 +128,19 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   const detail=document.createElement("p");
   detail.textContent=description;
   detail.className="preWrap";
-  const cancel=styleButton(document.createElement("button"),"neutral");
+  // Destructive confirmations: the safe option carries the primary style,
+  // the destructive action is red-filled. Labels name the actual actions.
+  const destructive=variant==="danger"||variant==="danger-confirm";
+  const cancel=styleButton(document.createElement("button"),destructive?"primary":"neutral");
   cancel.type="button"; cancel.textContent=cancelLabel;
-  const submit=styleButton(document.createElement("button"),variant);
+  const submit=styleButton(document.createElement("button"),destructive?"danger-confirm":variant);
   submit.type="submit"; submit.textContent=confirmLabel;
   form.append(detail,...fields);
   if(reason) form.append(reason);
-  form.append(cancel,submit);
+  const actions=document.createElement("div");
+  actions.className="uiActions uiActions--equal";
+  actions.append(cancel,submit);
+  form.append(actions);
   const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel});
   cancel.onclick=()=>close.click();
   form.onsubmit=e=>{e.preventDefault();dialog.close("confirm");};
@@ -317,6 +323,11 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
       row = node("label");
       row.className = "uiCheckChoice";
       row.append(field, node("span", item.label ?? ""));
+      if (item.note) {
+        const note = node("small", item.note);
+        note.className = "uiCheckNote";
+        row.append(note);
+      }
     }
     const entry = {item, field, row};
     entries.push(entry); checks.push(field);

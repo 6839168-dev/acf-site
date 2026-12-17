@@ -261,7 +261,7 @@ export function createReportManagement({
     await refresh();
   }
   async function restore(rows) {
-    if (!(await confirmation(uiText("恢复所选记录"), summary(rows)))) return;
+    if (!(await confirmation(uiText("恢复所选记录"), summary(rows), {label:uiText("恢复所选")}))) return;
     check(
       await db.rpc("restore_work_reports", {
         targets: rows.map((row) => ({ id: row.id })),
@@ -538,7 +538,7 @@ export function createReportManagement({
     await refresh();
   }
   async function restorePlans(rows) {
-    if (!(await confirmation(uiText("恢复所选记录"), planSummary(rows)))) return;
+    if (!(await confirmation(uiText("恢复所选记录"), planSummary(rows), {label:uiText("恢复所选")}))) return;
     check(
       await db.rpc("restore_plan_reports", {
         targets: rows.map((row) => ({ id: row.id })),
