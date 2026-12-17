@@ -266,7 +266,7 @@ function planRecordItem(content,index){
 }
 async function refreshPlanDrafts(){
  const seq=++planDraftSeq,owner=me?.id;
- const drafts=check(await db.rpc("my_plan_drafts"));
+ const [drafts,tasks]=await Promise.all([db.rpc("my_plan_drafts").then(check),db.rpc("my_plan_tasks").then(check)]);
  if(seq!==planDraftSeq||me?.id!==owner)return;
  planDraftList.replaceChildren();
  planDraftNotice.hidden=!drafts.length;
@@ -302,20 +302,29 @@ async function refreshPlanDrafts(){
   const submit=document.createElement("button");
   submit.type="button";
   const first=group[0];
+  const matchingTask=tasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
   const late=isWorkPlanOverdue(first.period_start,first.period_end,today());
-  submit.textContent=late?planWord("申请补交","Request late submission","Solicitar entrega tardía"):planWord("提交计划","Submit plan","Enviar plan");
+  const needsReview=late||Boolean(matchingTask);
+  const reviewLabel=matchingTask?.task_type==="revision"?uiText("申请修改"):uiText("申请补交");
+  if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
+  submit.textContent=needsReview?reviewLabel:planWord("提交计划","Submit plan","Enviar plan");
   submit.onclick=safe(async()=>{
    if(submit.disabled)return;
    submit.disabled=true;
    try{
     const reason=document.createElement("textarea");
-    reason.placeholder=planWord("补交原因（选填）","Reason for late submission (optional)","Motivo de entrega tardía (opcional)");
-    if(late){
-      if(!await confirmDialog(planWord("申请补交","Request late submission","Solicitar entrega tardía"),planWord("将本日期范围草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>!reason.value.trim()||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))}))return;
+    reason.placeholder=uiText("原因（选填）");
+    if(needsReview){
+      if(!await confirmDialog(reviewLabel,planWord("将本日期范围草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("确认"),canClose:()=>!reason.value.trim()||window.confirm(planWord("放弃未保存的修改？","Discard unsaved changes?","¿Descartar cambios sin guardar?"))}))return;
     }else if(!await askConfirm(planWord("提交本日期范围全部草稿？提交后不能直接修改。","Submit all drafts for this date range? Changes require approval.","¿Enviar todos los borradores del intervalo de fechas? Los cambios requieren aprobación.")))return;
     const tokens=group.map(d=>d.change_token);
-    if(late!==isWorkPlanOverdue(first.period_start,first.period_end,today())){await refreshPlanDrafts();msg(planWord("日期已变化，请重新确认","Date changed; please confirm again","La fecha cambió; confirme de nuevo"));return;}
-    if(late){
+    const latestTasks=check(await db.rpc("my_plan_tasks"));
+    const latestTask=latestTasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
+    if(late!==isWorkPlanOverdue(first.period_start,first.period_end,today())||latestTask?.id!==matchingTask?.id){
+      await refreshPlanDrafts();await pending();
+      msg(planWord("日期或催办状态已变化，请重新确认","Date or reminder status changed; please confirm again","La fecha o el recordatorio cambió; confirme de nuevo"));return;
+    }
+    if(needsReview){
      // A one-day intersection query also finds the exact range, without exceeding the query window limit.
      const versions=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start}));
      check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end)?.revision||0,reason:reason.value.trim()||null}));
@@ -325,7 +334,7 @@ async function refreshPlanDrafts(){
     await refreshPlanDrafts();
     await refreshPersonalPlans();
     await pending();
-    msg(late?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
+    msg(needsReview?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
    }finally{submit.disabled=false;}
   });
   card.append(submit);
@@ -2733,6 +2742,26 @@ async function pending() {
     }));
   }
   if(me&&!planTab.hidden){
+    const tasks=check(await db.rpc("my_plan_tasks"));
+    for(const task of tasks){
+      panel.hidden=false;
+      const label=planWord("工作计划","Work plans","Planes de trabajo")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
+      panel.append(action(label,async()=>{
+        if(!me?.active||planTab.hidden||planSave.disabled||ownerEmailBusy)return;
+        const owner=me.id;
+        if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
+          if(!await askConfirm(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+          planContent.value="";planSaveAttempt=null;
+        }
+        if(me?.id!==owner)return;
+        // Use the same navigation path as the normal tab; it guards unsaved settings.
+        planTab.click();
+        if(planSection.hidden)return;
+        planStart.value=task.period_start;planEnd.value=task.period_end;
+        syncPlanRange();await refreshPlanDrafts();
+        planStart.scrollIntoView({block:"nearest"});
+      }));
+    }
     const drafts=check(await db.rpc("my_plan_drafts"));
     if(drafts.length){
       panel.hidden=false;
