@@ -1,4 +1,9 @@
 export const messages = {
+  "计划草稿": ["Plan drafts","Borradores de planes"],
+  "计划历史版本": ["Plan historical versions","Versiones históricas de planes"],
+  "计划审批申请": ["Plan approval requests","Solicitudes de aprobación de planes"],
+  "计划催办记录": ["Plan reminders","Recordatorios de planes"],
+  "计划审批清除状态": ["Dismissed plan reviews","Revisiones de planes ocultadas"],
   "更换邮箱": ["Change email","Cambiar correo electrónico"],
   "原邮箱": ["Current email","Correo electrónico actual"],
   "新邮箱": ["New email","Nuevo correo electrónico"],
