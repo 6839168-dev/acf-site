@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+
+const app = await readFile(new URL("../work/app.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../cloud-work.html", import.meta.url), "utf8");
+const messages = await readFile(new URL("../work/messages.js", import.meta.url), "utf8");
+const sql = await readFile(new URL("../supabase/design/arrangements-notices.sql", import.meta.url), "utf8");
+const workflow = await readFile(new URL("../.github/workflows/report-regression.yml", import.meta.url), "utf8");
+
+// First-level navigation order: entry, records, team, arrangements, notices, admin.
+const navOrder = ["entryTab","recordsTab","teamTab","arrangementsTab","noticesTab","adminTab"]
+  .map(id => html.indexOf(`id="${id}"`));
+assert.ok(navOrder.every((pos, i) => pos >= 0 && (i === 0 || pos > navOrder[i-1])),
+  "arrangement/notice tabs must sit between team reports and admin");
+
+// Shared publishing module wired to the server RPCs.
+for (const rpc of ["publication_recipient_candidates","save_publication_draft","my_publication_drafts",
+  "update_publication_draft","delete_publication_draft","publish_publication_draft","update_publication",
+  "revoke_publication","my_publications","my_unread_publications","read_publication",
+  "hide_publication","managed_publications","publication_history"]) {
+  assert.ok(app.includes(`"${rpc}"`), `app.js must call ${rpc}`);
+  assert.ok(sql.includes(`function public.${rpc}`), `SQL must define ${rpc}`);
+}
+assert.ok(app.includes('can_publish_arrangements') && app.includes('can_publish_notices'),
+  "publish capabilities must gate the editor");
+
+// Default tomorrow range, recipient select-all/clear, updated banner, clear action.
+assert.ok(app.includes("defaultWorkPlanRange(today())"), "arrangement dates default to tomorrow");
+assert.ok(app.includes('uiText("全选")') && app.includes('uiText("取消全选")'),
+  "recipient picker needs select-all and clear-all");
+assert.ok(app.includes("请注意：本工作安排已更新，请以以下内容为准。"), "arrangement update banner");
+assert.ok(app.includes("请注意：本通知已更新，请以以下内容为准。"), "notice update banner");
+assert.ok(app.includes('styleClearAction(clear)'), "dismiss uses the shared clear-action style");
+assert.ok(app.includes("showAcknowledgmentDialog"), "home reminder reuses the acknowledgment dialog");
+
+// Home reminders append to pendingNotice without replacing task reminders.
+assert.ok(app.includes("unreadPublications.value"), "pending() must render unread publications");
+assert.ok(app.indexOf("for(const task of list)") < app.indexOf("for(const item of unreadPublications.value)"),
+  "publication reminders must not overwrite task reminders");
+
+// Trilingual labels and server-error translations.
+for (const key of ["工作安排","通知公告","发布工作安排","发布通知公告","没有发布权限",
+  "请选择接收人","接收人包含停用或不存在的账号","未读内容不能清除","内容已更新，请查看最新内容"]) {
+  assert.ok(messages.includes(`"${key}"`), `messages.js missing ${key}`);
+}
+assert.ok((app.match(/planWord\(/g) || []).length > 60, "module strings must be trilingual");
+
+// Server-side enforcement, not hidden buttons.
+assert.ok(sql.includes("enable row level security"), "publication tables need RLS");
+assert.ok(sql.includes("revoke all on public.publication_drafts"), "no direct client table grants");
+assert.ok(sql.includes("check_generation()"), "write paths need the generation check");
+for (const statement of sql.replace(/\s+/g, " ").split(";")) {
+  if (/\b(delete from|update) public\.publication_\w+/.test(statement)) {
+    assert.ok(statement.includes(" where "),
+      `write without WHERE (safeupdate): ${statement.slice(0, 80)}`);
+  }
+}
+
+// CI runs the SQL regression and this static test.
+assert.ok(workflow.includes("arrangements-notices.sql -f supabase/design/arrangements-notices-test.sql"),
+  "workflow must run the arrangement/notice SQL regression");
+assert.ok(workflow.includes("node tests/arrangements-notices.test.mjs"),
+  "workflow must run the arrangement/notice static test");
+
+console.log("Arrangement/notice navigation, publishing module, reminders and trilingual coverage passed");
