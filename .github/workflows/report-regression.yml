@@ -42,7 +42,20 @@ jobs:
           node tests/plan-recycle-ui.test.mjs
           node tests/report-pagination-config.test.mjs
       - name: Start isolated database
+        # The 20261217 migrations replace the old system wholesale (batch 0
+        # clears legacy accounts/data). supabase db start would apply them
+        # immediately, before the legacy SQL regressions below have run on
+        # the old schema they were written for. Stash the new migrations,
+        # start on the old schema, then apply each batch explicitly and run
+        # that batch's design tests against it. The Auth integration step
+        # at the end restores the files and verifies that a fresh
+        # supabase start applies old + new migrations automatically.
         run: |
+          mkdir -p /tmp/acf-new-migrations
+          for f in supabase/migrations/20261217*.sql; do
+            if [ -e "$f" ]; then mv "$f" /tmp/acf-new-migrations/; fi
+          done
+          ls /tmp/acf-new-migrations
           supabase init
           supabase db start
       - name: Run SQL regressions
@@ -51,62 +64,28 @@ jobs:
             echo "Running $test"
             psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "$test"
           done
-      - name: Isolated operation permission candidate
-        if: github.ref == 'refs/heads/work-management-permissions'
+      - name: Apply migration batches 0-1 (clear legacy data, permission cutover)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-admin.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql
-      - name: Test isolated permission cutover
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-cutover.sql -f supabase/design/personal-navigation.sql -f supabase/design/operation-actors-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217010000_clear_legacy_data.sql -f /tmp/acf-new-migrations/20261217020000_operation_permission_cutover.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql -f supabase/design/operation-actors-test.sql
 
-      - name: Report workflow after permission cutover
-        if: github.ref == 'refs/heads/work-management-permissions'
+      - name: Apply migration batch 2 (work and plan system)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/report-review-history.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-employee-data-test.sql
 
-      - name: Plan storage and calendar regression
-        if: github.ref == 'refs/heads/work-management-permissions'
+      - name: Apply migration batch 3 (sole owner, owner email, publications)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-storage.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/tests/draft_save_retry.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217040000_owner_and_publications.sql -f supabase/design/sole-owner-test.sql -f supabase/design/owner-email-change-test.sql -f supabase/design/arrangements-notices-test.sql
 
-      - name: Plan reminder lifecycle regression
-        if: github.ref == 'refs/heads/work-management-permissions'
+      - name: Apply migration batch 4 (configuration and backup)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-tasks.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217050000_configuration_and_backup.sql -f supabase/design/report-pagination-config-test.sql -f supabase/design/backup-publications-test.sql
 
-      - name: Plan recycle bin regression
-        if: github.ref == 'refs/heads/work-management-permissions'
+      - name: Restore migration files for fresh-start verification
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-recycle.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql
-
-      - name: Plan employee backup and removal regression
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/plan-employee-data.sql -f supabase/design/plan-employee-data-test.sql
-
-      - name: Sole administrator protection regression
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/sole-owner.sql -f supabase/design/sole-owner-test.sql
-
-      - name: Owner email change database regression
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/owner-email-change.sql -f supabase/design/owner-email-change-test.sql
-
-      - name: Arrangement and notice publishing regression
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/arrangements-notices.sql -f supabase/design/arrangements-notices-test.sql
-
-      - name: Team report pagination, system configuration and backup publication sections regression
-        if: github.ref == 'refs/heads/work-management-permissions'
-        run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/report-pagination-config.sql -f supabase/design/business-backup.sql -f supabase/design/configuration-backup.sql -f supabase/design/full-backup.sql -f supabase/design/backup-preflight.sql -f supabase/design/report-pagination-config-test.sql -f supabase/design/backup-publications-test.sql
+          mv /tmp/acf-new-migrations/*.sql supabase/migrations/
+          ls supabase/migrations/20261217*.sql
 
       - name: Real local owner email Auth integration
-        if: github.ref == 'refs/heads/work-management-permissions'
         shell: bash
         run: |
           set -euo pipefail
@@ -129,8 +108,16 @@ jobs:
           JS
           )"
           test -n "$ACF_TEST_OWNER_ID"
+          # First-administrator bootstrap in the migrated schema:
+          # profile (non-admin) -> set is_admin with the sole-admin guard
+          # briefly disabled -> register system_owner. Binding first would
+          # make protect_system_owner reject the is_admin update, and a
+          # direct is_admin insert is rejected by guard_sole_admin_profile.
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v owner_id="$ACF_TEST_OWNER_ID" <<'SQL'
-          insert into public.profiles(id,display_name,is_admin) values (:'owner_id','Integration owner',true);
+          insert into public.profiles(id,display_name) values (:'owner_id','Integration owner');
+          alter table public.profiles disable trigger guard_sole_admin_profile;
+          update public.profiles set is_admin=true where id=:'owner_id';
+          alter table public.profiles enable trigger guard_sole_admin_profile;
           insert into acf_private.system_owner(user_id) values (:'owner_id');
           SQL
           node --input-type=module <<'JS'
@@ -140,7 +127,9 @@ jobs:
           });
           if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
           JS
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-admin.sql -f supabase/design/operation-cutover.sql -f supabase/design/personal-navigation.sql -f supabase/design/report-review-history.sql -f supabase/design/plan-storage.sql -f supabase/design/plan-tasks.sql -f supabase/design/plan-recycle.sql -f supabase/design/plan-employee-data.sql -f supabase/design/sole-owner.sql -f supabase/design/owner-email-change.sql -f supabase/design/arrangements-notices.sql -f supabase/design/report-pagination-config.sql -f supabase/design/business-backup.sql -f supabase/design/configuration-backup.sql -f supabase/design/full-backup.sql -f supabase/design/backup-preflight.sql
+          # No design files are installed here: supabase start above applied
+          # every migration in supabase/migrations (old + 20261217 batches)
+          # to the fresh database, exactly as a production deploy would.
           supabase functions serve change-owner-email > /tmp/acf-owner-edge.log 2>&1 &
           EDGE_PID=$!
           trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
