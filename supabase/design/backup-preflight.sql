@@ -12,7 +12,7 @@ begin
  kind:=case backup->>'format' when 'openaa-business-backup-v1' then 'business' when 'openaa-configuration-backup-v1' then 'configuration' when 'openaa-full-backup-v1' then 'full' end;
  if kind is null then raise exception '备份格式无效';end if;
  payload:=backup->'data';
- if backup->>'checksum' is distinct from encode(sha256(convert_to(payload::text,'UTF8')),'hex') then raise exception '备份校验失败';end if;
+ if backup->>'checksum' is distinct from acf_private.backup_checksum(payload) then raise exception '备份校验失败';end if;
  if kind='full' then
   expected:=public.export_full_backup()->'data';
   if backup->'authentication_included' is distinct from 'false'::jsonb then raise exception '备份格式无效';end if;
