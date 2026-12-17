@@ -443,7 +443,7 @@ function applyPersonalNavigation() {
   personalPlanTab.hidden = $("recordsTab").hidden || !me?.active;
 }
 $("preferencesTab").onclick = () => {
-  for (const section of $("prefForm").querySelectorAll("details")) section.open=false;
+  for (const section of $("preferences").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
   $("showPersonalFunctions").checked = prefs.show_personal_functions === true;
   $("defaultShift").value = prefs.default_shift;
@@ -535,6 +535,7 @@ function hasUnsavedSettings() {
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.hasUnsavedChanges?.())) return true;
   }
   if(!$("preferences").hidden) {
+    if(ownerEmailBusy || ownerEmailFields.some(f=>f.value)) return true;
     const custom=$("wordMode").value!=="default";
     return $("defaultShift").value!==prefs.default_shift ||
       (hasManagementRole() && $("showPersonalFunctions").checked!==(prefs.show_personal_functions===true)) ||
@@ -658,6 +659,7 @@ async function init() {
   generation = check(await db.rpc("report_generation"));
   const owner = systemOwner = check(await db.rpc("is_system_owner"));
   $("manageReset").hidden = !owner;
+  $("ownerEmailPanel").hidden = !owner;
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(accountRole(me,owner))));
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
@@ -1556,6 +1558,8 @@ $("newEmployee").onsubmit = safe(async () => {
   } finally {button.disabled=false;}
 });
 $("changePassword").onclick = safe(async () => {
+  if(ownerEmailBusy)return;
+  $("ownerEmailPanel").open=false;
   const dialog=node("dialog"), form=node("form");
   dialog.className="managementDialog passwordDialog";
   form.append(node("h3",uiText("修改密码")));
@@ -1609,6 +1613,68 @@ $("changePassword").onclick = safe(async () => {
   };
   dialog.showModal();
 });
+// Owner-only credential change, separate from ordinary password changes.
+let ownerEmailBusy=false;
+const ownerEmailFields=[];
+const ownerEmailForm=$("ownerEmailForm"),ownerEmailPanel=$("ownerEmailPanel");
+for(const [name,title,type,autocomplete] of [
+ ["oldEmail","原邮箱","email","username"],["oldPassword","原密码","password","current-password"],
+ ["newEmail","新邮箱","email","off"],["confirmEmail","确认新邮箱","email","off"],
+ ["newPassword","新密码","password","new-password"],["confirmPassword","确认新密码","password","new-password"]
+]){
+ const label=node("label",uiText(title)),input=node("input");
+ input.name=name;input.type=type;input.required=true;input.autocomplete=autocomplete;
+ if(type==="email"){input.maxLength=254;input.autocapitalize="none";input.spellcheck=false;label.append(input);}
+ else {
+  if(autocomplete==="new-password")input.minLength=6;
+  const row=node("div"),toggle=node("button",uiText("显示密码"));
+  row.className="passwordField";toggle.type="button";toggle.className="secondary";
+  toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
+  row.append(input,toggle);label.append(row);
+ }
+ ownerEmailFields.push(input);ownerEmailForm.append(label);
+}
+ownerEmailForm.append(node("p",uiText("更换成功后，请使用新邮箱和新密码重新登录。原有数据及权限不变。")),node("p",uiText("新邮箱未经邮件验证，请仔细核对。")));
+const ownerEmailError=node("p");ownerEmailError.className="passwordError";ownerEmailError.setAttribute("role","alert");
+const ownerEmailSubmit=node("button",uiText("确认更换"));ownerEmailSubmit.type="submit";
+ownerEmailForm.append(ownerEmailError,ownerEmailSubmit);
+function clearOwnerEmailForm(){
+ ownerEmailForm.reset();ownerEmailError.textContent="";
+ for(const field of ownerEmailFields)if(field.name.endsWith("Password")){
+  field.type="password";field.nextElementSibling.textContent=uiText("显示密码");
+ }
+}
+ownerEmailPanel.addEventListener("toggle",()=>{
+ if(ownerEmailPanel.open){
+  if(!systemOwner){ownerEmailPanel.open=false;return;}
+  for(const other of $("preferences").querySelectorAll("details[name='personal-settings']"))if(other!==ownerEmailPanel)other.open=false;
+ }else if(!ownerEmailBusy)clearOwnerEmailForm();
+});
+ownerEmailForm.onsubmit=async event=>{
+ event.preventDefault();if(ownerEmailBusy||!systemOwner)return;
+ ownerEmailError.textContent="";
+ const body=Object.fromEntries(ownerEmailFields.map(f=>[f.name,f.value]));
+ for(const key of ["oldEmail","newEmail","confirmEmail"])body[key]=body[key].trim().toLowerCase();
+ if(body.newEmail!==body.confirmEmail||body.oldEmail===body.newEmail){
+  ownerEmailError.textContent=uiText("请检查新邮箱及确认邮箱");ownerEmailFields[3].focus();return;
+ }
+ if(body.newPassword!==body.confirmPassword||body.oldPassword===body.newPassword||body.newPassword.length<6){
+  ownerEmailError.textContent=uiText("请检查原密码及两次新密码，新密码至少6位且不同于原密码");ownerEmailFields[4].focus();return;
+ }
+ ownerEmailBusy=true;
+ const controls=[...ownerEmailForm.querySelectorAll("input,button")];controls.forEach(f=>f.disabled=true);
+ try{
+  if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。")))return;
+  const result=await invokeAccountFunction("change-owner-email",body);
+  if(result?.ok!==true)throw Error("更换结果暂不明确，请联系维护人员");
+  clearOwnerEmailForm();
+  // Revocation happens on the server; local sign-out removes cached credentials.
+  await db.auth.signOut({scope:"local"}).catch(()=>{});
+  window.alert(uiText("邮箱及密码已更换，请重新登录。"));
+  location.reload();
+ }catch(e){ownerEmailError.textContent=errorText(e.message)||uiText("操作失败，请检查输入或重新登录");}
+ finally{ownerEmailBusy=false;controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
+};
 // INITIALIZE
 const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];
 let eligibleDrafts = [];
@@ -2779,8 +2845,8 @@ document.addEventListener("input", event => {
 });
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
-  if(planSave.disabled){picker.value=language;return;}
-  if ((hasTypedInput||planContent.value.trim()) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
+  if(planSave.disabled||ownerEmailBusy){picker.value=language;return;}
+  if ((hasTypedInput||planContent.value.trim()||ownerEmailFields.some(f=>f.value)) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"))) {
     picker.value=language;
     return;
   }
