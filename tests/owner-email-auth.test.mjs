@@ -80,6 +80,48 @@ const occupied=await change(token,{...body,newEmail:occupiedEmail,confirmEmail:o
 assert.equal(occupied.status,400,"Occupied employee login must be rejected without an ambiguous outcome");
 assert.ok((await login(oldEmail,oldPassword)).ok,"Occupied email failure damaged original login");
 assert.ok((await profile(secondDevice.data.access_token)).data?.length===1,"Failed change revoked another owner device");
+// Seed real business records through the existing application RPCs in the
+// disposable database, using the verified owner session and generation.
+assert.match(uid,/^[0-9a-f-]{36}$/i);
+const session=JSON.parse(Buffer.from(token.split(".")[1],"base64url").toString()).session_id;
+assert.match(session,/^[0-9a-f-]{36}$/i);
+function sql(query){
+ return execFileSync("psql",["postgresql://postgres:postgres@127.0.0.1:54322/postgres","-X","-qAt","-v","ON_ERROR_STOP=1","-c",query],{encoding:"utf8"}).trim();
+}
+sql(`begin;
+select set_config('request.jwt.claim.sub','${uid}',true);
+select set_config('request.jwt.claims',jsonb_build_object('sub','${uid}','session_id','${session}','role','authenticated')::text,true);
+select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
+do $fixture$
+declare d date:=acf_private.factory_today(); draft uuid; t uuid; req uuid;
+item jsonb:=jsonb_build_object('work_date',acf_private.factory_today(),'shift','日班','job','owner integration report','hours',1.5,'status','完成','note','preserve note','area','','line','');
+begin
+ draft:=public.save_new_work_draft(gen_random_uuid(),item);
+ select change_token into strict t from public.work_drafts where id=draft;
+ perform public.submit_work_reports(array[t]);
+ perform public.save_new_work_draft(gen_random_uuid(),item||'{"job":"owner unsent draft"}'::jsonb);
+ draft:=public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',d+1,'period_end',d+2,'content','owner submitted plan'));
+ select change_token into strict t from public.plan_drafts where id=draft;
+ perform public.submit_plan_drafts(array[t]);
+ perform public.save_new_plan_draft(gen_random_uuid(),jsonb_build_object('period_start',d+3,'period_end',d+4,'content','owner unsent plan'));
+ req:=public.request_plan_change(d+1,d+2,1,'[{"content":"owner revised plan"}]'::jsonb,'integration review');
+ perform public.decide_plan_request(req,'approved');
+end $fixture$;
+commit;`);
+function businessSnapshot(){
+ return JSON.parse(sql(`select jsonb_build_object(
+ 'work_drafts',(select coalesce(jsonb_agg(to_jsonb(t) order by t.id),'[]') from public.work_drafts t where user_id='${uid}'),
+ 'report_versions',(select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') from public.report_versions t where user_id='${uid}'),
+ 'plan_drafts',(select coalesce(jsonb_agg(to_jsonb(t) order by t.id),'[]') from public.plan_drafts t where user_id='${uid}'),
+ 'plan_versions',(select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') from public.plan_versions t where user_id='${uid}'),
+ 'plan_requests',(select coalesce(jsonb_agg(to_jsonb(t) order by t.id),'[]') from public.plan_requests t where user_id='${uid}'),
+ 'save_receipts',(select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') from acf_private.draft_save_receipts t where employee='${uid}')
+ );`));
+}
+const businessBefore=businessSnapshot();
+for(const name of ["work_drafts","report_versions","plan_drafts","plan_versions","plan_requests","save_receipts"]){
+ assert.ok(businessBefore[name].length>0,"Missing business fixture: "+name);
+}
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.
 const recovery=await request("/auth/v1/admin/generate_link",service,service,{type:"recovery",email:oldEmail});
@@ -114,4 +156,6 @@ const leaderAfter=await request("/rest/v1/profiles?select=is_leader,is_admin,act
 assert.deepEqual(leaderAfter.data,leaderProfile.data,"Leader role or session affected by owner change");
 const after=await profile(fresh.data.access_token);
 assert.deepEqual(after.data,before.data,"Owner profile changed");
+assert.deepEqual(businessSnapshot(),businessBefore,"Credential change altered stored business data");
+console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
