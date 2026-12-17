@@ -1,4 +1,13 @@
 export const messages = {
+  "备份与恢复": ["Backup and restore","Copia de seguridad y restauración"],
+  "备份文件含内部资料，请妥善保管。": ["Backups contain internal data. Store them securely.","Las copias contienen datos internos. Guárdelas de forma segura."],
+  "下载业务数据备份": ["Download business data backup","Descargar copia de datos de trabajo"],
+  "下载系统配置备份": ["Download configuration backup","Descargar copia de configuración"],
+  "下载完整系统备份": ["Download full system backup","Descargar copia completa del sistema"],
+  "暂不支持从备份文件恢复数据。": ["Restoring from backup files is not yet available.","La restauración desde copias aún no está disponible."],
+  "没有备份权限": ["No backup permission","Sin permiso para realizar copias"],
+  "备份格式无效": ["Invalid backup format","Formato de copia no válido"],
+  "备份文件已生成，请妥善保存。": ["Backup file generated. Save it securely.","Copia generada. Guárdela de forma segura."],
   "计划草稿": ["Plan drafts","Borradores de planes"],
   "计划历史版本": ["Plan historical versions","Versiones históricas de planes"],
   "计划审批申请": ["Plan approval requests","Solicitudes de aprobación de planes"],
