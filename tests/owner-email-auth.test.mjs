@@ -135,7 +135,7 @@ const businessBefore=businessSnapshot();
 const exportConfig=tok=>request("/rest/v1/rpc/export_configuration_backup",anon,tok,{});
 const configurationBefore=await exportConfig(token);
 assert.ok(configurationBefore.ok,"Owner configuration backup failed: "+configurationBefore.status);
-const configKeys=["submission_deadline_days","factory_timezone","areas","inactive_areas","lines","inactive_lines","quick_words","inactive_quick_words"];
+const configKeys=["submission_deadline_days","factory_timezone","areas","inactive_areas","lines","inactive_lines","quick_words","inactive_quick_words","report_page_days","system_name_zh","system_name_en","system_name_es","unit_name_zh","unit_name_en","unit_name_es","print_title_zh","print_title_en","print_title_es","plan_print_title_zh","plan_print_title_en","plan_print_title_es","default_language"];
 assert.equal(configurationBefore.data.format,"openaa-configuration-backup-v1");
 assert.deepEqual(Object.keys(configurationBefore.data.data).sort(),configKeys.sort());
 assert.match(configurationBefore.data.checksum,/^[0-9a-f]{64}$/);
