@@ -149,7 +149,7 @@ assert.ok(exportedBefore.ok,"Owner business backup failed: "+exportedBefore.stat
 const backupData=exportedBefore.data;
 assert.equal(backupData.format,"openaa-business-backup-v1");
 assert.match(backupData.checksum,/^[0-9a-f]{64}$/);
-const expectedSections=["report_versions","work_drafts","report_requests","report_tasks","report_recycle_bin","report_task_history","report_review_dismissals","plan_drafts","plan_versions","plan_requests","plan_tasks","plan_review_dismissals","draft_save_receipts"];
+const expectedSections=["report_versions","work_drafts","report_requests","report_tasks","report_recycle_bin","report_task_history","report_review_dismissals","plan_drafts","plan_versions","plan_requests","plan_tasks","plan_review_dismissals","draft_save_receipts","plan_recycle_bin","publication_drafts","publications","publication_versions","publication_recipients","publication_reads","publication_hides","publication_audit"];
 assert.deepEqual(Object.keys(backupData.data).sort(),expectedSections.sort());
 for(const name of expectedSections){
  assert.ok(Array.isArray(backupData.data[name]),"Missing backup section: "+name);
