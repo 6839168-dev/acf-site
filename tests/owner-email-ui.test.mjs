@@ -16,11 +16,11 @@ const fields=[...section.matchAll(/\["(oldEmail|oldPassword|newEmail|confirmEmai
 assert.deepEqual(fields.map(x=>x[1]),["oldEmail","oldPassword","newEmail","confirmEmail","newPassword","confirmPassword"]);
 assert.deepEqual(fields.map(x=>x[3]),["email","password","email","email","password","password"]);
 assert.match(section,/input\.required=true/);
-assert.match(section,/input\.minLength=6/);
-assert.match(section,/toggle\.type="button"/);
+assert.match(section,/minLength:autocomplete==="new-password"\?6:undefined/);
+assert.match(section,/createPasswordField\(uiText\(title\)/);
 assert.match(section,/if\(ownerEmailBusy\|\|!systemOwner\)return/);
 assert.match(section,/ownerEmailForm\.reset\(\)/);
-assert.match(section,/field\.type="password"/);
+assert.match(section,/field\.resetVisibility\?\.\(\)/);
 assert.match(section,/if\(!systemOwner\)\{ownerEmailPanel\.open=false;return;\}/);
 assert.match(section,/if\(!await askConfirm/);
 assert.match(section,/invokeAccountFunction\("change-owner-email",body\)/);
