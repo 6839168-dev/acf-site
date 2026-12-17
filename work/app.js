@@ -5,7 +5,7 @@ import { uiText, language, errorText, rememberLanguage, localizePage } from "./i
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
 const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,locale,{numeric:true})||String(idA).localeCompare(String(idB));
 
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
+import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
 localizePage();
 // Native validation can be silent in embedded browsers; show a localized field-specific message.

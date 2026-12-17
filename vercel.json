@@ -5,5 +5,7 @@
       "**": false,
       "main": true
     }
-  }
+  },
+  "buildCommand": "node scripts/vendor-supabase.mjs",
+  "outputDirectory": "."
 }
