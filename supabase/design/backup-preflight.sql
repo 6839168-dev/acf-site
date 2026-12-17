@@ -14,7 +14,7 @@ begin
   if days not in (1,2,3,5,7,15,30) then raise exception '备份数据结构无效';end if;
  end if;
  foreach k in array array['areas','lines','quick_words'] loop
-  if jsonb_array_length(configuration->k)>case when k='quick_words' then 60 else 100 end then raise exception '备份数据结构无效';end if;
+  if jsonb_array_length(configuration->k) > (case when k='quick_words' then 60 else 100 end) then raise exception '备份数据结构无效';end if;
   -- Preserve names verbatim; reject invalid values rather than silently repairing.
   if exists(select 1 from jsonb_array_elements_text((configuration->k)||(configuration->('inactive_'||k))) as labels(label)
     where char_length(label)>100 or label !~ '[^[:space:]]')
