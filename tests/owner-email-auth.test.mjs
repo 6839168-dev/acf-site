@@ -118,6 +118,19 @@ function businessSnapshot(){
  'save_receipts',(select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') from acf_private.draft_save_receipts t where employee='${uid}')
  );`));
 }
+// Exercise actual report request rows too, rather than an empty request section.
+sql(`begin;
+select set_config('request.jwt.claim.sub','${uid}',true);
+select set_config('request.jwt.claims',jsonb_build_object('sub','${uid}','session_id','${session}','role','authenticated')::text,true);
+select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
+do $report_fixture$
+declare d date:=acf_private.factory_today(); previous jsonb; next_items jsonb;
+begin
+ select items into strict previous from public.report_versions where user_id='${uid}' and work_date=d and revision=1;
+ next_items:=jsonb_set(previous,'{0,job}',to_jsonb('owner report revision'::text));
+ perform public.request_report_change(d,1,next_items,null,'{}'::uuid[]);
+end $report_fixture$;
+commit;`);
 const businessBefore=businessSnapshot();
 const exportConfig=tok=>request("/rest/v1/rpc/export_configuration_backup",anon,tok,{});
 const configurationBefore=await exportConfig(token);
@@ -261,7 +274,8 @@ for(const [section,field,value] of [
  ["work_drafts","hours",0],["work_drafts","hours",24.01],["work_drafts","hours",0.001],
  ["work_drafts","hours","1.5"],["work_drafts","job",""],["work_drafts","status","unknown"],
  ["work_drafts","work_date","2026-02-30"],["work_drafts","change_token",null],
- ["report_versions","revision",0],["report_versions","items",[{shift:"日班",job:"test",hours:-1,status:"完成"}]]
+ ["report_versions","revision",0],["report_versions","items",[{shift:"日班",job:"test",hours:-1,status:"完成"}]],
+ ["report_requests","base_revision",-1],["report_requests","status","unknown"],["report_requests","items",[{shift:"日班",job:"test",hours:0,status:"完成"}]]
 ]){
  const invalid=structuredClone(backupData);
  assert.ok(invalid.data[section].length,"Missing fixture for "+section);

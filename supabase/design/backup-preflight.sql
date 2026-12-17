@@ -48,7 +48,7 @@ begin
    elsif k='report_versions' then
     v:=jsonb_populate_record(null::public.report_versions,item);
     if v.user_id is null or v.work_date is null or v.revision is null or v.revision<1
-     or jsonb_typeof(item->'revision') is distinct from 'number' or v.recorded_at is null or v.effective_submitted_at is null then raise exception '备份数据结构无效';end if;
+     or jsonb_typeof(item->'revision') is distinct from 'number' or v.effective_submitted_at is null then raise exception '备份数据结构无效';end if;
     perform acf_private.validate_backup_work_items(v.items);
    else
     q:=jsonb_populate_record(null::public.report_requests,item);
