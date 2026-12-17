@@ -800,7 +800,7 @@ const copyDate = (d) => {
 let filterMode = "month",
   loadSeq = 0;
 const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:planWord("请选择有效日期范围","Select valid dates","Seleccione fechas válidas")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
-async function range(mode) {
+async function range(mode, employeeNames=null) {
   filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
@@ -810,7 +810,7 @@ async function range(mode) {
     $("monthDisplay").textContent=new Intl.DateTimeFormat(language,{month:"long",year:"numeric"}).format(new Date(y,m-1,1));
   }
   $("from").value=bounds.start;$("to").value=bounds.end;
-  await load();
+  await load(employeeNames);
 }
 let reportCapabilities = [];
 function teamPermission(permission) {
@@ -823,7 +823,7 @@ async function openRecords(isTeam) {
   $("recordList").hidden = false;
   $("workflowPanel").replaceChildren();
   setRecordAction("");
-  await showRecordActions();
+  const approvalRefreshTask=showRecordActions().catch(error=>msg(translateError(error.message)));
   if (team && !teamPermission("can_view_team_reports")) {
     rows = [];
     $("items").replaceChildren();
@@ -846,16 +846,16 @@ async function openRecords(isTeam) {
     employeeFilter.onchange = safe(load);
   }
   employeeFilter.hidden = !team;
-  if (team) {
-    const people = await loadEmployeeNames();
-    employeeFilter.replaceChildren(new Option(uiText("全部员工"), ""), ...people.map(p => new Option(p.display_name, p.id)));
-  }
+  // Reset the filter immediately and share one fresh employee lookup with the report query.
+  employeeFilter.replaceChildren(new Option(uiText("全部员工"),""));
   $("teamExports").hidden = team && !teamPermission("can_export_reports");
   workReportQuery.reset(today());
   view("records");
-  await range("month");
+  const peoplePromise=isTeam?loadEmployeeNames():null;
+  await range("month",peoplePromise);
+  await approvalRefreshTask;
 }
-async function load() {
+async function load(employeeNames=null) {
   if (team && !teamPermission("can_view_team_reports")) return;
   const seq = ++loadSeq,
     from = $("from").value,
@@ -875,23 +875,33 @@ async function load() {
   $("total").textContent = "";
   rows = [];
   try {
-  const localNames = isTeam
-    ? Object.fromEntries(
-        (await loadEmployeeNames()).map((p) => [
-          p.id,
-          p.display_name,
-        ]),
-      )
-    : { [me.id]: me.display_name };
-  const list = [];
-  for (let i = 0; ; i += 500) {
-    const page = check(await q.range(i, i + 499));
-    if (seq !== loadSeq) return;
-    list.push(...page);
-    if (page.length < 500) break;
+  const owner=me.id;
+  const current=()=>seq===loadSeq&&me?.id===owner&&team===isTeam&&!$("records").hidden&&!$("recordList").hidden;
+  const readRows=async()=>{
+    const list=[];
+    for(let i=0;current();i+=500){
+      const page=check(await q.range(i,i+499));
+      list.push(...page);
+      if(page.length<500)break;
+    }
+    return list;
+  };
+  const [people,list]=await Promise.all([
+    isTeam?(employeeNames&&typeof employeeNames.then==="function"?employeeNames:loadEmployeeNames()):Promise.resolve([{id:owner,display_name:me.display_name}]),
+    readRows()
+  ]);
+  if(!current())return;
+  if(isTeam){
+    const filter=$("teamEmployeeFilter");
+    const selected=filter.value;
+    filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
+    if(selected&&!people.some(p=>p.id===selected)){
+      // The filtered employee may have been removed; re-query the now unfiltered range.
+      await load(Promise.resolve(people));return;
+    }
+    filter.value=selected;
   }
-  if (seq !== loadSeq) return;
-  names = localNames;
+  names=Object.fromEntries(people.map(p=>[p.id,p.display_name]));
   rows = list.sort((a,b)=>b.work_date.localeCompare(a.work_date)||Date.parse(a.effective_submitted_at ?? a.submitted_at)-Date.parse(b.effective_submitted_at ?? b.submitted_at)||a.user_id.localeCompare(b.user_id)).flatMap(expandReport);
   $("export").disabled = $("shareReport").disabled = !rows.length;
   $("total").textContent =
@@ -914,10 +924,10 @@ async function load() {
   }
   renderDays($("items"), rows, isTeam);
   } catch (error) {
-    if (seq !== loadSeq) return;
-    rows = [];
-    $("total").textContent = "";
-    $("items").textContent = translateError(error.message);
+    if(seq!==loadSeq||$("records").hidden||$("recordList").hidden||team!==isTeam)return;
+    rows=[];
+    $("total").textContent="";
+    $("items").textContent=translateError(error.message);
     throw error;
   }
 }
@@ -2966,30 +2976,43 @@ $("cleanupForm").onsubmit=safe(async()=>{
 });
 $("manageClear").onclick = safe(() => openManagement("open"));
 $("manageReset").onclick = safe(() => management.reset());
-async function refreshVisibleReports() {
-  if (!me || document.hidden) return;
-  const profile = check(await db.from("profiles").select("*").eq("id", me.id).maybeSingle());
+let visibleRefreshPromise=null;
+async function refreshVisibleReports(){
+  if(!me||document.hidden||$("app").hidden)return;
+  if(visibleRefreshPromise)return visibleRefreshPromise;
+  visibleRefreshPromise=refreshVisibleReportsOnce();
+  try{await visibleRefreshPromise;}finally{visibleRefreshPromise=null;}
+}
+async function refreshVisibleReportsOnce() {
+  const owner=me.id;
+  const [profileResult,permissionsResult,generationResult]=await Promise.all([
+    db.from("profiles").select("*").eq("id",owner).maybeSingle(),
+    db.rpc("my_report_capabilities"),db.rpc("report_generation")
+  ]);
+  if(me?.id!==owner||document.hidden)return;
+  const profile=check(profileResult);
   if (!profile || ["active", "is_admin", "is_leader"].some(key => profile[key] !== me[key])) {
     location.reload();
     return;
   }
-  const permissions = check(await db.rpc("my_report_capabilities"));
+  const permissions=check(permissionsResult);
   if (permissions.slice().sort().join() !== reportCapabilities.slice().sort().join()) {
     location.reload(); return;
   }
-  const current = check(await db.rpc("report_generation"));
+  const current=check(generationResult);
   if (current !== generation) {
     $("workForm").reset();
     location.reload();
     return;
   }
-  if (!$("entry").hidden) {
-    settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
-    syncEntryDate();
-    await refreshDaily();
-  }
-  if (!$("records").hidden && !$("recordList").hidden) await load();
-  await pending();
+  const refreshPage=async()=>{
+    if(!$("entry").hidden){
+      const latest=check(await db.from("system_settings").select("*").eq("id",1).single());
+      if(me?.id!==owner||$("entry").hidden)return;
+      settings=latest;syncEntryDate();await refreshDaily();
+    }else if(!$("records").hidden&&!$("recordList").hidden)await load();
+  };
+  await Promise.all([refreshPage(),pending()]);
 }
 window.addEventListener("pageshow", (event) => {
   if (event.persisted)
@@ -3005,6 +3028,7 @@ let entryCalendarDay = null;
 setInterval(() => {
   if (!me || !settings || document.hidden || $("entry").hidden) return;
   const day = today();
+  if(entryCalendarDay===null){entryCalendarDay=day;return;}
   if (entryCalendarDay === day) return;
   entryCalendarDay = day;
   refreshVisibleReports().catch((error) => msg(translateError(error.message)));
