@@ -54,7 +54,7 @@ Deno.serve(async req=>{
       const current=await admin.auth.admin.getUserById(user.id);
       if(current.error||current.data.user?.email?.toLowerCase()!==oldEmail)return reply({error:"账号已变化，请重新登录"},409);
       writeStarted=true;
-      const changed=await admin.auth.admin.updateUserById(user.id,{email:newEmail,password:b.newPassword,email_confirm:true});
+      const changed=await admin.auth.admin.updateUserById(user.id,{email:newEmail,password:b.newPassword,email_confirm:true,app_metadata:{acf_auth_address:newEmail,acf_account:newEmail,acf_account_actor:user.id}});
       if(changed.error){
         const status=changed.error.status;
         // A confirmed 4xx rejection is safe to retry, but a timeout, conflict
