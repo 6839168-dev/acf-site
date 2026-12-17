@@ -1,3 +1,4 @@
+import { usDate } from "./dates.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 function zipStore(files) {
@@ -360,7 +361,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
       for (const r of rs.flatMap(record => printRows(record)))
         row(
           [
-            r.date,
+            usDate(r.date),
             r.person,
             r.shift,
             r.area,
@@ -378,60 +379,25 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   // Excel limits row height. Put overflow text on continuation rows so print
   // previews show the complete job and notes without duplicating work hours.
   function printRows(record, lineLimit = 18) {
-    function split(value, width) {
-      const chunks = [];
-      let chunk = "", columns = 0, lines = 1;
-      for (const char of String(value ?? "")) {
-        const size = char.codePointAt(0) > 127 ? 2 : 1;
-        if (char === "\n" || columns + size > width) {
-          if (++lines > lineLimit) {
-            chunks.push(chunk);
-            chunk = "";
-            lines = 1;
-          }
-          columns = 0;
-        }
-        chunk += char;
-        if (char !== "\n") columns += size;
-      }
-      chunks.push(chunk);
-      return chunks;
-    }
-    const jobs = split(record.job, 50), notes = split(record.notes, 11);
+    const jobs = splitPrintText(record.job, 50, lineLimit),
+      notes = splitPrintText(record.notes, 11, lineLimit);
     return Array.from({length: Math.max(jobs.length, notes.length)}, (_, i) => ({
       ...record, job: jobs[i] ?? "", notes: notes[i] ?? "",
       hours: i ? "" : record.hours, continuation: i > 0,
     }));
   }
   function height(r) {
-    const lines = (v, w) =>
-      String(v ?? "")
-        .split("\n")
-        .reduce(
-          (a, l) =>
-            a +
-            Math.max(
-              1,
-              Math.ceil(
-                [...l].reduce(
-                  (t, c) => t + (/[^\x00-\x7f]/.test(c) ? 2 : 1),
-                  0,
-                ) / w,
-              ),
-            ),
-          0,
-        );
     return Math.min(
       380,
       Math.max(
         30,
         15 *
           Math.max(
-            lines(r.job, 54),
-            lines(r.notes, 12),
-            lines(r.person, 14),
-            lines(r.area, 12),
-            lines(r.status, 12),
+            printTextLines(r.job, 54),
+            printTextLines(r.notes, 12),
+            printTextLines(r.person, 14),
+            printTextLines(r.area, 12),
+            printTextLines(r.status, 12),
           ) +
           8,
       ),
@@ -464,8 +430,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
       used += h;
     }
     if (page.length) pages.push(page);
-    const formatted =
-        date.slice(5, 7) + "/" + date.slice(8, 10) + "/" + date.slice(0, 4),
+    const formatted = usDate(date),
       weekday =
         " · 周" + "日一二三四五六"[new Date(date + "T12:00:00").getDay()];
     makeSheet(
@@ -583,7 +548,7 @@ export function planXlsx(records, {title, orientation = "landscape", bindingTop 
   const sheets = [];
   const makeSheet = sheetMaker(sheets);
   const usedNames = new Set();
-  const formatDate = (d) => d.slice(5, 7) + "/" + d.slice(8, 10) + "/" + d.slice(0, 4);
+  const formatDate = usDate;
   // Printable height at 85% scale, less title, period, header, footer rows.
   const printable = ((landscape ? 8.5 : 11) - bindingTop - 0.5) * 72;
   const budget = Math.floor(printable / 0.85) - 58 - 36 - 62 - 22 - 24;

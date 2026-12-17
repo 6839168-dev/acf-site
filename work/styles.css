@@ -1,6 +1,6 @@
 /* ACF app styles. Shared components live in ui.css; each selector is
    defined once here (batch 3 reorganization, final values preserved). */
-body { font:16px system-ui; margin:0; background:#f4f6f9; color:var(--ui-text); }
+body { font:16px system-ui; margin:0; background:var(--ui-page-bg); color:var(--ui-text); }
 main { max-width:760px; margin:auto; padding:16px 14px 24px; min-width:0; box-sizing:border-box; }
 section, article { background:white; border:1px solid var(--ui-border); border-radius:12px; padding:16px; margin:12px 0; min-width:0; box-sizing:border-box; }
 form, label, .pair { min-width:0; box-sizing:border-box; }
@@ -44,7 +44,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 :is(#workForm,#planForm) label { font-size:14px; }
 :is(#workForm,#planForm) input, :is(#workForm,#planForm) select, :is(#workForm,#planForm) textarea { font-size:16px; margin:0; padding:8px; min-width:0; border-color:var(--ui-border); background:#fff; color:var(--ui-text); }
 :is(#workForm,#planForm) input, :is(#workForm,#planForm) select { min-height:40px; }
-:is(#workForm,#planForm) select, :is(#workForm,#planForm) input[type="date"] { background:#f6f7f9; }
+:is(#workForm,#planForm) select, :is(#workForm,#planForm) input[type="date"] { background:var(--ui-field-bg); }
 :is(#workForm,#planForm) textarea { display:block; margin-top:4px; min-height:76px; resize:vertical; }
 :is(#workForm,#planForm) .inline { display:flex; align-items:center; gap:6px; min-width:0; }
 :is(#workForm,#planForm) .inline span { white-space:nowrap; }
@@ -58,7 +58,7 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 #shift.night, #workForm #shift.night { background:var(--ui-text); color:white; }
 #workForm #date { height:40px; white-space:nowrap; padding-inline:6px; }
 #date::-webkit-date-and-time-value { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#workForm #job::placeholder { font-size:14px; color:#84909f; }
+#workForm #job::placeholder { font-size:14px; color:var(--ui-placeholder); }
 #quick { display:flex; gap:5px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; touch-action:pan-x; }
 #quick::-webkit-scrollbar { display:block; height:3px; }
 #quick button { white-space:nowrap; font-size:13px; padding:6px 8px; margin:0; flex-shrink:0; }
@@ -101,13 +101,13 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 .itemMeta { display:flex; align-items:baseline; white-space:nowrap; overflow-x:auto; font-size:12px; color:var(--ui-muted); scrollbar-width:none; }
 .itemMeta > * { flex-shrink:0; }
 .itemMeta strong { font-size:16px; color:var(--ui-text); font-weight:600; }
-.statusDone { color:#16803c; }
+.statusDone { color:var(--ui-green); }
 .statusOpen { color:var(--ui-danger); }
 .recordJob { font-size:16px; line-height:1.45; margin:3px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .dayPerson { display:block; margin-bottom:6px; }
 #teamExports button { font-size:14px; padding:7px 10px; }
-#pendingNotice button { color:#9b1c1c; background:#fff1f0; border-color:#f4c7c3; }
-#approvalNotice:not([hidden]) { display:flex; align-items:center; gap:10px; width:100%; background:#fff1f0; color:#9b1c1c; border:1px solid #f4c7c3; margin:8px 0; padding:10px 12px; text-align:left; }
+#pendingNotice button { color:var(--ui-alert-text); background:var(--ui-alert-bg); border-color:var(--ui-alert-border); }
+#approvalNotice:not([hidden]) { display:flex; align-items:center; gap:10px; width:100%; background:var(--ui-alert-bg); color:var(--ui-alert-text); border:1px solid var(--ui-alert-border); margin:8px 0; padding:10px 12px; text-align:left; }
 #recordActionGroup { min-width:0; margin-bottom:14px; }
 #recordActionGroup.expanded { border:1px solid var(--ui-blue); border-radius:12px; padding:10px; }
 #recordActionGroup:not(.expanded) #recordActions { margin-bottom:0; }

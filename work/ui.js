@@ -417,3 +417,79 @@ export function createItemListEditor({createField, minItems=1, onDirty, addLabel
   if (addButton && addClassName) addButton.className = addClassName;
   return {root, entries, add, remove, addButton};
 }
+
+// Shared clipboard copy: async API with the legacy textarea fallback.
+export async function copyText(value) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    const field = document.createElement("textarea");
+    field.value = value;
+    field.style.cssText = "position:fixed;left:0;top:0;opacity:0";
+    document.body.append(field);
+    field.select();
+    field.setSelectionRange(0, field.value.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } finally { field.remove(); }
+    return ok;
+  }
+}
+// Shared long-press / right-click / Enter copy for cards. Interactive
+// children (buttons, inputs, links, fold summaries) never trigger it,
+// sliding cancels, and a nested copy card owns its own press. getText may
+// be a string or a function evaluated when the copy fires.
+export function bindCopy(card, getText, {onSuccess, onError, holdMs = 550, ariaLabel} = {}) {
+  card.classList.add("copyCard");
+  if (ariaLabel) { card.tabIndex = 0; card.setAttribute("aria-label", ariaLabel); }
+  let timer = null, x = 0, y = 0, fired = false;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  const blocked = event =>
+    event.target.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
+    event.target.closest(".copyCard") !== card;
+  const run = async () => {
+    const value = typeof getText === "function" ? getText() : getText;
+    if (await copyText(value)) onSuccess?.(); else onError?.();
+  };
+  card.addEventListener("pointerdown", event => {
+    if (blocked(event) || event.button !== 0) return;
+    stop(); fired = false; x = event.clientX; y = event.clientY;
+    timer = setTimeout(() => { fired = true; void run(); }, holdMs);
+  });
+  card.addEventListener("pointermove", event => {
+    if (Math.abs(event.clientX - x) > 10 || Math.abs(event.clientY - y) > 10) stop();
+  });
+  for (const event of ["pointerup", "pointercancel", "pointerleave"])
+    card.addEventListener(event, stop);
+  card.addEventListener("contextmenu", event => {
+    if (blocked(event)) return;
+    event.preventDefault(); stop();
+    if (!fired) void run();
+    fired = true;
+  });
+  card.addEventListener("keydown", event => {
+    if (event.target === card && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault(); void run();
+    }
+  });
+  return card;
+}
+// Shared one-button information dialog (replaces native alert).
+export function messageDialog(title, description, {confirmLabel, closeLabel} = {}) {
+  const lang = document.documentElement.lang;
+  const detail = document.createElement("p");
+  detail.textContent = description;
+  detail.className = "preWrap";
+  const ok = styleButton(document.createElement("button"), "primary");
+  ok.type = "button";
+  ok.textContent = confirmLabel || (lang.startsWith("zh") ? "知道了" : lang.startsWith("es") ? "Entendido" : "OK");
+  const actions = document.createElement("div");
+  actions.className = "uiActions uiActions--equal";
+  actions.append(ok);
+  const {dialog, show} = createDialog(title, [detail, actions], {closeLabel});
+  ok.onclick = () => dialog.close();
+  return new Promise((resolve, reject) => {
+    dialog.addEventListener("close", () => resolve(), {once: true});
+    try { show(); ok.focus(); } catch (e) { reject(e); }
+  });
+}

@@ -49,3 +49,19 @@ export function monthRange(month) {
   next.setUTCMonth(next.getUTCMonth()+1);
   return planRange(start,addDays(next.toISOString().slice(0,10),-1));
 }
+
+// Display dates are always US month/day/year, whatever the UI language;
+// ISO strings remain the storage/query format everywhere else.
+export function usDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value ?? ""));
+  return match ? match[2] + "/" + match[3] + "/" + match[1] : String(value ?? "");
+}
+export function usDateTime(value, timeZone) {
+  const instant = new Date(value);
+  if (!Number.isFinite(instant.getTime())) return String(value ?? "");
+  return new Intl.DateTimeFormat("en-US", {
+    ...(timeZone ? {timeZone} : {}),
+    month: "2-digit", day: "2-digit", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  }).format(instant);
+}

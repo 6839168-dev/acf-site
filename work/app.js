@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
-import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
-import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions, createCheckboxList, createItemListEditor } from "./ui.js";
+import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
+import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -57,6 +57,7 @@ async function askInput(message, initial="", type="text", options={}){
   return ok?field.value:null;
 }
 import { projectUrl, publishableKey } from "./config.js";
+import { brand } from "./brand.js";
 let generation = null;
 const requestOptions = {
   fetch: (url, options = {}) => {
@@ -151,6 +152,16 @@ function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
+// Every card copies through the shared bindCopy with the same feedback.
+const copyCard=(card,text,label)=>bindCopy(card,text,{
+ ariaLabel:label||planWord("长按或按回车复制","Hold or press Enter to copy","Mantenga pulsado o presione Enter para copiar"),
+ onSuccess:()=>msg(uiText("已复制，可直接粘贴到微信")),
+ onError:()=>msg(uiText("复制失败，请重试"))});
+const numberedItems=items=>items.map((item,i)=>(i+1)+"、"+(typeof item==="string"?item:item.content));
+function planCopyText(name,start,end,items,what){
+ return [name+" · "+(what||planWord("工作计划","Work plan","Plan de trabajo")),
+  planRangeLabel(start,end),"",...numberedItems(items)].join("\n");
+}
 // Candidate personal plan entry uses the existing navigation and authenticated client.
 const entryWords=({"zh-CN":["录入","工作录入","计划录入"],en:["Entry","Work entry","Plan entry"],es:["Registro","Registro de trabajo","Registro de planes"]})[language]||["录入","工作录入","计划录入"];
 $("entryTab").textContent=entryWords[0];
@@ -260,6 +271,7 @@ async function refreshPersonalPlans(){
    }finally{}
   });
   card.append(modify);
+  copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
   personalPlanList.append(card);
  }
 }
@@ -338,6 +350,8 @@ async function refreshPlanDrafts(){
    }finally{}
   });
   card.append(submit);
+  copyCard(card,planCopyText(me.display_name,first.period_start,first.period_end,group,
+   planWord("计划草稿","Plan draft","Borrador del plan")));
   planDraftList.append(card);
  }
 }
@@ -427,6 +441,8 @@ async function refreshTeamPlans(append=false){
   const person=node("small");person.className="dayPerson";
   const employee=node("strong",teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"));employee.className="employeeName";person.append(employee);card.append(person);
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
+  copyCard(card,planCopyText(teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"),
+   v.period_start,v.period_end,v.items));
   teamPlanList.append(card);
  }
  teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
@@ -459,10 +475,15 @@ const publicationKinds={
 };
 const publicationState={};
 function publicationTime(value){
- return new Intl.DateTimeFormat(language,{timeZone:settings?.factory_timezone||"America/New_York",dateStyle:"short",timeStyle:"short"}).format(new Date(value));
+ return usDateTime(value,settings?.factory_timezone||"America/New_York");
 }
 function publicationSummary(kind,row){
  return kind==="arrangement"?planRangeLabel(row.period_start,row.period_end):row.title;
+}
+function publicationUpdatedBanner(kind){
+ const banner=node("p",publicationKinds[kind].updated());
+ banner.className="uiSoftDanger";
+ return banner;
 }
 function publicationItems(kind,items){
  const box=node("div");
@@ -557,19 +578,48 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  return {root:form,read,get fields(){return itemEditor.entries.map(e=>e.data.field);},
   clearItems(){itemEditor.entries.forEach(e=>e.data.field.value="");if(title)title.value="";}};
 }
-function publicationExportText(kind,row){
- const lines=[publicationKinds[kind].title()+" · "+publicationSummary(kind,row),
-  planWord("发布人：","Published by: ","Publicado por: ")+(row.publisher_name||""),
-  planWord("发布时间：","Published: ","Publicado: ")+publicationTime(row.published_at),
-  planWord("版本：","Version: ","Versión: ")+row.version,""];
- row.items.forEach((item,i)=>lines.push(kind==="arrangement"?(i+1)+"、"+item.content:item.content));
- const recipients=row.recipients||[];
+function publicationExportText(kind,row,recipientNames=null){
+ const recipients=(row.recipients||[]).filter(r=>r&&typeof r==="object");
  const read=recipients.filter(r=>r.read_at),unread=recipients.filter(r=>!r.read_at&&r.active);
- lines.push("",planWord("已读（","Read (","Leído (")+read.length+planWord("人）：","): ","): ")
-  +read.map(r=>r.display_name+" "+publicationTime(r.read_at)).join("；"),
-  planWord("未读（","Unread (","Sin leer (")+unread.length+planWord("人）：","): ","): ")
-  +unread.map(r=>r.display_name).join("、"));
+ const inactive=recipients.filter(r=>!r.read_at&&!r.active);
+ const scope=recipientNames?recipientNames.join("、")
+  :recipients.length?recipients.map(r=>r.display_name).join("、")
+  :me.display_name;
+ const lines=[(row.publisher_name||me.display_name)+" · "+publicationKinds[kind].title()
+   +(kind==="notice"&&row.title?" · "+row.title:""),
+  kind==="arrangement"?planRangeLabel(row.period_start,row.period_end)
+   :planWord("发布时间：","Published: ","Publicado: ")+(row.published_at?publicationTime(row.published_at):planWord("未发布","Not published","Sin publicar")),
+  planWord("发布人：","Published by: ","Publicado por: ")+(row.publisher_name||me.display_name),
+  ...(kind==="arrangement"&&row.published_at
+   ?[planWord("发布时间：","Published: ","Publicado: ")+publicationTime(row.published_at)]:[]),
+  ...(row.version?[planWord("版本：","Version: ","Versión: ")+row.version]:[]),
+  planWord("接收范围：","Recipients: ","Destinatarios: ")+scope,
+  recipients.length
+   ?planWord("阅读情况：已读 ","Read status: read ","Estado de lectura: leído ")
+     +read.length+"/"+(read.length+unread.length)
+   :planWord("阅读情况：","Read status: ","Estado de lectura: ")
+     +(row.read_at?planWord("已读 ","Read ","Leído ")+publicationTime(row.read_at)
+       :row.published_at?planWord("未读","Unread","Sin leer")
+       :planWord("未发布","Not published","Sin publicar")),
+  ""];
+ if(kind==="arrangement")lines.push(...numberedItems(row.items));
+ else lines.push(row.items[0]?.content||"");
+ if(recipients.length){
+  lines.push("",planWord("已读（","Read (","Leído (")+read.length+planWord("人）：","): ","): ")
+   +read.map(r=>r.display_name+" "+publicationTime(r.read_at)).join("；"),
+   planWord("未读（","Unread (","Sin leer (")+unread.length+planWord("人）：","): ","): ")
+   +unread.map(r=>r.display_name).join("、"));
+  if(inactive.length)lines.push(planWord("已停用（不计待阅读）：","Disabled (not counted): ","Desactivados (no cuentan): ")
+   +inactive.map(r=>r.display_name).join("、"));
+ }
  return lines.join("\n");
+}
+// Print reuses the export text in a print-only area (see ui.css @media print).
+function printText(text){
+ let area=document.querySelector(".printArea");
+ if(!area){area=node("div");area.className="printArea";document.body.append(area);}
+ area.textContent=text;
+ window.print();
 }
 async function refreshPublications(kind){
  const state=publicationState[kind],owner=me?.id;
@@ -650,6 +700,9 @@ async function refreshPublications(kind){
     msg(planWord("已发布","Published","Publicado"));
     await refreshPublications(kind);await pending();
    },"primary"));
+  copyCard(card,publicationExportText(kind,
+   {...draft,publisher_name:me.display_name},
+   draft.recipients.map(id=>names.get(id)||planWord("已停用账号","Disabled account","Cuenta desactivada"))));
   state.draftBox.append(card);
  }
  // Formal publications managed by any capability holder.
@@ -660,10 +713,7 @@ async function refreshPublications(kind){
 function receivedCard(kind,row){
  const card=createRecordCard(publicationSummary(kind,row),
   row.read_at?planWord("已读","Read","Leído"):planWord("未读","Unread","Sin leer"));
- if(row.is_updated){
-  const banner=node("p",publicationKinds[kind].updated());
-  banner.style.color="#c46b6b";card.append(banner);
- }
+ if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
  if(!row.read_at){
@@ -673,13 +723,14 @@ function receivedCard(kind,row){
   },"primary"));
  }else{
   const done=node("p",planWord("已阅读","Read","Leído")+" · "+publicationTime(row.read_at));
-  done.style.color="#1a7f37";card.append(done);
+  done.className="uiSuccess";card.append(done);
   const clear=action(uiText("清除这条信息"),async()=>{
    check(await db.rpc("hide_publication",{publication_id:row.id,version:row.version}));
    await refreshPublications(kind);
   });
   styleClearAction(clear);card.append(clear);
  }
+ copyCard(card,publicationExportText(kind,row));
  return card;
 }
 function managedCard(kind,row,candidates){
@@ -696,10 +747,10 @@ function managedCard(kind,row,candidates){
  const summary=node("div");
  const readLine=node("span",planWord("已读 ","Read ","Leído ")+read.length+planWord(" 人","","")
   +(read.length?"："+read.map(r=>r.display_name).join("、"):""));
- readLine.style.color="#1a7f37";
+ readLine.className="uiSuccess";
  const unreadLine=node("span",planWord("未读 ","Unread ","Sin leer ")+unread.length+planWord(" 人","","")
   +(unread.length?"："+unread.map(r=>r.display_name).join("、"):""));
- unreadLine.style.color="#b42318";
+ unreadLine.className="uiWarning";
  summary.append(readLine,node("br"),unreadLine);
  if(inactive.length)summary.append(node("br"),node("small",
   planWord("已停用（不计待阅读）：","Disabled (not counted): ","Desactivados (no cuentan): ")
@@ -749,8 +800,11 @@ function managedCard(kind,row,candidates){
     publicationKinds[kind].title()+"-"+today()+".txt",{type:"text/plain;charset=utf-8"}));
   }),
   action(planWord("复制","Copy","Copiar"),async()=>{
-   await copyDay(publicationExportText(kind,row));
-   msg(planWord("已复制","Copied","Copiado"));
+   msg(await copyText(publicationExportText(kind,row))
+    ?planWord("已复制","Copied","Copiado"):uiText("复制失败，请重试"));
+  }),
+  action(planWord("打印","Print","Imprimir"),async()=>{
+   printText(publicationExportText(kind,row));
   }),
   action(planWord("历史","History","Historial"),async()=>{
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
@@ -766,6 +820,7 @@ function managedCard(kind,row,candidates){
      planWord("原发布人：","Original publisher: ","Editor original: ")+(h.publisher_name||"")].join(" · ")));
    publicationDialog(planWord("历史","History","Historial")+" · "+publicationSummary(kind,row),body);
   }));
+ copyCard(card,publicationExportText(kind,row));
  return card;
 }
 for(const kind of Object.keys(publicationKinds)){
@@ -797,9 +852,7 @@ async function openPublication(kind,id,version){
  await refreshPublications(kind);
  if(!row||row.read_at)return;
  const body=node("div");
- if(row.is_updated){
-  const banner=node("p",config.updated());banner.style.color="#c46b6b";body.append(banner);
- }
+ if(row.is_updated)body.append(publicationUpdatedBanner(kind));
  body.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)),
   publicationItems(kind,row.items));
  showAcknowledgmentDialog({title:publicationSummary(kind,row),body,owner,
@@ -1216,11 +1269,7 @@ function editRecord(r) {
   $("cancelEdit").hidden = false;
   view("entry");
 }
-const copyDate = (d) => {
-    const [y, m, day] = d.split("-");
-    return m + "/" + day + "/" + y;
-  },
-  fmtDate = (d) => copyDate(d),
+const fmtDate = usDate,
   fmtHours = (n) => String(Math.round(Number(n) * 100) / 100),
   sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
 let filterMode = "month",
@@ -1261,6 +1310,19 @@ async function openRecords(isTeam) {
     if (teamPermission("can_read_logs")) return openManagement("logs");
     if (teamPermission("can_purge_reports")) return openManagement("purgePanel");
     if (teamPermission("can_assign_tasks")) return sentTasks();
+    if (teamPermission("can_export_reports")) {
+      // Legacy export-only grant: the team tab is reachable, but export
+      // itself also requires team view, which the merged group now grants
+      // together. Say so instead of bouncing to personal records.
+      rows = [];
+      $("teamExports").hidden = false;
+      $("export").disabled = $("shareReport").disabled = true;
+      $("total").textContent = "";
+      $("items").replaceChildren(createEmpty(uiText("仅有团队导出授权还不能导出报表，请联系管理员补齐「团队查看及导出」授权。")));
+      workReportQuery.reset(today());
+      view("records");
+      return;
+    }
     return openRecords(false);
   }
   let employeeFilter = $("teamEmployeeFilter");
@@ -1442,7 +1504,7 @@ function reportText(list, name) {
     mixed = shifts.length > 1;
   return [
     [name, shifts.join("、")].filter(Boolean).join("，"),
-    copyDate(list[0].work_date) +
+    fmtDate(list[0].work_date) +
       "，共" +
       list.length +
       "项，共" +
@@ -1465,73 +1527,6 @@ function reportText(list, name) {
       ...(r.note ? ["备注：" + r.note] : []),
     ]),
   ].join("\n");
-}
-async function copyDay(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
-    const t = document.createElement("textarea");
-    t.value = value;
-    t.style.cssText = "position:fixed;left:0;top:0;opacity:0";
-    document.body.append(t);
-    t.select();
-    t.setSelectionRange(0, t.value.length);
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } finally {
-      t.remove();
-    }
-    if (!ok) {
-      msg(uiText("复制失败，请重试"));
-      return;
-    }
-  }
-  msg(uiText("已复制，可直接粘贴到微信"));
-}
-function bindCopy(card, value) {
-  let timer,
-    x,
-    y,
-    fired = false;
-  const stop = () => {
-    clearTimeout(timer);
-    timer = null;
-  };
-  card.addEventListener("pointerdown", (e) => {
-    if (
-      e.target.closest("button,input,textarea,select,label") ||
-      e.button !== 0
-    )
-      return;
-    stop();
-    fired = false;
-    x = e.clientX;
-    y = e.clientY;
-    timer = setTimeout(() => {
-      fired = true;
-      copyDay(value);
-    }, 550);
-  });
-  card.addEventListener("pointermove", (e) => {
-    if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) stop();
-  });
-  for (const event of ["pointerup", "pointercancel", "pointerleave"])
-    card.addEventListener(event, stop);
-  card.addEventListener("contextmenu", (e) => {
-    if (!e.target.closest("button,input,textarea,select,label")) {
-      e.preventDefault();
-      stop();
-      if (!fired) copyDay(value);
-      fired = true;
-    }
-  });
-  card.addEventListener("keydown", (e) => {
-    if (e.target === card && (e.key === "Enter" || e.key === " ")) {
-      e.preventDefault();
-      copyDay(value);
-    }
-  });
 }
 function renderDays(target, list, showTeam = false, current = null, append = false) {
   if (!append) target.replaceChildren();
@@ -1566,8 +1561,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
     wrap.className = "dayGroup";
     const card = createRecordCard(fmtDate(group[0].work_date),
       uiText("共") + group.length + uiText("项，共") + sumHours(group) + uiText("小时"));
-    card.tabIndex = 0;
-    card.setAttribute("aria-label", uiText("长按或按回车复制当天记录"));
+
     if (showTeam) {
       const person = document.createElement("small");
       person.className = "dayPerson";
@@ -1580,7 +1574,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
     group.forEach((r, i) =>
       card.append(recordItem(r, i, showTeam, shifts.length > 1)),
     );
-    bindCopy(card, reportText(group, name));
+    copyCard(card, reportText(group, name), uiText("长按或按回车复制当天记录"));
     wrap.append(card);
     (showTeam ? daySections.get(group[0].work_date) : target).append(wrap);
   };
@@ -1699,17 +1693,36 @@ function showBackupPreview(filename,result,backup,owner){
  const missing=node("p",uiText("缺少对应员工的数量")+"："+result.missing_current_employees);
  if(result.missing_current_employees>0)missing.className="uiWarning";
  dialog.append(missing);
- if(result.configuration_legacy){
-  const legacy=node("p",uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
-  legacy.className="uiWarning";dialog.append(legacy);
- }
+ const warning=text=>{const el=node("p",text);el.className="uiWarning";dialog.append(el);return el;};
+ if(result.configuration_legacy)
+  warning(uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
+ // Old-format business/full backups predate the publication and plan
+ // recycle sections: absent sections restore as empty, wiping current data.
+ const businessData=result.kind==="full"?backup.data?.business
+  :result.kind==="business"?backup.data:null;
+ const legacySections=businessData&&["plan_recycle_bin","publication_drafts","publications",
+  "publication_versions","publication_recipients","publication_reads",
+  "publication_hides","publication_audit"].some(key=>!(key in businessData));
+ if(legacySections)
+  warning(planWord("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。",
+   "⚠ This is an older backup without arrangement/notice and plan recycle-bin data. Restoring will clear all current arrangements/notices (including read records) and the plan recycle bin. Confirm before restoring.",
+   "⚠ Esta es una copia antigua sin datos de asignaciones/avisos ni de la papelera de planes. Al restaurarla se borrarán todas las asignaciones/avisos actuales (incluidos los registros de lectura) y la papelera de planes. Confirme antes de restaurar."));
+ // Recycle entries already past the 30-day retention restore invisibly and
+ // the hourly expiry job will purge them; warn instead of resetting dates.
+ const expiredRecycle=businessData?["report_recycle_bin","plan_recycle_bin"]
+  .flatMap(key=>Array.isArray(businessData[key])?businessData[key]:[])
+  .filter(row=>Date.parse(row.deleted_at)<=Date.now()-30*86400000).length:0;
+ if(expiredRecycle)
+  warning(planWord("⚠ 备份中有 "+expiredRecycle+" 条回收站记录已超过30天保留期，恢复后可能被下一次定时清理永久删除，且无法在回收站中查看或恢复。",
+   "⚠ "+expiredRecycle+" recycle-bin entries in this backup are past the 30-day retention. After restoring they may be permanently removed by the next scheduled cleanup and cannot be viewed or restored from the bin.",
+   "⚠ "+expiredRecycle+" registros de la papelera en esta copia superan la retención de 30 días. Tras restaurarlos, la próxima limpieza programada puede eliminarlos permanentemente y no podrán verse ni restaurarse desde la papelera."));
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
  if(result.retired_current_employees>0)retired.className="uiWarning";
  dialog.append(retired);
  if(result.counts&&result.current_counts){
   const table=node("table"),head=node("thead"),header=node("tr"),body=node("tbody");
   for(const text of ["数据类型","当前记录数","备份记录数"])header.append(node("th",uiText(text)));
-  head.append(header);table.append(head,body);table.style.width="100%";table.style.fontSize="0.85rem";
+  head.append(header);table.append(head,body);table.className="uiCountsTable";
   for(const [key,label] of Object.entries(backupSectionLabels)){
    const row=node("tr");
    row.append(node("td",uiText(label)),node("td",String(result.current_counts[key]??0)),node("td",String(result.counts[key]??0)));
@@ -1723,12 +1736,12 @@ function showBackupPreview(filename,result,backup,owner){
  if(result.kind==="full"&&result.missing_current_employees>0)
   dialog.append(node("p",uiText("缺少对应员工，无法恢复完整系统。请处理缺少的员工身份后重新检查。")));
  if(result.kind==="business"&&result.retired_current_employees>0)
-  dialog.append(node("p",uiText("备份含已注销登录账号的员工，无法恢复业务数据。已删除的登录账号不能通过恢复找回。")));
+  dialog.append(node("p",uiText("备份含已注销登录账号的员工记录，将按历史身份恢复业务数据，不会恢复其登录账号。")));
  if(result.kind==="full"&&result.retired_current_employees>0)
   dialog.append(node("p",uiText("备份员工已注销登录账号，无法恢复完整系统。已删除的登录账号不能通过恢复找回。")));
  // Full restore needs the preview concurrency token current_full_checksum; without it the button stays hidden.
  const restoreKind=result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")?"configuration":
-  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&result.retired_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":
+  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":
   result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result.retired_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_full_checksum||"")?"full":null;
  if(result.kind==="full"&&result.missing_current_employees===0&&result.retired_current_employees===0&&!restoreKind)
   dialog.append(node("p",uiText("完整系统恢复暂未启用，请重新检查备份。")));
@@ -1746,7 +1759,10 @@ function showBackupPreview(filename,result,backup,owner){
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");dialog.append(status);
    try{
-    if(!await askConfirm(uiText(restoreText.confirm),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
+    const confirmExtra=[legacySections?planWord("旧版备份恢复将清空当前安排/通知与计划回收站。","This older backup will clear current arrangements/notices and the plan recycle bin.","Esta copia antigua borrará las asignaciones/avisos actuales y la papelera de planes."):"",
+     expiredRecycle?planWord("其中 "+expiredRecycle+" 条超期回收站记录恢复后可能被定时清理。",expiredRecycle+" expired recycle-bin entries may be removed by scheduled cleanup after restoring.",expiredRecycle+" registros vencidos de la papelera pueden eliminarse en la limpieza programada tras restaurar."):""]
+     .filter(Boolean).join("\n");
+    if(!await askConfirm(uiText(restoreText.confirm)+(confirmExtra?"\n\n"+confirmExtra:""),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
     const receipt=check(await db.rpc(restoreRpc,{backup,expected_current_checksum:expectedChecksum}));
@@ -1877,9 +1893,9 @@ const reportLabels = {
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
   can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),can_publish_arrangements:uiText("发布工作安排"),can_publish_notices:uiText("发布通知公告"),
 };
-// Capabilities a leader holds by role (mirrors acf_private.fixed_operation);
-// shown checked+locked in the grant list, never written as extra grants.
-const leaderFixedCapabilities=new Set(["can_view_team_reports","can_export_reports","can_approve_reports","can_assign_tasks","can_publish_arrangements","can_publish_notices","can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status"]);
+// Extra grants are the ten merged groups from permissions.js. Leaders hold
+// the first five by role: shown checked+locked, never written as extra
+// grants. Identity groups (4-5) cannot be granted to ordinary employees.
 function renderCatalog() {
   const panel=$("catalogPanel");
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
@@ -1956,7 +1972,7 @@ function renderCatalog() {
 function employeePurgeButton(id,name) {
   return action(uiText("完全删除员工及个人数据"),async()=>{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
-    const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
+    const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"],["publication_drafts","安排通知草稿"],["grants_given","授予他人的额外授权"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
@@ -2157,23 +2173,40 @@ async function loadEmployeeManagementContent(){
       const fields = Object.fromEntries(permList.entries.map(e=>[e.item.value,e.field]));
       const granted = new Set(grantsByUser.get(u.id) || []);
       const grantList = createCheckboxList(
-        Object.entries(reportLabels).filter(([k])=>k!=="can_write")
-          .map(([k,t])=>({value:k,label:t,checked:granted.has(k),
-            note:leaderFixedCapabilities.has(k)?uiText("领导自带"):undefined})),
+        grantGroups.map(group=>({value:group.id,label:uiText(group.label),
+          checked:grantGroupChecked(granted,group),
+          note:group.leaderFixed?uiText("领导自带"):undefined})),
         {legend:uiText("额外授权")});
       details.append(grantList.root);
       const grantFields = Object.fromEntries(grantList.entries.map(e=>[e.item.value,e.field]));
       const grantRows = Object.fromEntries(grantList.entries.map(e=>[e.item.value,e.row]));
-      // Leader state drives the fixed set: checked, locked and labelled;
-      // unchecking leader restores each item to its extra-grant state.
+      // Leader state drives the first five groups: checked, locked and
+      // labelled 领导自带; unchecking leader restores each group to its
+      // extra-grant state (a legacy partial grant shows checked, saving
+      // completes the group). Identity groups stay locked for ordinary
+      // employees, who can never hold account-identity powers.
+      // Snapshot the extra-grant state of leader-fixed groups before the
+      // leader toggle forces them checked, so toggling back restores it.
+      let leaderFixedSnapshot = null;
       const syncLeaderGrants = () => {
         const leader = fields.is_leader.checked;
-        for (const key of leaderFixedCapabilities) {
-          const field = grantFields[key];
-          if (!field) continue;
-          field.checked = leader || granted.has(key);
-          field.disabled = leader;
-          grantRows[key].classList.toggle("uiCheckChoice--fixed", leader);
+        if (leader && !leaderFixedSnapshot)
+          leaderFixedSnapshot = Object.fromEntries(grantGroups.filter(g=>g.leaderFixed)
+            .map(g=>[g.id,grantFields[g.id].checked]));
+        if (!leader && leaderFixedSnapshot) {
+          for (const group of grantGroups.filter(g=>g.leaderFixed))
+            grantFields[group.id].checked = leaderFixedSnapshot[group.id];
+          leaderFixedSnapshot = null;
+        }
+        for (const group of grantGroups) {
+          const field = grantFields[group.id], row = grantRows[group.id];
+          const locked = (leader && group.leaderFixed) || (!leader && group.identity);
+          if (leader && group.leaderFixed) field.checked = true;
+          field.disabled = locked;
+          row.classList.toggle("uiCheckChoice--fixed", locked);
+          const note = row.querySelector(".uiCheckNote");
+          if (note) note.textContent = leader && group.leaderFixed ? uiText("领导自带")
+            : !leader && group.identity ? uiText("仅领导") : "";
         }
       };
       fields.is_leader.addEventListener("change", syncLeaderGrants);
@@ -2181,7 +2214,8 @@ async function loadEmployeeManagementContent(){
       let saving = false;
       const resetFields = () => {
         for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
-        for (const [key, field] of Object.entries(grantFields)) field.checked = granted.has(key);
+        for (const group of grantGroups) grantFields[group.id].checked = grantGroupChecked(granted,group);
+        leaderFixedSnapshot = null;
         syncLeaderGrants();
         b.disabled = false;
       };
@@ -2195,31 +2229,24 @@ async function loadEmployeeManagementContent(){
         if (saving) return;
         saving = true;
         b.disabled = cancel.disabled = true;
+        // Capture the payload before disabling fields for the save.
+        const grantGroupIds = grantGroups
+          .filter(group=>grantFields[group.id].checked && !grantFields[group.id].disabled)
+          .map(group=>group.id);
         const allFields = [...Object.values(fields), ...Object.values(grantFields)];
         const disabledBefore = allFields.map(c => c.disabled);
         allFields.forEach(c => c.disabled = true);
         try {
-        check(
-          await db
-            .from("profiles")
-            .update(
-              Object.fromEntries(
-                Object.entries(fields).map(([k, c]) => [k, c.checked]),
-              ),
-            )
-            .eq("id", u.id)
-            .select("id")
-            .single(),
-        );
+        // One transaction: active/leader plus the whole extra-grant set.
+        // Locked groups (leader-fixed, or identity for ordinary employees)
+        // are never sent; the server stores exactly the sent groups.
+        check(await db.rpc("save_employee_permissions",{
+          employee_id:u.id,
+          employee_active:fields.active.checked,
+          employee_leader:fields.is_leader.checked,
+          grant_groups:grantGroupIds,
+        }));
         for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
-        for (const [capability, field] of Object.entries(grantFields)) {
-          // Role-fixed capabilities are never written as extra grants.
-          if (fields.is_leader.checked && leaderFixedCapabilities.has(capability)) continue;
-          if (field.checked === granted.has(capability)) continue;
-          check(await db.rpc("set_operation_grant",
-            {recipient:u.id, capability, enabled:field.checked}));
-          if (field.checked) granted.add(capability); else granted.delete(capability);
-        }
         details.open = false;
         msg(uiText("权限已保存"));
         await loadAdmin();
@@ -2265,9 +2292,8 @@ async function loadEmployeeManagementContent(){
       details.dataset.employeeEditor="true";
       details.hasUnsavedChanges=()=>saving
         || Object.entries(fields).some(([key,field])=>field.checked!==!!u[key])
-        || Object.entries(grantFields).some(([key,field])=>
-            !(fields.is_leader.checked && leaderFixedCapabilities.has(key))
-            && field.checked!==granted.has(key));
+        || grantGroups.some(group=>!grantFields[group.id].disabled
+            && grantFields[group.id].checked!==grantGroupChecked(granted,group));
       details.isSaving=()=>saving;
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
@@ -2451,12 +2477,34 @@ ownerEmailForm.onsubmit=async event=>{
   // Revocation happens on the server; local sign-out removes cached credentials.
   await db.auth.signOut({scope:"local"}).catch(()=>{});
   ownerEmailBusy=false;ownerEmailPanel.open=false;
-  window.alert(uiText("邮箱及密码已更换，请重新登录。"));
+  await messageDialog(uiText("确认"),uiText("邮箱及密码已更换，请重新登录。"),{closeLabel:planWord("关闭","Close","Cerrar")});
   location.reload();
  }catch(e){ownerEmailError.textContent=errorText(e.message)||uiText("操作失败，请检查输入或重新登录");}
  finally{ownerEmailBusy=false;controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
 };
 // INITIALIZE
+// About card: brand, version and release notes in personal settings.
+{
+ const about=createFoldCard(planWord("关于软件","About","Acerca de"),{name:"personal-settings"});
+ about.id="aboutPanel";
+ const lines=[
+  (brand.names[language]||brand.names["zh-CN"])+" · v"+brand.version,
+  planWord("正式上线：","Released: ","Lanzamiento: ")+fmtDate(brand.released),
+  planWord("更新记录","Release notes","Notas de la versión"),
+  planWord("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。",
+   "· v1.0.0 launch: work reports, work plans, arrangements/notices, approvals and reminders.",
+   "· Lanzamiento v1.0.0: informes, planes, asignaciones/avisos, aprobaciones y recordatorios."),
+  planWord("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。",
+   "· Extra grants merged into 10 groups (leaders hold the first five); permission saves are atomic.",
+   "· Permisos extra fusionados en 10 grupos (los líderes tienen los cinco primeros); guardado atómico."),
+  planWord("· 全部卡片支持长按复制；安排/通知可打印；日期统一为月/日/年显示。",
+   "· Hold any card to copy it; arrangements/notices can be printed; dates show as month/day/year.",
+   "· Mantenga pulsada cualquier tarjeta para copiarla; asignaciones/avisos imprimibles; fechas en mes/día/año."),
+  brand.attribution+" · "+brand.website,
+ ];
+ for(const line of lines)about.append(node("p",line));
+ $("preferences").querySelector(".personalActions").before(about);
+}
 const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];
 let eligibleDrafts = [];
 
@@ -2568,7 +2616,7 @@ async function refreshDaily() {
           : uiText("您有之前日期的报表尚未提交。")
         : list.length ? uiText("您有") + list.length + uiText("项工作记录尚未提交，请及时提交报表。") : "";
     $("draftNotice").hidden = !list.length;
-    $("draftNotice").style.color = list.some(row => overdue(row.work_date)) ? "#b91c1c" : "#a35b00";
+    $("draftNotice").className = list.some(row => overdue(row.work_date)) ? "uiDangerText" : "uiCaution";
     const target = $("dailyItems");
     renderDays(target, list);
     if (!list.length) target.textContent = uiText("暂无草稿");
@@ -2824,6 +2872,32 @@ function appendReport(panel, title, application, items) {
   renderDays(container, expandReport({ ...application, items }), true);
   panel.append(node("strong", title), container);
 }
+// Approval/application copy text: applicant + type, date, status, content.
+function workRequestCopyText(application,name,kind){
+ const lines=[name+" · "+kind+" · "+uiText("申请"),fmtDate(application.work_date),
+  uiText("状态：")+requestStates[application.status]];
+ if(application.request_reason)lines.push(uiText("原因：")+application.request_reason);
+ if(application.return_reason)lines.push(uiText("退回原因：")+application.return_reason);
+ if(application.cancellation_reason)lines.push(uiText("取消原因：")+uiText(application.cancellation_reason));
+ lines.push("");
+ application.items.forEach((item,i)=>{
+  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),uiText(item.shift),areaLabel(item.area),item.line].filter(Boolean).join("，"),item.job);
+  if(item.note)lines.push(uiText("备注：")+item.note);
+ });
+ return lines.join("\n");
+}
+function planRequestCopyText(q,name){
+ const lines=[name+" · "+planWord("工作计划","Work plan","Plan de trabajo")+" · "+uiText("申请"),
+  planRangeLabel(q.period_start,q.period_end),
+  uiText("状态：")+(requestStates[q.status]||q.status)];
+ if(q.reason)lines.push(uiText("原因：")+q.reason);
+ if(q.review_note)lines.push(uiText("退回原因：")+q.review_note);
+ const before=q.original_items||[],after=q.proposed_items||[];
+ if(before.length)lines.push("",planWord("原内容","Original content","Contenido original"),...numberedItems(before));
+ lines.push("",before.length?planWord("新内容","New content","Contenido nuevo"):uiText("申请内容"),
+  ...numberedItems(after));
+ return lines.join("\n");
+}
 const requestStates = {
   pending: uiText("待审批"),
   approved: uiText("已通过"),
@@ -2920,9 +2994,8 @@ async function applications(review, filter = "", requestId = null, business = "w
           requestStates[application.status],
       ),
     );
-    const timeFormat = new Intl.DateTimeFormat(language, {timeZone: settings.factory_timezone, dateStyle: "short", timeStyle: "short"});
-    card.append(node("small", uiText("申请时间：") + timeFormat.format(new Date(application.requested_at))));
-    if (application.reviewed_at) card.append(node("small", uiText("处理时间：") + timeFormat.format(new Date(application.reviewed_at))));
+    card.append(node("small", uiText("申请时间：") + usDateTime(application.requested_at, settings.factory_timezone)));
+    if (application.reviewed_at) card.append(node("small", uiText("处理时间：") + usDateTime(application.reviewed_at, settings.factory_timezone)));
     if (application.request_reason)
       card.append(node("p", uiText("原因：") + application.request_reason));
     if (application.cancellation_reason)
@@ -2980,6 +3053,7 @@ async function applications(review, filter = "", requestId = null, business = "w
           requestEditor(application.work_date, application),
         ),
       );
+    copyCard(card,workRequestCopyText(application,names[application.user_id]||me.display_name,kind));
   }
   if(review&&business==="work"&&!requestId&&current()){
     const completed=[];
@@ -3005,7 +3079,9 @@ async function applications(review, filter = "", requestId = null, business = "w
       const clear=action(uiText("清除这条信息"),async()=>{
         check(await db.rpc("dismiss_report_review",{request_id:q.id}));if(current())await applications(true);
       });
-      styleClearAction(clear);card.append(clear);history.append(card);
+      styleClearAction(clear);card.append(clear);
+      copyCard(card,workRequestCopyText(q,names[q.user_id]||uiText("员工"),q.base_revision?uiText("修改"):uiText("补交")));
+      history.append(card);
     }
     panel.append(history);
   }
@@ -3064,6 +3140,7 @@ async function applications(review, filter = "", requestId = null, business = "w
         styleClearAction(clear);
         card.append(clear);
       }
+      copyCard(card,planRequestCopyText(q,names[q.user_id]||me.display_name));
       if(review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
           check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true,"",null,"plan");
@@ -3103,9 +3180,7 @@ async function sentTasks(business="work") {
   panel.replaceChildren(node("h3",uiText("催办记录")),businessSwitch.root);
   for(const p of await loadEmployeeNames())names[p.id]=p.display_name;
   if(!visible())return;
-  const time=new Intl.DateTimeFormat(language,{
-    timeZone:settings.factory_timezone,dateStyle:"short",timeStyle:"short"
-  });
+
   for(let offset=0;;offset+=100){
     let page;
     if(isPlan){
@@ -3123,7 +3198,7 @@ async function sentTasks(business="work") {
       const date=isPlan?planRangeLabel(task.period_start,task.period_end):fmtDate(task.work_date);
       card.append(node("strong",[names[task.user_id]||uiText("员工"),date,
         task.task_type==="revision"?uiText("修改"):uiText("补交"),uiText(status)].join(" · ")),
-        node("small",uiText("发送时间：")+time.format(new Date(task.created_at))));
+        node("small",uiText("发送时间：")+usDateTime(task.created_at,settings.factory_timezone)));
       if(task.reason)card.append(node("p",task.reason));
       if(!task.completed_at&&!task.cancelled_at&&status!=="已取消"){
         const cancel=action(uiText("取消催办"),async()=>{
@@ -3138,6 +3213,12 @@ async function sentTasks(business="work") {
         });
         card.append(cancel);
       }
+      copyCard(card,[
+        (names[task.requested_by]||(task.requested_by===owner?me.display_name:uiText("催办人")))
+         +" · "+uiText("催办")+" · "+(names[task.user_id]||uiText("员工")),
+        date+" · "+(task.task_type==="revision"?uiText("修改"):uiText("补交"))+" · "+uiText(status),
+        uiText("发送时间：")+usDateTime(task.created_at,settings.factory_timezone),
+        ...(task.reason?["",task.reason]:[])].join("\n"));
       panel.append(card);
     }
     if(page.length<100)break;
@@ -3148,26 +3229,54 @@ async function editDelegations(destination) {
   const panel=destination instanceof HTMLElement?destination:$("workflowPanel");
   if(!me.is_admin) return;
   const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
+  const byId=new Map(people.map(p=>[p.id,p]));
   const names=new Map(people.map(p=>[p.id,p.display_name]));
   panel.replaceChildren(node("h3",uiText("授权员工")));
   function field(label,choices){
-    const select=createSelect(null,[["","—"],...choices],{ariaOnly:true});
+    const select=createSelect(null,[[ "","—"],...choices],{ariaOnly:true});
     panel.append(createField(label,select));return select;
   }
   const recipient=field(uiText("获得权限的员工"),names);
-  const permission=field(uiText("授权事项"),Object.entries(reportLabels).filter(([k])=>k!=="can_write"));
+  const permission=field(uiText("授权事项"),grantGroups.map(group=>[group.id,uiText(group.label)]));
+  // Same locking as the employee card: leader-fixed groups cannot be
+  // re-granted to a leader, identity groups cannot go to ordinary
+  // employees, and administrator-only capabilities are not offered at all.
+  const syncGrantOptions=()=>{
+    const person=byId.get(recipient.value);
+    for(const option of permission.options){
+      const group=grantGroups.find(g=>g.id===option.value);
+      if(!group) continue;
+      const fixed=person?.is_leader&&group.leaderFixed;
+      const identityOnly=person&&!person.is_leader&&group.identity;
+      option.disabled=!person||Boolean(fixed||identityOnly);
+      option.textContent=uiText(group.label)+(fixed?"（"+uiText("领导自带")+"）":identityOnly?"（"+uiText("仅领导")+"）":"");
+    }
+    if(permission.selectedOptions[0]?.disabled) permission.value="";
+  };
+  recipient.addEventListener("change",syncGrantOptions);
+  syncGrantOptions();
   panel.append(action(uiText("授予权限"),async()=>{
     if(!recipient.value||!permission.value)return;
-    check(await db.rpc("set_operation_grant",{recipient:recipient.value,capability:permission.value,enabled:true}));
+    check(await db.rpc("set_operation_grant_group",{recipient:recipient.value,grant_group:permission.value,enabled:true}));
     await editDelegations(panel);msg(uiText("权限已保存"));
   }));
   const grants=check(await db.rpc("list_operation_grants"));
+  // Group rows by recipient and merged group; legacy administrator-only
+  // rows stay visible individually so they can be revoked here.
+  const grouped=new Map();
   for(const grant of grants){
+    const group=grantGroupByCapability[grant.capability];
+    const key=grant.recipient+"|"+(group?group.id:grant.capability);
+    if(!grouped.has(key))grouped.set(key,{recipient:grant.recipient,display_name:grant.display_name,group,capability:grant.capability});
+  }
+  for(const entry of grouped.values()){
     const line=node("div");line.className="uiRow";
     const grantActions=node("div");grantActions.className="uiRowActions";
-    line.append(node("span",[names.get(grant.recipient)||grant.display_name,reportLabels[grant.capability]||grant.capability].join(" · ")),grantActions);
+    const label=entry.group?uiText(entry.group.label):(reportLabels[entry.capability]||entry.capability);
+    line.append(node("span",[names.get(entry.recipient)||entry.display_name,label].join(" · ")),grantActions);
     grantActions.append(action(uiText("收回"),async()=>{
-      check(await db.rpc("set_operation_grant",{recipient:grant.recipient,capability:grant.capability,enabled:false}));
+      if(entry.group) check(await db.rpc("set_operation_grant_group",{recipient:entry.recipient,grant_group:entry.group.id,enabled:false}));
+      else check(await db.rpc("set_operation_grant",{recipient:entry.recipient,capability:entry.capability,enabled:false}));
       await editDelegations(panel);msg(uiText("权限已保存"));
     }));
     panel.append(line);
@@ -3614,7 +3723,7 @@ $("cleanupForm").onsubmit=safe(async()=>{
   const args={employee:select.value,day:$("cleanupDay").value,field:$("cleanupKind").value,label:$("cleanupValue").value.trim()};
   const p=check(await db.rpc("preview_catalog_cleanup",args));
   if(!(p.drafts+p.versions+p.requests+p.recycled)){msg(uiText("该范围没有匹配记录"));return;}
-  const impact=select.selectedOptions[0].text+" · "+args.day+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
+  const impact=select.selectedOptions[0].text+" · "+fmtDate(args.day)+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
   if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
   const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"","text",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});

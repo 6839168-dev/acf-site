@@ -1,5 +1,6 @@
 import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createSegmentedNav, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
+import { usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
   db,
   profile,
@@ -73,9 +74,9 @@ export function createReportManagement({
       uiText("涉及 ") +
       new Set(rows.map((row) => row.user_id)).size +
       uiText(" 位员工，") +
-      dates[0] +
+      usDate(dates[0]) +
       uiText(" 至 ") +
-      dates.at(-1) +
+      usDate(dates.at(-1)) +
       uiText("，共 ") +
       rows.length +
       uiText(" 份报表、") +
@@ -127,7 +128,7 @@ export function createReportManagement({
       count: (n, total) => uiText("已选") + " " + n + " / " + total,
       renderItem: (card, row, field) => {
         field.setAttribute("aria-label",
-          uiText("选择 ") + (row.work_date || planRangeLabel(row.period_start, row.period_end)));
+          uiText("选择 ") + (row.work_date ? usDate(row.work_date) : planRangeLabel(row.period_start, row.period_end)));
         render(card, row);
       },
       emptyText: uiText("暂无记录"),
@@ -225,7 +226,7 @@ export function createReportManagement({
             row.items.reduce((n, item) => n + Number(item.hours), 0).toFixed(2),
           );
           card.append(
-            node("strong", name(row) + " · " + row.work_date),
+            node("strong", name(row) + " · " + usDate(row.work_date)),
             node("small", row.items.length + uiText("项，") + hours + uiText("小时")),
           );
           const detail = node("div");
@@ -260,8 +261,12 @@ export function createReportManagement({
       field.onchange = () => refresh().catch((error) => notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")));
     await refresh();
   }
+  const expiredWarning = (rows) => {
+    const expired = rows.filter((row) => Date.parse(row.deleted_at) <= Date.now() - 30 * 86400000).length;
+    return expired ? "\n" + uiText("其中 ") + expired + uiText(" 条已超过30天保留期，恢复后可能被下一次定时清理永久删除。") : "";
+  };
   async function restore(rows) {
-    if (!(await confirmation(uiText("恢复所选记录"), summary(rows), {label:uiText("恢复所选")}))) return;
+    if (!(await confirmation(uiText("恢复所选记录"), summary(rows) + expiredWarning(rows), {label:uiText("恢复所选")}))) return;
     check(
       await db.rpc("restore_work_reports", {
         targets: rows.map((row) => ({ id: row.id })),
@@ -358,12 +363,12 @@ export function createReportManagement({
       rows,
       (card, row) => {
         card.append(
-          node("strong", name(row) + " · " + row.work_date),
+          node("strong", name(row) + " · " + usDate(row.work_date)),
           node(
             "small",
             (row.deleted_by_name === "已删除员工" || !row.deleted_by_name ? uiText("已删除员工") : row.deleted_by_name) +
               uiText(" 删除于 ") +
-              new Date(row.deleted_at).toLocaleString(language),
+              usDateTime(row.deleted_at),
           ),
         );
         if (row.deletion_reason)
@@ -396,9 +401,9 @@ export function createReportManagement({
       uiText("涉及 ") +
       new Set(rows.map((row) => row.user_id)).size +
       uiText(" 位员工，") +
-      starts[0] +
+      usDate(starts[0]) +
       uiText(" 至 ") +
-      ends.at(-1) +
+      usDate(ends.at(-1)) +
       uiText("，共 ") +
       rows.length +
       uiText(" 份计划、") +
@@ -538,7 +543,7 @@ export function createReportManagement({
     await refresh();
   }
   async function restorePlans(rows) {
-    if (!(await confirmation(uiText("恢复所选记录"), planSummary(rows), {label:uiText("恢复所选")}))) return;
+    if (!(await confirmation(uiText("恢复所选记录"), planSummary(rows) + expiredWarning(rows), {label:uiText("恢复所选")}))) return;
     check(
       await db.rpc("restore_plan_reports", {
         targets: rows.map((row) => ({ id: row.id })),
@@ -638,7 +643,7 @@ export function createReportManagement({
             "small",
             (row.deleted_by_name === "已删除员工" || !row.deleted_by_name ? uiText("已删除员工") : row.deleted_by_name) +
               uiText(" 删除于 ") +
-              new Date(row.deleted_at).toLocaleString(language),
+              usDateTime(row.deleted_at),
           ),
         );
         if (row.deletion_reason)
@@ -679,14 +684,14 @@ export function createReportManagement({
         node("strong", operations[row.operation] || row.operation || "—"),
         node(
           "p",
-          [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? new Date(row.occurred_at).toLocaleString(language) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
+          [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? usDateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
         ),
       );
       if (row.employee_name)
         entry.append(
           node(
             "p",
-            [row.employee_name, row.work_date].filter(Boolean).join(" · "),
+            [row.employee_name, row.work_date && usDate(row.work_date)].filter(Boolean).join(" · "),
           ),
         );
       if (row.report_count)

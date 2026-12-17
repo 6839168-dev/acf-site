@@ -2,7 +2,9 @@
 export const brand = Object.freeze({
   names: Object.freeze({"zh-CN":"OpenAA 工作管理系统",en:"OpenAA Work Management",es:"OpenAA Gestión del Trabajo"}),
   website:"https://openaa.com/",
-  attribution:"Powered by OpenAA"
+  attribution:"Powered by OpenAA",
+  version:"1.0.0",
+  released:"2026-12-17"
 });
 export const deploymentDefaults = Object.freeze({
   names: Object.freeze({"zh-CN":"ACF 工作管理系统",en:"ACF Work Management",es:"ACF Gestión del Trabajo"})
