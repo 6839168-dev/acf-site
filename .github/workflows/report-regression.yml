@@ -17,8 +17,10 @@ jobs:
         with:
           # Pin a release after supabase/cli#4721 (hybrid JWT verification).
           version: 2.90.0
-      - name: Build and verify local Supabase browser SDK
+      - name: Build local Supabase browser SDK
         run: node scripts/vendor-supabase.mjs
+      - name: Verify local Supabase SDK in Chrome
+        run: node tests/supabase-browser.test.mjs
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
