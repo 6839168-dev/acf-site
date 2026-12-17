@@ -65,44 +65,40 @@ function zipStore(files) {
     { type: xlsxMime },
   );
 }
-export function compareEmployees(nameA, idA, nameB, idB, locale) {
-  return nameA.localeCompare(nameB, locale, {numeric:true}) || String(idA).localeCompare(String(idB));
-}
-export function reportXlsx(records, from, to, locale = "zh-CN") {
-  const esc = (v) =>
-      String(v ?? "")
-        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;"),
-    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
-    pkg = "http://schemas.openxmlformats.org/package/2006/relationships",
-    xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-  const styles =
-    xml +
-    '<styleSheet xmlns="' +
-    ns +
-    '"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-    [0, 1, 2, 0]
-      .map(
-        (font, i) =>
-          '<xf numFmtId="0" fontId="' +
-          font +
-          '" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1" applyFont="1"><alignment horizontal="' +
-          (i === 3 ? "left" : "center") +
-          '" vertical="center" wrapText="1"/></xf>',
-      )
-      .join("") +
-    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" shrinkToFit="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
-  const mode = from === to ? "day" : "range",
-    period = from === to ? from : from + "_" + to;
-  const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
-  if (!rs.length) throw Error("该日期范围没有工作记录");
-  const sheets = [];
-  function makeSheet(name, widths, daily, build) {
+const escXml = (v) =>
+  String(v ?? "")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+const xlsxNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+  xlsxRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+  xlsxPkg = "http://schemas.openxmlformats.org/package/2006/relationships",
+  xlsxXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const xlsxStyles =
+  xlsxXml +
+  '<styleSheet xmlns="' +
+  xlsxNs +
+  '"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  [0, 1, 2, 0]
+    .map(
+      (font, i) =>
+        '<xf numFmtId="0" fontId="' +
+        font +
+        '" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1" applyFont="1"><alignment horizontal="' +
+        (i === 3 ? "left" : "center") +
+        '" vertical="center" wrapText="1"/></xf>',
+    )
+    .join("") +
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" shrinkToFit="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+// Shared sheet builder: callers own rows, merges, breaks and page setup.
+// Letter paper (paperSize 1); setup.scale prints at a fixed scale with
+// manual page breaks, otherwise the sheet fits to one page wide.
+function sheetMaker(sheets) {
+  return function makeSheet(name, widths, setup, build) {
     const rows = [],
       merges = [],
       breaks = [],
@@ -129,26 +125,26 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
               (typeof v === "number"
                 ? "><v>" + v + "</v></c>"
                 : ' t="inlineStr"><is><t xml:space="preserve">' +
-                  esc(v) +
+                  escXml(v) +
                   "</t></is></c>")
             );
           }).join("") +
           "</row>",
       );
     }
-
     build(row, merges, breaks, rows);
+    const m = setup.margins;
     const sheet =
-      xml +
+      xlsxXml +
       '<worksheet xmlns="' +
-      ns +
-      '"><sheetPr><pageSetUpPr fitToPage="' + (daily ? "0" : "1") + '"/></sheetPr><dimension ref="A1:' +
+      xlsxNs +
+      '"><sheetPr><pageSetUpPr fitToPage="' + (setup.scale ? "0" : "1") + '"/></sheetPr><dimension ref="A1:' +
       last +
       rows.length +
       '"/><sheetViews><sheetView workbookViewId="0" showGridLines="0">' +
-      (daily
-        ? ""
-        : '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>') +
+      (setup.freeze
+        ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+        : "") +
       '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="30"/><cols>' +
       widths
         .map(
@@ -165,7 +161,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
       "</cols><sheetData>" +
       rows.join("") +
       "</sheetData>" +
-      (daily ? "" : '<autoFilter ref="A1:' + last + rows.length + '"/>') +
+      (setup.autoFilter ? '<autoFilter ref="A1:' + last + rows.length + '"/>' : "") +
       (merges.length
         ? '<mergeCells count="' +
           merges.length +
@@ -173,7 +169,12 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
           merges.map((x) => '<mergeCell ref="' + x + '"/>').join("") +
           "</mergeCells>"
         : "") +
-      (daily ? '<pageMargins left="0.4" right="0.4" top="1" bottom="0.5" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="landscape" scale="85"/>' : '<pageMargins left="0.3" right="0.3" top="0.3" bottom="0.3" header="0.1" footer="0.1"/><pageSetup paperSize="1" orientation="portrait" fitToWidth="1" fitToHeight="0"/>') +
+      '<pageMargins left="' + m.left + '" right="' + m.right + '" top="' + m.top +
+      '" bottom="' + m.bottom + '" header="0.1" footer="0.1"/>' +
+      '<pageSetup paperSize="1" orientation="' + setup.orientation + '"' +
+      (setup.scale
+        ? ' scale="' + setup.scale + '"/>'
+        : ' fitToWidth="1" fitToHeight="0"/>') +
       (breaks.length
         ? '<rowBreaks count="' +
           breaks.length +
@@ -186,9 +187,104 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
           "</rowBreaks>"
         : "") +
       "</worksheet>";
+    sheets.push({ name, sheet, last, count: rows.length, printTitles: setup.printTitles });
+  };
+}
 
-    sheets.push({ name, sheet, last, count: rows.length, daily });
+function buildWorkbook(sheets, filename) {
+  const files = {
+    "[Content_Types].xml":
+      xlsxXml +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      sheets.map((s, i) =>
+        '<Override PartName="/xl/worksheets/sheet' + (i + 1) +
+        '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") +
+      "</Types>",
+    "_rels/.rels":
+      xlsxXml +
+      '<Relationships xmlns="' + xlsxPkg + '"><Relationship Id="rId1" Type="' + xlsxRel +
+      '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml":
+      xlsxXml +
+      '<workbook xmlns="' + xlsxNs + '" xmlns:r="' + xlsxRel + '"><sheets>' +
+      sheets.map((s, i) =>
+        '<sheet name="' + escXml(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") +
+      "</sheets><definedNames>" +
+      sheets.map((s, i) =>
+        '<definedName name="_xlnm.Print_Area" localSheetId="' + i + '">' +
+        "'" + s.name + "'!$A$1:$" + s.last + "$" + s.count + "</definedName>" +
+        (s.printTitles
+          ? '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' +
+            "'" + s.name + "'!$1:$1</definedName>"
+          : "")).join("") +
+      "</definedNames></workbook>",
+    "xl/_rels/workbook.xml.rels":
+      xlsxXml +
+      '<Relationships xmlns="' + xlsxPkg + '">' +
+      sheets.map((s, i) =>
+        '<Relationship Id="rId' + (i + 1) + '" Type="' + xlsxRel +
+        '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") +
+      '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + xlsxRel +
+      '/styles" Target="styles.xml"/></Relationships>',
+    "xl/styles.xml": xlsxStyles,
+  };
+  sheets.forEach((s, i) => (files["xl/worksheets/sheet" + (i + 1) + ".xml"] = s.sheet));
+  return new File([zipStore(files)], filename, { type: xlsxMime });
+}
+
+// Split long text into chunks of at most lineLimit wrapped lines so Excel's
+// row-height limit never hides content; overflow rides continuation rows.
+function splitPrintText(value, width, lineLimit) {
+  const chunks = [];
+  let chunk = "", columns = 0, lines = 1;
+  for (const char of String(value ?? "")) {
+    const size = char.codePointAt(0) > 127 ? 2 : 1;
+    if (char === "\n" || columns + size > width) {
+      if (++lines > lineLimit) {
+        chunks.push(chunk);
+        chunk = "";
+        lines = 1;
+      }
+      columns = 0;
+    }
+    chunk += char;
+    if (char !== "\n") columns += size;
   }
+  chunks.push(chunk);
+  return chunks;
+}
+function printTextLines(value, width) {
+  return String(value ?? "")
+    .split("\n")
+    .reduce(
+      (a, l) =>
+        a +
+        Math.max(
+          1,
+          Math.ceil(
+            [...l].reduce((t, c) => t + (/[^\x00-\x7f]/.test(c) ? 2 : 1), 0) / width,
+          ),
+        ),
+      0,
+    );
+}
+
+export function compareEmployees(nameA, idA, nameB, idB, locale) {
+  return nameA.localeCompare(nameB, locale, {numeric:true}) || String(idA).localeCompare(String(idB));
+}
+export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
+  const dailyTitle = titles?.daily?.filter(Boolean).join("\n") ||
+    "机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento";
+  const mode = from === to ? "day" : "range",
+    period = from === to ? from : from + "_" + to;
+  const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
+  if (!rs.length) throw Error("该日期范围没有工作记录");
+  const sheets = [];
+  const makeSheet = sheetMaker(sheets);
+  const summarySetup = {orientation:"portrait", freeze:true, autoFilter:true, printTitles:true,
+    margins:{left:0.3,right:0.3,top:0.3,bottom:0.3}};
+  const dailySetup = {orientation:"landscape", scale:85,
+    margins:{left:0.4,right:0.4,top:1,bottom:0.5}};
   const hours = (r) => Number(r.hours) || 0,
     round = (n) => Math.round(n * 100) / 100,
     byDate = new Map();
@@ -203,7 +299,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
       if (!people.has(key)) people.set(key, []);
       people.get(key).push(r);
     }
-    makeSheet("汇总 · Summary · Resumen", [24, 14, 14, 14, 14, 14], false, (row) => {
+    makeSheet("汇总 · Summary · Resumen", [24, 14, 14, 14, 14, 14], summarySetup, (row) => {
       row(
         ["姓名\nName\nNombre", "记录天数\nDays logged\nDías registrados", "工作项数\nItems\nEntradas", "总工时\nTotal hours\nHoras totales", "已完成\nCompleted\nCompletados", "其他状态\nOther\nOtros"],
         2,
@@ -245,7 +341,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
         62,
       );
     });
-    makeSheet("明细 · Details · Detalles", [15, 22, 9, 16, 10, 65, 12, 15, 30], false, (row) => {
+    makeSheet("明细 · Details · Detalles", [15, 22, 9, 16, 10, 65, 12, 15, 30], summarySetup, (row) => {
       row(
         [
           "日期\nDate\nFecha",
@@ -375,13 +471,13 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
     makeSheet(
       date,
       [7, 12, 9, 13, 10, 57, 11, 12, 14],
-      true,
+      dailySetup,
       (row, merges, breaks, rows) => {
         let seq = 0;
         for (let p = 0; p < pages.length; p++) {
           let i = rows.length + 1;
           row(
-            ["机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento"],
+            [dailyTitle],
             3,
             58,
           );
@@ -457,97 +553,117 @@ export function reportXlsx(records, from, to, locale = "zh-CN") {
       },
     );
   }
-  const files = {
-    "[Content_Types].xml":
-      xml +
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-      sheets
-        .map(
-          (s, i) =>
-            '<Override PartName="/xl/worksheets/sheet' +
-            (i + 1) +
-            '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>',
-        )
-        .join("") +
-      "</Types>",
-    "_rels/.rels":
-      xml +
-      '<Relationships xmlns="' +
-      pkg +
-      '"><Relationship Id="rId1" Type="' +
-      rel +
-      '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-    "xl/workbook.xml":
-      xml +
-      '<workbook xmlns="' +
-      ns +
-      '" xmlns:r="' +
-      rel +
-      '"><sheets>' +
-      sheets
-        .map(
-          (s, i) =>
-            '<sheet name="' +
-            esc(s.name) +
-            '" sheetId="' +
-            (i + 1) +
-            '" r:id="rId' +
-            (i + 1) +
-            '"/>',
-        )
-        .join("") +
-      "</sheets><definedNames>" +
-      sheets
-        .map(
-          (s, i) =>
-            '<definedName name="_xlnm.Print_Area" localSheetId="' +
-            i +
-            "\">'" +
-            s.name +
-            "'!$A$1:$" +
-            s.last +
-            "$" +
-            s.count +
-            "</definedName>" + (s.daily ? "" :
-              '<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' +
-              "'" + s.name + "'!$1:$1</definedName>"),
-        )
-        .join("") +
-      "</definedNames></workbook>",
-    "xl/_rels/workbook.xml.rels":
-      xml +
-      '<Relationships xmlns="' +
-      pkg +
-      '">' +
-      sheets
-        .map(
-          (s, i) =>
-            '<Relationship Id="rId' +
-            (i + 1) +
-            '" Type="' +
-            rel +
-            '/worksheet" Target="worksheets/sheet' +
-            (i + 1) +
-            '.xml"/>',
-        )
-        .join("") +
-      '<Relationship Id="rId' +
-      (sheets.length + 1) +
-      '" Type="' +
-      rel +
-      '/styles" Target="styles.xml"/></Relationships>',
-    "xl/styles.xml": styles,
-  };
-  sheets.forEach(
-    (s, i) => (files["xl/worksheets/sheet" + (i + 1) + ".xml"] = s.sheet),
-  );
-  return new File(
-    [zipStore(files)],
-    "机电工工作" +
-      (mode === "day" ? "日" : "期间") +
-      "报表-" +
-      period +
-      ".xlsx",
-    { type: xlsxMime },
-  );
+  return buildWorkbook(sheets,
+    "机电工工作" + (mode === "day" ? "日" : "期间") + "报表-" + period + ".xlsx");
+}
+
+// Plan Excel: only sequence, name and plan content, one worksheet per
+// period (title + date range), Letter landscape by default with a binding
+// margin at the top. Long content continues on following rows without
+// repeating the sequence number or name, so each item counts once.
+// Options: title (print title), orientation ("landscape"|"portrait"),
+// bindingTop (top margin in inches), locale (employee sort).
+export function planXlsx(records, {title, orientation = "landscape", bindingTop = 1, locale = "zh-CN"} = {}) {
+  const landscape = orientation !== "portrait";
+  const widths = landscape ? [8, 24, 108] : [8, 20, 72];
+  const contentWidth = landscape ? 100 : 66;
+  const nameWidth = landscape ? 18 : 15;
+  const setup = {orientation: landscape ? "landscape" : "portrait", scale: 85,
+    margins: {left: 0.4, right: 0.4, top: bindingTop, bottom: 0.5}};
+  const printTitle = title || "工作计划表\nWork Plan\nPlan de trabajo";
+  const periods = new Map();
+  for (const record of records) {
+    const key = record.period_start + ":" + record.period_end;
+    if (!periods.has(key)) periods.set(key, []);
+    periods.get(key).push(record);
+  }
+  const orderedPeriods = [...periods.entries()]
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!orderedPeriods.length) throw Error("该日期范围没有工作计划");
+  const sheets = [];
+  const makeSheet = sheetMaker(sheets);
+  const usedNames = new Set();
+  const formatDate = (d) => d.slice(5, 7) + "/" + d.slice(8, 10) + "/" + d.slice(0, 4);
+  // Printable height at 85% scale, less title, period, header, footer rows.
+  const printable = ((landscape ? 8.5 : 11) - bindingTop - 0.5) * 72;
+  const budget = Math.floor(printable / 0.85) - 58 - 36 - 62 - 22 - 24;
+  const lineLimit = Math.max(4, Math.min(24, Math.floor((budget - 8) / 15)));
+  const rowHeight = (name, content) => Math.min(380, Math.max(30,
+    15 * Math.max(printTextLines(content, contentWidth + 4),
+      printTextLines(name, nameWidth)) + 8));
+  for (const [, group] of orderedPeriods) {
+    const {period_start: start, period_end: end} = group[0];
+    const people = group.slice().sort((a, b) =>
+      compareEmployees(a.person, a.user_id, b.person, b.user_id, locale));
+    const entries = [];
+    let seq = 0;
+    for (const person of people) {
+      for (const item of person.items || []) {
+        const content = typeof item === "string" ? item : item.content;
+        seq += 1;
+        splitPrintText(content, contentWidth, lineLimit).forEach((chunk, i) => {
+          entries.push({
+            seq: i ? seq + "（续）" : seq,
+            name: i ? "" : person.person,
+            content: chunk,
+            height: rowHeight(i ? "" : person.person, chunk),
+          });
+        });
+      }
+    }
+    const pages = [];
+    let page = [], used = 0;
+    for (const entry of entries) {
+      if (page.length && used + entry.height > budget) {
+        pages.push(page);
+        page = [];
+        used = 0;
+      }
+      page.push(entry);
+      used += entry.height;
+    }
+    if (page.length || !pages.length) pages.push(page);
+    const rangeLabel = start === end
+      ? formatDate(start)
+      : formatDate(start) + " – " + formatDate(end);
+    let sheetName = start === end ? start
+      : start + "_" + (start.slice(0, 4) === end.slice(0, 4) ? end.slice(5) : end);
+    sheetName = sheetName.slice(0, 31);
+    if (usedNames.has(sheetName)) {
+      let n = 2;
+      while (usedNames.has(sheetName.slice(0, 27) + " (" + n + ")")) n += 1;
+      sheetName = sheetName.slice(0, 27) + " (" + n + ")";
+    }
+    usedNames.add(sheetName);
+    makeSheet(sheetName, widths, setup, (row, merges, breaks, rows) => {
+      for (let p = 0; p < pages.length; p++) {
+        let i = rows.length + 1;
+        row([printTitle], 3, 58);
+        merges.push("A" + i + ":C" + i);
+        i += 1;
+        row(["日期范围\nDate range\nIntervalo", "", rangeLabel], [2, 2, 4], 36);
+        merges.push("A" + i + ":B" + i);
+        row(["序号\nNo.\nN.º", "姓名\nName\nNombre",
+          "计划内容\nPlan content\nContenido del plan"], 2, 62);
+        let remaining = budget;
+        for (const entry of pages[p]) {
+          row([entry.seq, entry.name, entry.content], [1, 6, 4], entry.height);
+          remaining -= entry.height;
+        }
+        while (remaining > 0) {
+          const h = remaining <= 45 ? remaining : 30;
+          row([], 1, h);
+          remaining -= h;
+        }
+        i = rows.length + 1;
+        row([rangeLabel + " · 页 / Page / Página " + (p + 1) + " / " + pages.length], 5, 22);
+        merges.push("A" + i + ":C" + i);
+        if (p < pages.length - 1) breaks.push(rows.length);
+      }
+    });
+  }
+  const first = orderedPeriods[0][1][0].period_start;
+  const last = orderedPeriods.at(-1)[1][0].period_end;
+  return buildWorkbook(sheets,
+    "工作计划-" + (first === last ? first : first + "_" + last) + ".xlsx");
 }

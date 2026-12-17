@@ -296,6 +296,11 @@ main {
   font-size: 21px;
   line-height: 1.3;
 }
+.pageHeader [data-unit-name] {
+  margin: 0;
+  color: #526174;
+  font-size: 13px;
+}
 #appHeader #preferencesTab {
   display: grid;
   place-items: center;

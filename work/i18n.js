@@ -2,7 +2,9 @@ import {applyBrand} from "./brand.js";
 import {messages} from "./messages.js";
 
 const supported=["zh-CN","en","es"];
-const pref=localStorage.getItem("acf.interfaceLanguage");
+// Explicit user choice wins; otherwise the administrator's system default
+// language for this session (see display-config.js) applies.
+const pref=localStorage.getItem("acf.interfaceLanguage")||sessionStorage.getItem("acf.defaultLanguage");
 export const language=supported.includes(pref)?pref:"zh-CN";
 export function rememberLanguage(value){
   if(supported.includes(value)) localStorage.setItem("acf.interfaceLanguage",value);

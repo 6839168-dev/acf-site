@@ -3,12 +3,17 @@ import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administ
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
+import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
 const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,locale,{numeric:true})||String(idA).localeCompare(String(idB));
 
 import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
 localizePage();
+// Configured system/unit name and default language also apply before login.
+fetchDisplayConfig().then(config=>{
+  if (config && !maybeApplyDefaultLanguage(config,language)) applyDisplayConfig(config,language);
+});
 // Native validation can be silent in embedded browsers; show a localized field-specific message.
 let invalidQueued=false;
 document.addEventListener("invalid",event=>{
@@ -112,6 +117,7 @@ async function loadSettings() {
   ]);
   settings=check(systemResult);
   prefs=check(preferencesResult)||{default_shift:"日班",quick_words:null};
+  applyDisplayConfig(settings,language);
   renderOptions();
 }
 const words = (id, max) => {
@@ -192,7 +198,11 @@ const queryLabels=({"zh-CN":{month:"按月查看",day:"指定日期",range:"日�
 function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
 const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
 const personalPlanList=document.createElement("div");
-personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanList);
+const personalPlanExport=document.createElement("button");personalPlanExport.type="button";personalPlanExport.className="secondary";
+personalPlanExport.textContent=({"zh-CN":"下载计划 Excel",en:"Download plan Excel",es:"Descargar Excel del plan"})[language]||"下载计划 Excel";
+const personalPlanShare=document.createElement("button");personalPlanShare.type="button";personalPlanShare.className="secondary";
+personalPlanShare.textContent=({"zh-CN":"分享计划 Excel",en:"Share plan Excel",es:"Compartir Excel del plan"})[language]||"分享计划 Excel";
+personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanExport,personalPlanShare,personalPlanList);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
@@ -403,10 +413,15 @@ teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose emplo
 const teamPlanList=document.createElement("div");
 const teamPlanMore=document.createElement("button");teamPlanMore.type="button";teamPlanMore.hidden=true;
 teamPlanMore.textContent=planWord("加载更多","Load more","Cargar más");
-teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanList,teamPlanMore);
+const teamPlanExport=document.createElement("button");teamPlanExport.type="button";teamPlanExport.className="secondary";teamPlanExport.hidden=true;
+teamPlanExport.textContent=planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan");
+const teamPlanShare=document.createElement("button");teamPlanShare.type="button";teamPlanShare.className="secondary";teamPlanShare.hidden=true;
+teamPlanShare.textContent=planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan");
+teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanExport,teamPlanShare,teamPlanList,teamPlanMore);
 let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
+ teamPlanExport.hidden=teamPlanShare.hidden=!teamPermission("can_export_reports");
  const seq=++teamPlanSeq,owner=me.id;
  const bounds=teamPlanQuery.read();if(!bounds){teamPlanList.replaceChildren();teamPlanMore.hidden=true;return;}
  const {start:from,end:to}=bounds;
@@ -917,6 +932,54 @@ $("systemForm").onsubmit = async (e) => {
     msg(translateError(e.message));
   }
 };
+// Administrator system configuration: time zone, page size, default
+// language and the trilingual system/unit/print titles. The fixed OpenAA
+// brand is not editable here.
+const configFields=[["cfgTimezone","factory_timezone"],["cfgPageDays","report_page_days"],
+ ["cfgDefaultLanguage","default_language"],["cfgSystemNameZh","system_name_zh"],
+ ["cfgSystemNameEn","system_name_en"],["cfgSystemNameEs","system_name_es"],
+ ["cfgUnitNameZh","unit_name_zh"],["cfgUnitNameEn","unit_name_en"],["cfgUnitNameEs","unit_name_es"],
+ ["cfgPrintTitleZh","print_title_zh"],["cfgPrintTitleEn","print_title_en"],["cfgPrintTitleEs","print_title_es"],
+ ["cfgPlanPrintTitleZh","plan_print_title_zh"],["cfgPlanPrintTitleEn","plan_print_title_en"],
+ ["cfgPlanPrintTitleEs","plan_print_title_es"]];
+function syncSystemConfigForm() {
+  if(!settings)return;
+  const zone=$("cfgTimezone");
+  if(!zone.options.length){
+    const zones=Intl.supportedValuesOf?.("timeZone")||["America/New_York"];
+    zone.replaceChildren(...zones.map(name=>new Option(name,name)));
+  }
+  if(![...zone.options].some(o=>o.value===settings.factory_timezone))
+    zone.add(new Option(settings.factory_timezone,settings.factory_timezone));
+  for(const [id,key] of configFields) $(id).value=String(settings[key]??"");
+}
+function systemConfigValues() {
+  const values={};
+  for(const [id,key] of configFields)
+    values[key]=key==="report_page_days"?Number($(id).value):$(id).value.trim();
+  return values;
+}
+function systemConfigDirty() {
+  if(!settings||$("systemConfigForm").hidden)return false;
+  const values=systemConfigValues();
+  return configFields.some(([,key])=>values[key]!==settings[key]);
+}
+$("systemConfigForm").onsubmit=async(e)=>{
+  e.preventDefault();
+  try {
+    const values=systemConfigValues();
+    // Changing the factory time zone re-bases every civil-date rule.
+    if(values.factory_timezone!==settings.factory_timezone
+      && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),"danger"))return;
+    settings=check(await db.rpc("save_system_configuration",{config:values}).single());
+    applyDisplayConfig(settings,language);
+    syncSystemConfigForm();
+    syncEntryDate();
+    msg(uiText("系统设置已保存"));
+  } catch (error) {
+    msg(translateError(error.message));
+  }
+};
 function translateError(m) {
   const t = String(m || "");
   const localized = errorText(t);
@@ -951,6 +1014,7 @@ function hasUnsavedSettings() {
   if(!me) return false;
   if(!$("admin").hidden) {
     if(String(settings.submission_deadline_days ?? "")!==$("deadline").value) return true;
+    if(systemConfigDirty()) return true;
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.hasUnsavedChanges?.())) return true;
   }
   if(!$("preferences").hidden) {
@@ -994,6 +1058,7 @@ document.addEventListener("click",async event=>{
     if(!await askConfirm(uiText("有未保存的设置，确定放弃修改吗？"))) return;
     for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
     $("deadline").value=settings.submission_deadline_days ?? "";
+    syncSystemConfigForm();
     $("defaultShift").value=prefs.default_shift;
     $("showPersonalFunctions").checked=prefs.show_personal_functions===true;
     $("wordMode").value=prefs.quick_words===null?"default":"custom";
@@ -1099,7 +1164,7 @@ async function init() {
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
   const chosen=sessionStorage.getItem("acf.loginLanguage");
-  if (chosen || !prefs.interface_language) {
+  if (chosen || (!prefs.interface_language && localStorage.getItem("acf.interfaceLanguage"))) {
     check(await db.rpc("set_interface_language",{selected:language}));
     sessionStorage.removeItem("acf.loginLanguage");
   } else if (prefs.interface_language!==language) {
@@ -1225,7 +1290,7 @@ async function range(mode, employeeNames=null) {
   filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
-  if(!bounds){++loadSeq;rows=[];$("items").replaceChildren();$("total").textContent="";$("export").disabled=$("shareReport").disabled=true;$("from").value=$("to").value="";return;}
+  if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";$("export").disabled=$("shareReport").disabled=true;$("from").value=$("to").value="";return;}
   if(mode==="month"){
     const [y,m]=workReportQuery.month.value.split("-").map(Number);
     $("monthDisplay").textContent=new Intl.DateTimeFormat(language,{month:"long",year:"numeric"}).format(new Date(y,m-1,1));
@@ -1276,12 +1341,93 @@ async function openRecords(isTeam) {
   await range("month",peoplePromise);
   await approvalRefreshTask;
 }
+// Team (all employees) reports page on the server by recorded dates.
+// Personal, single-employee and single-day queries stay complete and never
+// use this path; export always reads the whole range separately.
+let teamPage=null;
+function renderTeamSummary(summary) {
+  const total=uiText("共记录")+summary.days+uiText("天，")+uiText("共")+summary.items
+    +uiText("项，共")+fmtHours(summary.hours)+uiText("小时");
+  const box=$("total");
+  box.replaceChildren();
+  box.append(node("div",uiText("完成 ")+summary.completed+uiText("项，未完成 ")
+    +(summary.items-summary.completed)+uiText("项")));
+  for (const employee of [...summary.employees].sort((a,b)=>compareEmployees(
+      names[a.user_id]||a.user_id,a.user_id,names[b.user_id]||b.user_id,b.user_id,language)))
+    box.append(node("div",(names[employee.user_id]||employee.user_id)+uiText("：共")
+      +employee.items+uiText("项，共")+fmtHours(employee.hours)+uiText("小时")));
+  const details=node("details"),heading=node("summary",total);
+  details.append(heading,...box.children);
+  box.replaceChildren(details);
+}
+function syncReportMore() {
+  const button=$("reportMore");
+  button.hidden=!teamPage?.hasMore;
+  button.disabled=false;
+  button.textContent=uiText("查看更多");
+}
+async function loadTeamPage(seq,from,to,employeeNames) {
+  const owner=me.id;
+  const current=()=>seq===loadSeq&&me?.id===owner&&team&&!$("records").hidden&&!$("recordList").hidden;
+  $("export").disabled=$("shareReport").disabled=true;
+  $("items").textContent=uiText("加载中…");
+  $("total").textContent="";
+  rows=[];teamPage=null;syncReportMore();
+  const [people,page]=await Promise.all([
+    employeeNames&&typeof employeeNames.then==="function"?employeeNames:loadEmployeeNames(),
+    db.rpc("team_work_reports_page",{from_date:from,to_date:to,before_date:null}).then(check)
+  ]);
+  if(!current())return;
+  const filter=$("teamEmployeeFilter");
+  filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
+  filter.value="";
+  names=Object.fromEntries(people.map(p=>[p.id,p.display_name]));
+  rows=page.reports.flatMap(expandReport);
+  teamPage={from,to,nextBefore:page.next_before,hasMore:page.has_more,loading:false};
+  $("export").disabled=$("shareReport").disabled=!page.summary.items;
+  renderTeamSummary(page.summary);
+  await renderDays($("items"),rows,true,current);
+  if(current())syncReportMore();
+}
+async function loadMoreTeamPage() {
+  if(!teamPage?.hasMore||teamPage.loading||!team)return;
+  const state=teamPage,owner=me.id,seq=loadSeq;
+  state.loading=true;
+  const button=$("reportMore");
+  button.disabled=true;button.textContent=uiText("加载中…");
+  try {
+    const page=check(await db.rpc("team_work_reports_page",
+      {from_date:state.from,to_date:state.to,before_date:state.nextBefore}));
+    if(teamPage!==state||seq!==loadSeq||me?.id!==owner||!team)return;
+    const more=page.reports.flatMap(expandReport);
+    rows=rows.concat(more);
+    state.nextBefore=page.next_before;state.hasMore=page.has_more;
+    // Append only: existing cards and the scroll position stay untouched.
+    await renderDays($("items"),more,true,()=>teamPage===state&&seq===loadSeq,true);
+  } finally {
+    state.loading=false;
+    if(teamPage===state)syncReportMore();
+  }
+}
+$("reportMore").onclick=safe(loadMoreTeamPage);
 async function load(employeeNames=null) {
   if (team && !teamPermission("can_view_team_reports")) return;
   const seq = ++loadSeq,
     from = $("from").value,
     to = $("to").value,
     isTeam = team;
+  teamPage=null;syncReportMore();
+  if (isTeam && !$("teamEmployeeFilter")?.value && from && to && from!==to) {
+    try { await loadTeamPage(seq,from,to,employeeNames); }
+    catch (error) {
+      if(seq!==loadSeq||$("records").hidden||$("recordList").hidden||!team)return;
+      rows=[];teamPage=null;syncReportMore();
+      $("total").textContent="";
+      $("items").textContent=translateError(error.message);
+      throw error;
+    }
+    return;
+  }
   let q = db
     .from("work_reports")
     .select("*")
@@ -1448,10 +1594,10 @@ function bindCopy(card, value) {
     }
   });
 }
-function renderDays(target, list, showTeam = false, current = null) {
-  target.replaceChildren();
+function renderDays(target, list, showTeam = false, current = null, append = false) {
+  if (!append) target.replaceChildren();
   if (!list.length) {
-    target.textContent = uiText("暂无记录");
+    if (!append) target.textContent = uiText("暂无记录");
     return;
   }
   const groups = new Map();
@@ -1553,7 +1699,8 @@ async function makeReport() {
   }
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
   const {reportXlsx}=await import("./export.js");
-  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language);
+  return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language,
+    {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es]});
 }
 function downloadReport(f) {
   const u = URL.createObjectURL(f),
@@ -1598,7 +1745,10 @@ const backupSectionLabels={
  report_tasks:"报表催办记录",report_recycle_bin:"报表回收站",report_task_history:"报表催办历史",
  report_review_dismissals:"报表审批清除状态",plan_drafts:"计划草稿",plan_versions:"计划历史版本",
  plan_requests:"计划审批申请",plan_tasks:"计划催办记录",plan_review_dismissals:"计划审批清除状态",
- draft_save_receipts:"草稿保存凭据"
+ draft_save_receipts:"草稿保存凭据",plan_recycle_bin:"计划回收站",
+ publication_drafts:"安排通知草稿",publications:"安排通知",publication_versions:"安排通知版本",
+ publication_recipients:"安排通知接收人",publication_reads:"安排通知阅读记录",
+ publication_hides:"安排通知隐藏记录",publication_audit:"安排通知审计"
 };
 function showBackupPreview(filename,result,backup,owner){
  const dialog=node("dialog"),heading=node("h3",uiText("备份文件检查结果"));
@@ -1611,6 +1761,10 @@ function showBackupPreview(filename,result,backup,owner){
  const missing=node("p",uiText("缺少对应员工的数量")+"："+result.missing_current_employees);
  if(result.missing_current_employees>0)missing.className="warning";
  dialog.append(missing);
+ if(result.configuration_legacy){
+  const legacy=node("p",uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
+  legacy.className="warning";dialog.append(legacy);
+ }
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
  if(result.retired_current_employees>0)retired.className="warning";
  dialog.append(retired);
@@ -1717,16 +1871,7 @@ async function runExport(share) {
   try {
     const f = await makeReport();
     if (!share) { downloadReport(f); return; }
-    try {
-      if (navigator.canShare?.({files:[f]})) {
-        await navigator.share({files:[f],title:f.name});
-        return;
-      }
-    } catch (e) {
-      if (e.name === "AbortError") return;
-    }
-    downloadReport(f);
-    msg(uiText("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。"));
+    await shareFile(f);
   } finally {
     exporting = false;
     buttons.forEach(button=>button.removeAttribute("aria-busy"));
@@ -1734,6 +1879,67 @@ async function runExport(share) {
 }
 $("export").onclick = safe(()=>runExport(false));
 $("shareReport").onclick = safe(()=>runExport(true));
+async function shareFile(f) {
+  try {
+    if (navigator.canShare?.({files:[f]})) {
+      await navigator.share({files:[f],title:f.name});
+      return;
+    }
+  } catch (e) {
+    if (e.name === "AbortError") return;
+  }
+  downloadReport(f);
+  msg(uiText("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。"));
+}
+// Plan Excel export is not limited by list pagination: every matching
+// period in the query range is fetched before the workbook is built.
+let planExporting = false;
+async function runPlanExport(isTeam, share) {
+  if (planExporting || !me?.active) return;
+  const owner = me.id;
+  const bounds = (isTeam ? teamPlanQuery : personalPlanQuery).read();
+  if (!bounds) return;
+  if (isTeam && !teamPermission("can_export_reports")) throw Error(uiText("没有导出权限"));
+  planExporting = true;
+  const buttons = [personalPlanExport, personalPlanShare, teamPlanExport, teamPlanShare];
+  buttons.forEach(button=>button.setAttribute("aria-busy","true"));
+  try {
+    const records = [];
+    if (isTeam) {
+      const people = await loadEmployeeNames();
+      if (me?.id !== owner) return;
+      teamPlanNames = new Map(people.map(person=>[person.id,person.display_name]));
+      for (let offset = 0; ; offset += 200) {
+        const page = check(await db.rpc("exportable_plan_versions", {
+          from_date: bounds.start, to_date: bounds.end,
+          employee_filter: teamPlanEmployee.value || null,
+          page_size: 200, page_offset: offset,
+        }));
+        records.push(...page.map(v=>({...v, person: teamPlanNames.get(v.user_id) || v.user_id})));
+        if (page.length < 200) break;
+      }
+    } else {
+      const versions = check(await db.rpc("my_plan_versions", {
+        from_date: bounds.start, to_date: bounds.end,
+      }));
+      records.push(...versions.map(v=>({...v, person: me.display_name})));
+    }
+    if (me?.id !== owner) return;
+    if (!records.length) throw Error(uiText("该日期范围没有工作计划"));
+    const {planXlsx} = await import("./export.js");
+    const planTitle=[settings?.plan_print_title_zh,settings?.plan_print_title_en,settings?.plan_print_title_es].filter(Boolean).join("\n");
+    const file = planXlsx(records, {title: planTitle || undefined, locale: language});
+    if (share) await shareFile(file);
+    else downloadReport(file);
+  } finally {
+    planExporting = false;
+    buttons.forEach(button=>button.removeAttribute("aria-busy"));
+  }
+}
+personalPlanExport.onclick = safe(()=>runPlanExport(false,false));
+personalPlanShare.onclick = safe(()=>runPlanExport(false,true));
+teamPlanExport.onclick = safe(()=>runPlanExport(true,false));
+teamPlanShare.onclick = safe(()=>runPlanExport(true,true));
 const reportLabels = {
   can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
@@ -1816,7 +2022,7 @@ function renderCatalog() {
 function employeePurgeButton(id,name) {
   return action(uiText("完全删除员工及个人数据"),async()=>{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
-    const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
+    const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"))) return;
     downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"))) return;
@@ -1971,7 +2177,10 @@ async function loadAdminContent() {
 
   settings=check(await db.from("system_settings").select("*").eq("id",1).single());
   $("deadline").value=settings.submission_deadline_days ?? "";
-  $("systemForm").closest("details").hidden=!teamPermission("can_set_deadline");
+  $("systemForm").closest("details").hidden=!(teamPermission("can_set_deadline")||me.is_admin);
+  $("systemForm").hidden=!teamPermission("can_set_deadline");
+  $("systemConfigForm").hidden=!me.is_admin;
+  syncSystemConfigForm();
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
@@ -3225,12 +3434,15 @@ async function showRecordActions() {
   if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
   if (me.is_admin) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
   if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
-  if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("回收站"),()=>openManagement("recycle")));
+  if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("报表回收站"),()=>openManagement("recycle")));
+  if (teamPermission("can_restore_reports")) bar.append(recordAction("planRecycle", uiText("计划回收站"),()=>openManagement("planRecycle")));
   if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
-  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("purgePanel", uiText("永久删除"),()=>openManagement("purgePanel")));
+  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("purgePanel", uiText("报表永久删除"),()=>openManagement("purgePanel")));
+  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("planPurgePanel", uiText("计划永久删除"),()=>openManagement("planPurgePanel")));
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
+    if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
     setTeamDisclosure(!teamPermission("can_view_team_reports"));
     return;
   }
@@ -3240,6 +3452,7 @@ async function showRecordActions() {
   }));
   $("teamActionCount").hidden = !(approvalOwner === me.id && approvalCount);
   if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
+  if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
   setTeamDisclosure(!teamPermission("can_view_team_reports"));
   await refreshApprovalNotice();
 }
@@ -3448,6 +3661,10 @@ const management = createReportManagement({
     renderDays(content, expandReport(report), true);
     container.append(content);
   },
+  renderPlan: (container, plan) => {
+    plan.items.forEach((item, i) => container.append(planRecordItem(item.content, i)));
+  },
+  planRangeLabel,
   async reauthenticate(password, challenge, confirmation) {
     const email = check(await db.auth.getUser()).user.email;
     const verifier = createClient(projectUrl, publishableKey, {
@@ -3476,6 +3693,8 @@ const management = createReportManagement({
 });
 $("manageRecycle").onclick = safe(() => openManagement("recycle"));
 $("manageReports").onclick = safe(() => openManagement("open"));
+$("managePlanRecycle").onclick = safe(() => openManagement("planRecycle"));
+$("managePlanReports").onclick = safe(() => openManagement("openPlans"));
 $("catalogCleanup").onclick=safe(async()=>{
   const select=$("cleanupEmployee");
   select.replaceChildren();
