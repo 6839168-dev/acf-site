@@ -172,6 +172,59 @@ for(const id of [uid,employee.user.id,leader.user.id]){
 }
 for(const actor of [employee.access_token,leader.access_token])assert.equal((await exportFull(actor)).status,403,"Non-owner full export allowed");
 for(const secret of [oldPassword,newPassword,employeePassword,token,service,initial.data.refresh_token])assert.ok(!JSON.stringify(full).includes(secret),"Credential appeared in full backup");
+// Exercise exported JSON through the same REST preflight used by the browser.
+const previewRestore=(tok,backup)=>request("/rest/v1/rpc/preview_backup_restore",anon,tok,{backup});
+for(const [kind,backup] of [["business",backupData],["configuration",configurationBefore.data],["full",fullBefore.data]]){
+ const preview=await previewRestore(token,JSON.parse(JSON.stringify(backup)));
+ assert.ok(preview.ok,"Valid "+kind+" backup preflight failed: "+preview.status+" "+JSON.stringify(preview.data));
+ assert.equal(preview.data.kind,kind);
+ assert.equal(preview.data.checksum_valid,true);
+ assert.equal(preview.data.restore_enabled,false);
+ assert.equal(preview.data.missing_current_employees,0);
+ if(kind!=="configuration"){
+  assert.deepEqual(preview.data.counts,backupData.counts);
+  assert.deepEqual(preview.data.current_counts,backupData.counts);
+ }
+}
+async function expectPreviewError(backup,message){
+ const result=await previewRestore(token,backup);
+ assert.equal(result.status,400,"Invalid backup not rejected: "+message);
+ assert.equal(result.data?.message,message,"Unexpected validation error");
+}
+// Recompute the checksum in PostgreSQL for intentionally malformed but
+// checksum-consistent fixtures. A checksum is not an authorization signature.
+function rechecksum(backup){
+ const copy=structuredClone(backup);
+ const hex=Buffer.from(JSON.stringify(copy.data),"utf8").toString("hex");
+ copy.checksum=sql("select encode(sha256(convert_to((convert_from(decode('"+hex+"','hex'),'UTF8')::jsonb)::text,'UTF8')),'hex')");
+ return copy;
+}
+await expectPreviewError({...backupData,schema_version:2},"备份格式无效");
+await expectPreviewError({...backupData,format:"unknown"},"备份格式无效");
+await expectPreviewError({...backupData,checksum:"0".repeat(64)},"备份校验失败");
+const corrupt=structuredClone(backupData);corrupt.data.work_drafts[0].job="changed without checksum";
+await expectPreviewError(corrupt,"备份校验失败");
+const missingSection=structuredClone(backupData);delete missingSection.data.plan_drafts;
+await expectPreviewError(rechecksum(missingSection),"备份数据结构无效");
+const wrongCount=structuredClone(backupData);wrongCount.counts.plan_drafts+=1;
+await expectPreviewError(wrongCount,"备份记录数量不匹配");
+const wrongOwner=structuredClone(fullBefore.data);wrongOwner.data.owner_id=employee.user.id;
+await expectPreviewError(rechecksum(wrongOwner),"备份管理员身份不匹配");
+const secondAdmin=structuredClone(fullBefore.data);secondAdmin.data.employees.find(p=>p.id===employee.user.id).is_admin=true;
+await expectPreviewError(rechecksum(secondAdmin),"备份管理员身份不匹配");
+const wrongZone=structuredClone(configurationBefore.data);wrongZone.data.factory_timezone="Invalid/Timezone";
+await expectPreviewError(rechecksum(wrongZone),"备份时区无效");
+const wrongType=structuredClone(configurationBefore.data);wrongType.data.areas=[42];
+await expectPreviewError(rechecksum(wrongType),"备份数据结构无效");
+const orphan=structuredClone(backupData);orphan.data.plan_drafts[0].user_id="00000000-0000-4000-8000-000000000001";
+const orphanPreview=await previewRestore(token,rechecksum(orphan));
+assert.ok(orphanPreview.ok,"Missing employee preview must identify impact");
+assert.equal(orphanPreview.data.missing_current_employees,1);
+assert.equal(orphanPreview.data.restore_enabled,false);
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await previewRestore(actor,backupData)).status,403,"Non-owner restore preflight allowed");
+const afterPreview=await exportFull(token);
+assert.ok(afterPreview.ok);
+assert.equal(afterPreview.data.checksum,fullBefore.data.checksum,"Preflight modified persisted data");
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.
 const recovery=await request("/auth/v1/admin/generate_link",service,service,{type:"recovery",email:oldEmail});
@@ -221,6 +274,8 @@ assert.equal(configurationAfter.data.checksum,configurationBefore.data.checksum)
 
 
 assert.ok(!(await exportFull(token)).ok,"Revoked owner session exported full backup");
+assert.ok(!(await previewRestore(token,backupData)).ok,"Revoked owner session accessed restore preflight");
+assert.ok((await previewRestore(fresh.data.access_token,fullBefore.data)).ok,"Same owner could not preview older backup after email change");
 const fullAfter=await exportFull(fresh.data.access_token);
 assert.ok(fullAfter.ok,"New owner full backup failed");
 assert.equal(fullAfter.data.data.owner_id,uid);
