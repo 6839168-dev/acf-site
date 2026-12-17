@@ -172,6 +172,11 @@ for(const id of [uid,employee.user.id,leader.user.id]){
 }
 for(const actor of [employee.access_token,leader.access_token])assert.equal((await exportFull(actor)).status,403,"Non-owner full export allowed");
 for(const secret of [oldPassword,newPassword,employeePassword,token,service,initial.data.refresh_token])assert.ok(!JSON.stringify(full).includes(secret),"Credential appeared in full backup");
+// Equivalent decimal representations must have identical checksums; genuine
+// numeric changes and changes to array ordering must still be detected.
+assert.equal(sql("select acf_private.backup_checksum('{ \"hours\": [1.50, 2.00, 0.010] }'::jsonb)"),sql("select acf_private.backup_checksum('{ \"hours\": [1.5, 2, 0.01] }'::jsonb)"));
+assert.notEqual(sql("select acf_private.backup_checksum('[1.5,2]'::jsonb)"),sql("select acf_private.backup_checksum('[1.6,2]'::jsonb)"));
+assert.notEqual(sql("select acf_private.backup_checksum('[1.5,2]'::jsonb)"),sql("select acf_private.backup_checksum('[2,1.5]'::jsonb)"));
 // Exercise exported JSON through the same REST preflight used by the browser.
 const previewRestore=(tok,backup)=>request("/rest/v1/rpc/preview_backup_restore",anon,tok,{backup});
 for(const [kind,backup] of [["business",backupData],["configuration",configurationBefore.data],["full",fullBefore.data]]){
@@ -196,7 +201,7 @@ async function expectPreviewError(backup,message){
 function rechecksum(backup){
  const copy=structuredClone(backup);
  const hex=Buffer.from(JSON.stringify(copy.data),"utf8").toString("hex");
- copy.checksum=sql("select encode(sha256(convert_to((convert_from(decode('"+hex+"','hex'),'UTF8')::jsonb)::text,'UTF8')),'hex')");
+ copy.checksum=sql("select acf_private.backup_checksum(convert_from(decode('"+hex+"','hex'),'UTF8')::jsonb)");
  return copy;
 }
 await expectPreviewError({...backupData,schema_version:2},"备份格式无效");
