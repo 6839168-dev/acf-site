@@ -35,6 +35,8 @@ jobs:
           node tests/backup-ui.test.mjs
           node tests/static-cache.test.mjs
           node tests/render-batches.test.mjs
+          node tests/team-disclosure.test.mjs
+          node tests/install-recovery.test.mjs
       - name: Start isolated database
         run: |
           supabase init
