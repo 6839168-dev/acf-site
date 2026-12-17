@@ -1,0 +1,41 @@
+-- This test uses a disposable isolated database and rolls back every fixture.
+begin;
+create temporary table owner_fixture(owner_id uuid,staff_id uuid);
+insert into owner_fixture values(gen_random_uuid(),gen_random_uuid());
+-- The installation is empty in CI. Bootstrap a temporary owner through the
+-- maintenance-only singleton registration, then set its compatibility flag.
+insert into auth.users(id,email)
+ select owner_id,encode(sha256(owner_id::text::bytea),'hex')||'@login.acf.invalid' from owner_fixture
+ union all select staff_id,encode(sha256(staff_id::text::bytea),'hex')||'@login.acf.invalid' from owner_fixture;
+insert into public.profiles(id,display_name) select owner_id,'Owner test' from owner_fixture
+ union all select staff_id,'Staff test' from owner_fixture;
+-- The historical protection also blocks initial promotion once registered.
+-- Seed the compatibility flag before binding, without exposing a bootstrap RPC.
+alter table public.profiles disable trigger guard_sole_admin_profile;
+update public.profiles set is_admin=true where id=(select owner_id from owner_fixture);
+alter table public.profiles enable trigger guard_sole_admin_profile;
+insert into acf_private.system_owner(user_id) select owner_id from owner_fixture;
+update auth.users set email='owner-test@example.invalid' where id=(select owner_id from owner_fixture);
+-- The fixture's first email update is an audited maintenance update.
+do $$
+declare t owner_fixture; old_session uuid:=gen_random_uuid(); other_session uuid:=gen_random_uuid(); fresh_session uuid:=gen_random_uuid(); saved_profile jsonb; baseline bigint;
+begin
+ select * into t from owner_fixture;
+ select to_jsonb(p) into saved_profile from public.profiles p where id=t.owner_id;
+ select count(*) into baseline from acf_private.owner_email_audit where owner_id=t.owner_id;
+ insert into auth.sessions(id,user_id,created_at,updated_at)
+ values(old_session,t.owner_id,now(),now()),(other_session,t.staff_id,now(),now());
+ if not public.acf_owner_session_valid(t.owner_id,old_session) then raise exception 'owner session missing';end if;
+ if public.acf_owner_session_valid(t.staff_id,other_session) then raise exception 'staff accepted as owner';end if;
+ update auth.users set email='new-owner-test@example.invalid' where id=t.owner_id;
+ if public.acf_owner_session_valid(t.owner_id,old_session) then raise exception 'old session retained';end if;
+ if not exists(select 1 from auth.sessions where id=other_session) then raise exception 'other user session lost';end if;
+ if public.acf_owner_auth_address('owner-test@example.invalid') is not null then raise exception 'old email still resolves';end if;
+ if public.acf_owner_auth_address('new-owner-test@example.invalid') is distinct from 'new-owner-test@example.invalid' then raise exception 'new email missing';end if;
+ if (select to_jsonb(p) from public.profiles p where id=t.owner_id) is distinct from saved_profile then raise exception 'profile changed';end if;
+ if (select count(*) from acf_private.owner_email_audit where owner_id=t.owner_id)<>baseline+1 then raise exception 'audit missing';end if;
+ if not exists(select 1 from acf_private.owner_email_audit where owner_id=t.owner_id and previous_email='owner-test@example.invalid' and new_email='new-owner-test@example.invalid') then raise exception 'audit addresses incorrect';end if;
+ insert into auth.sessions(id,user_id,created_at,updated_at) values(fresh_session,t.owner_id,now(),now());
+ if not public.acf_owner_session_valid(t.owner_id,fresh_session) then raise exception 'fresh session blocked';end if;
+end $$;
+rollback;
