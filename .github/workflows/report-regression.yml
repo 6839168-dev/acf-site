@@ -77,13 +77,25 @@ jobs:
           supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
           eval "$(supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
           export ACF_TEST_ANON_KEY="$ANON_KEY" ACF_TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
-          export ACF_TEST_OWNER_ID="$(cat /proc/sys/kernel/random/uuid)"
+          # Create the fixture with Auth itself so instance_id, identity and
+          # password metadata are initialized by GoTrue, not guessed in SQL.
+          export ACF_TEST_OWNER_ID="$(node --input-type=module <<'JS'
+          const internalEmail="acf-owner-integration".padEnd(64,"0").replace(/[^a-f0-9]/g,"a")+"@login.acf.invalid";
+          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users",{
+            method:"POST",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
+            body:JSON.stringify({email:internalEmail,password:"AcfLocalTest-Old-2026!",email_confirm:true})
+          });
+          if(!response.ok)throw Error("Local Auth fixture creation failed: "+response.status+" "+await response.text());
+          const user=await response.json();
+          if(!/^[0-9a-f-]{36}$/i.test(user.id??""))throw Error("Missing local Auth fixture ID");
+          process.stdout.write(user.id);
+          JS
+          )"
+          test -n "$ACF_TEST_OWNER_ID"
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v owner_id="$ACF_TEST_OWNER_ID" <<'SQL'
-          insert into auth.users(id,email) values (:'owner_id',encode(sha256(:'owner_id'::bytea),'hex')||'@login.acf.invalid');
           insert into public.profiles(id,display_name,is_admin) values (:'owner_id','Integration owner',true);
           insert into acf_private.system_owner(user_id) values (:'owner_id');
           SQL
-          # Set the real login credentials through local Auth, not a hand-built password hash.
           node --input-type=module <<'JS'
           const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users/"+process.env.ACF_TEST_OWNER_ID,{
             method:"PUT",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
