@@ -75,3 +75,28 @@ create or replace function public.is_system_owner()
 returns boolean language sql stable security definer set search_path='' as $$
  select acf_private.allowed('admin')
 $$;
+
+-- Serialize application email changes across Edge Function instances. No
+-- automatic lease expiry: a timed-out Auth request may still commit remotely.
+-- A maintenance operator must reconcile any abandoned request before clearing it.
+create table acf_private.owner_email_change_lock (
+ owner_id uuid primary key,
+ request_id uuid not null unique,
+ acquired_at timestamptz not null default clock_timestamp()
+);
+alter table acf_private.owner_email_change_lock enable row level security;
+revoke all on acf_private.owner_email_change_lock from public,anon,authenticated;
+create function public.acf_claim_owner_email_change(p_owner uuid,p_session uuid,p_request uuid)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if not public.acf_owner_session_valid(p_owner,p_session) or p_request is null then return false;end if;
+ insert into acf_private.owner_email_change_lock(owner_id,request_id) values(p_owner,p_request)
+ on conflict(owner_id) do nothing;
+ return found;
+end $$;
+create function public.acf_release_owner_email_change(p_owner uuid,p_request uuid)
+returns void language sql security definer set search_path='' as $$
+ delete from acf_private.owner_email_change_lock where owner_id=p_owner and request_id=p_request
+$$;
+revoke all on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) to service_role;
