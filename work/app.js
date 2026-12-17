@@ -670,6 +670,8 @@ async function init() {
   generation = check(await db.rpc("report_generation"));
   const owner = systemOwner = check(await db.rpc("is_system_owner"));
   $("manageReset").hidden = !owner;
+  $("backupPanel").hidden = !owner;
+  if(!owner)$("backupPanel").open=false;
   $("ownerEmailPanel").hidden = !owner;
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(accountRole(me,owner))));
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
@@ -1120,6 +1122,33 @@ function downloadReport(f) {
   a.download = f.name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
+}
+const backupActions=[
+  ["backupBusiness","export_business_backup","business"],
+  ["backupConfiguration","export_configuration_backup","configuration"],
+  ["backupFull","export_full_backup","full"]
+];
+let backupBusy=false;
+for(const [id,rpc,kind] of backupActions){
+  $(id).onclick=safe(async()=>{
+    if(backupBusy||!systemOwner||!me?.active)return;
+    const owner=me.id;
+    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。")))return;
+    if(backupBusy||!systemOwner||me?.id!==owner)return;
+    backupBusy=true;
+    for(const [key] of backupActions)$(key).disabled=true;
+    try{
+      const data=check(await db.rpc(rpc));
+      if(me?.id!==owner||!systemOwner)return;
+      if(data?.format!=="openaa-"+kind+"-backup-v1"||data.schema_version!==1||!data.data||!/^[a-f0-9]{64}$/.test(data.checksum||""))throw Error(uiText("备份格式无效"));
+      if(!check(await db.rpc("is_system_owner"))||me?.id!==owner)return;
+      downloadReport(new File([JSON.stringify(data,null,2)],"acf-"+kind+"-backup-"+today()+".json",{type:"application/json"}));
+      msg(uiText("备份文件已生成，请妥善保存。"));
+    }finally{
+      backupBusy=false;
+      for(const [key] of backupActions)$(key).disabled=false;
+    }
+  });
 }
 let exporting = false;
 async function runExport(share) {
