@@ -7,8 +7,8 @@ const uid=process.env.ACF_TEST_OWNER_ID;
 assert.ok(uid,"Missing isolated owner UUID");
 const oldEmail="acf-owner-integration@example.invalid",newEmail="acf-owner-changed@example.invalid";
 const oldPassword="AcfLocalTest-Old-2026!",newPassword="AcfLocalTest-New-2026!";
-async function request(path,key,token,body,method="POST"){
- const r=await fetch(base+path,{method,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+async function request(path,key,token,body,method="POST",extraHeaders={}){
+ const r=await fetch(base+path,{method,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json",...extraHeaders},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await r.json().catch(()=>null);
  return {status:r.status,ok:r.ok,data};
 }
@@ -378,11 +378,23 @@ assert.equal((await exportFull(token)).data.checksum,fullBefore.data.checksum,"C
 
 
 // Business restore: whole-batch overwrite with snapshot, concurrency and rollback guards.
-const restoreBusiness=(tok,backup,expected)=>request("/rest/v1/rpc/restore_business_backup",anon,tok,{backup,expected_current_checksum:expected});
+// The product client attaches x-report-generation to every request
+// (work/app.js global fetch); business/full restore verify it through
+// check_generation() like every other writer, so restore calls must fetch
+// the current generation and send the same header.
+const generationHeader=async tok=>{
+ const gen=await request("/rest/v1/rpc/report_generation",anon,tok,{});
+ assert.ok(gen.ok&&typeof gen.data==="string"&&gen.data,"report_generation failed: "+JSON.stringify(gen.data));
+ return {"x-report-generation":gen.data};
+};
+const restoreBusiness=async(tok,backup,expected)=>request("/rest/v1/rpc/restore_business_backup",anon,tok,{backup,expected_current_checksum:expected},"POST",await generationHeader(tok));
 const bizHistoryCount=()=>Number(sql("select count(*) from acf_private.business_restore_history"));
 const bizToken=async()=>(await previewRestore(token,backupData)).data.current_business_checksum;
 const bizExpected=await bizToken();
 assert.equal(bizHistoryCount(),0);
+const noGeneration=await request("/rest/v1/rpc/restore_business_backup",anon,token,{backup:backupData,expected_current_checksum:bizExpected});
+assert.equal(noGeneration.status,400,"Business restore without generation header allowed");
+assert.match(noGeneration.data.message,/页面版本已更新/);
 for(const actor of [employee.access_token,leader.access_token])assert.equal((await restoreBusiness(actor,backupData,bizExpected)).status,403,"Non-owner business restore allowed");
 assert.equal((await restoreBusiness(token,configurationBefore.data,bizExpected)).status,400);
 assert.equal((await restoreBusiness(token,fullBefore.data,bizExpected)).status,400);
@@ -454,7 +466,7 @@ assert.equal((await exportBusiness(token)).data.checksum,backupData.checksum);
 
 // Full-system restore: business + configuration + employee identities +
 // preferences + extra grants as one batch, owner and Auth untouched.
-const restoreFull=(tok,backup,expected)=>request("/rest/v1/rpc/restore_full_backup",anon,tok,{backup,expected_current_checksum:expected});
+const restoreFull=async(tok,backup,expected)=>request("/rest/v1/rpc/restore_full_backup",anon,tok,{backup,expected_current_checksum:expected},"POST",await generationHeader(tok));
 const fullHistoryCount=()=>Number(sql("select count(*) from acf_private.full_restore_history"));
 const fullBackup2=(await exportFull(token)).data;
 assert.deepEqual(fullBackup2.data.business,backupData.data);
