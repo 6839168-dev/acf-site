@@ -294,11 +294,74 @@ exception when data_exception then raise exception '备份数据结构无效';
 end $validate$;
 revoke all on function acf_private.validate_backup_configuration(jsonb) from public,anon,authenticated;
 
+
+-- Normalize business data through the actual table types so checksums do not
+-- depend on session timezone text formats or derived sections/columns.
+-- report_task_history is derived from report_tasks and excluded; the
+-- generated report_requests.request_type is excluded likewise.
+create function acf_private.normalize_business_data(business jsonb)
+returns jsonb language plpgsql stable set search_path='' as $normalize$
+declare section record; result jsonb:='{}'::jsonb; rows jsonb;
+begin
+ for section in select * from (values
+  ('report_versions','public.report_versions'::regclass),('work_drafts','public.work_drafts'::regclass),
+  ('report_requests','public.report_requests'::regclass),('report_tasks','public.report_tasks'::regclass),
+  ('report_recycle_bin','public.report_recycle_bin'::regclass),
+  ('report_review_dismissals','acf_private.report_review_dismissals'::regclass),
+  ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
+  ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
+  ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
+  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+ ) as entries(name,relation) loop
+  execute format('select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),''[]''::jsonb) from jsonb_populate_recordset(null::%s,$1) x',section.relation)
+   into rows using coalesce(business->section.name,'[]'::jsonb);
+  if section.name='report_requests' then
+   select coalesce(jsonb_agg(row-'request_type' order by (row-'request_type')::text),'[]'::jsonb) into rows
+   from jsonb_array_elements(rows) row;
+  end if;
+  result:=result||jsonb_build_object(section.name,rows);
+ end loop;
+ return result;
+exception when data_exception then raise exception '备份数据结构无效';
+end $normalize$;
+revoke all on function acf_private.normalize_business_data(jsonb) from public,anon,authenticated;
+
+-- Row-level key sets must match the actual table columns exactly, and the
+-- report-side partial unique indexes must hold inside the backup itself.
+create function acf_private.validate_backup_business_rows(business jsonb)
+returns void language plpgsql stable set search_path='' as $rows$
+declare section record; expected_keys text[];
+begin
+ for section in select * from (values
+  ('report_versions','public.report_versions'::regclass),('work_drafts','public.work_drafts'::regclass),
+  ('report_requests','public.report_requests'::regclass),('report_tasks','public.report_tasks'::regclass),
+  ('report_recycle_bin','public.report_recycle_bin'::regclass),('report_task_history','public.report_task_history'::regclass),
+  ('report_review_dismissals','acf_private.report_review_dismissals'::regclass),
+  ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
+  ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
+  ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
+  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+ ) as entries(name,relation) loop
+  select array_agg(attname order by attname) into expected_keys
+  from pg_catalog.pg_attribute where attrelid=section.relation and attnum>0 and not attisdropped;
+  if exists(select 1 from jsonb_array_elements(business->section.name) item
+   where (select array_agg(key order by key) from jsonb_object_keys(item) key) is distinct from expected_keys)
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ if exists(select 1 from jsonb_populate_recordset(null::public.report_requests,business->'report_requests') q
+   where q.status='pending' group by q.user_id,q.work_date having count(*)>1)
+ or exists(select 1 from jsonb_populate_recordset(null::public.report_tasks,business->'report_tasks') t
+   where t.completed_at is null group by t.user_id,t.work_date having count(*)>1)
+ then raise exception '备份数据结构无效';end if;
+exception when data_exception then raise exception '备份数据结构无效';
+end $rows$;
+revoke all on function acf_private.validate_backup_business_rows(jsonb) from public,anon,authenticated;
+
 -- Read-only backup preflight; no restore, delete, update, or authentication writes.
 -- PostgreSQL JSONB canonical serialization matches the exporter checksum.
 create function public.preview_backup_restore(backup jsonb)
 returns jsonb language plpgsql stable security definer set search_path='' as $preview$
-declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; owner_matches boolean:=true;
+declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; owner_matches boolean:=true; current_business_checksum text;
 begin
  if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
   raise exception '没有备份权限' using errcode='42501';
@@ -338,14 +401,18 @@ begin
   end loop;
   select jsonb_object_agg(key,jsonb_array_length(value)) into counts from jsonb_each(business);
   select jsonb_object_agg(key,jsonb_array_length(value)) into current_counts from jsonb_each(expected);
+  current_business_checksum:=acf_private.backup_checksum(acf_private.normalize_business_data(expected));
   if kind='business' and backup->'counts' is distinct from counts then raise exception '备份记录数量不匹配';end if;
   perform acf_private.validate_backup_plans(business);
   perform acf_private.validate_backup_reports(business);
   perform acf_private.validate_backup_business_links(business);
+  perform acf_private.validate_backup_business_rows(business);
   -- Every record owner must resolve to a current employee. Historical actor IDs are separate.
   select count(distinct owners.id) into missing_users from (
    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id
    from jsonb_each(business) t cross join lateral jsonb_array_elements(t.value) item
+   union all
+   select item->>'requested_by' from jsonb_array_elements(business->'plan_tasks') item
   ) owners where owners.id is not null and not exists(select 1 from public.profiles p where p.id::text=owners.id);
  end if;
  if kind in ('configuration','full') then
@@ -360,7 +427,9 @@ begin
   perform acf_private.validate_backup_configuration(configuration);
  end if;
  return jsonb_build_object('kind',kind,'checksum_valid',true,'counts',counts,'current_counts',current_counts,
- 'missing_current_employees',missing_users,'owner_matches',owner_matches,'restore_enabled',false,
+ 'missing_current_employees',missing_users,'owner_matches',owner_matches,
+ 'restore_enabled',(kind='configuration' or (kind='business' and missing_users=0)),
+ 'current_business_checksum',current_business_checksum,
  'current_configuration_checksum',case when kind in ('configuration','full') then acf_private.backup_checksum(expected) end,
  'preflight_scope','checksum_structure_and_current_record_owners');
 end $preview$;
@@ -413,3 +482,115 @@ begin
 end $restore$;
 revoke all on function public.restore_configuration_backup(jsonb,text) from public,anon,authenticated;
 grant execute on function public.restore_configuration_backup(jsonb,text) to authenticated;
+
+-- Candidate business restore: whole-batch overwrite of the 13 exported
+-- sections in one transaction. report_task_history is a derived view over
+-- report_tasks, so it is never written directly; the post-restore export
+-- checksum comparison verifies the derived rows match the backup exactly.
+create table acf_private.business_restore_history (
+ id uuid primary key default gen_random_uuid(),
+ actor uuid not null,
+ restored_at timestamptz not null default clock_timestamp(),
+ previous_backup jsonb not null,
+ previous_checksum text not null,
+ restored_checksum text not null,
+ counts jsonb not null
+);
+alter table acf_private.business_restore_history enable row level security;
+revoke all on acf_private.business_restore_history from public,anon,authenticated;
+
+-- Insert one backup section verbatim. Generated/identity columns are
+-- excluded from the column list; every other column comes from the backup.
+create function acf_private.restore_business_section(records jsonb, relation regclass)
+returns void language plpgsql volatile set search_path='' as $section$
+declare columns text;
+begin
+ select string_agg(format('%I',attname),',' order by attnum) into columns
+ from pg_catalog.pg_attribute
+ where attrelid=relation and attnum>0 and not attisdropped
+   and attgenerated='' and attidentity='';
+ execute format('insert into %s(%s) select %s from jsonb_populate_recordset(null::%s,$1)',
+   relation,columns,columns,relation) using records;
+end $section$;
+revoke all on function acf_private.restore_business_section(jsonb,regclass) from public,anon,authenticated;
+
+create function public.restore_business_backup(backup jsonb, expected_current_checksum text)
+returns jsonb language plpgsql volatile security definer set search_path='' as $restore$
+declare previous jsonb; preview jsonb; receipt uuid; actual jsonb; business jsonb;
+begin
+ if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
+  raise exception '没有备份权限' using errcode='42501';
+ end if;
+ if backup->>'format' is distinct from 'openaa-business-backup-v1' then raise exception '备份格式无效';end if;
+ perform set_config('lock_timeout','15s',true);
+ perform set_config('statement_timeout','5min',true);
+ -- Writers take the system-state row FOR SHARE first (check_generation);
+ -- taking it FOR UPDATE first waits for in-flight writers and blocks new
+ -- ones without deadlocking against their later profile/table locks.
+ perform 1 from acf_private.report_system_state for update;
+ perform acf_private.check_generation();
+ lock table public.profiles,public.report_versions,public.work_drafts,public.report_requests,
+  public.report_tasks,public.report_recycle_bin,acf_private.report_review_dismissals,
+  public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,
+  acf_private.plan_review_dismissals,acf_private.draft_save_receipts
+  in share row exclusive mode;
+ previous:=public.export_business_backup();
+ if expected_current_checksum is distinct from
+    acf_private.backup_checksum(acf_private.normalize_business_data(previous->'data')) then
+  raise exception '业务数据已变化，请重新检查备份';
+ end if;
+ preview:=public.preview_backup_restore(backup);
+ if preview->>'kind' is distinct from 'business' then raise exception '备份格式无效';end if;
+ if (preview->>'missing_current_employees')::bigint>0 then
+  raise exception '备份缺少对应员工，无法恢复';
+ end if;
+ business:=backup->'data';
+ -- Historical drafts/items must be restored verbatim: the entry-date guard
+ -- and item-identity tagging are for live entry, not for restore. The
+ -- generation guard stays enabled; the caller's header was verified above.
+ alter table public.work_drafts disable trigger check_draft_date;
+ alter table public.report_versions disable trigger tag_version_items;
+ alter table public.report_requests disable trigger tag_requested_items;
+ -- Delete children before parents, then insert parents before children.
+ delete from acf_private.report_review_dismissals;
+ delete from acf_private.plan_review_dismissals;
+ delete from acf_private.plan_tasks;
+ delete from acf_private.draft_save_receipts;
+ delete from public.work_drafts;
+ delete from public.report_requests;
+ delete from public.report_tasks;
+ delete from public.report_recycle_bin;
+ delete from public.report_versions;
+ delete from public.plan_drafts;
+ delete from public.plan_requests;
+ delete from public.plan_versions;
+ perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
+ perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
+ perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
+ perform acf_private.restore_business_section(business->'report_tasks','public.report_tasks');
+ perform acf_private.restore_business_section(business->'report_recycle_bin','public.report_recycle_bin');
+ perform acf_private.restore_business_section(business->'report_review_dismissals','acf_private.report_review_dismissals');
+ perform acf_private.restore_business_section(business->'plan_versions','public.plan_versions');
+ perform acf_private.restore_business_section(business->'plan_drafts','public.plan_drafts');
+ perform acf_private.restore_business_section(business->'plan_requests','public.plan_requests');
+ perform acf_private.restore_business_section(business->'plan_tasks','acf_private.plan_tasks');
+ perform acf_private.restore_business_section(business->'plan_review_dismissals','acf_private.plan_review_dismissals');
+ perform acf_private.restore_business_section(business->'draft_save_receipts','acf_private.draft_save_receipts');
+ alter table public.work_drafts enable trigger check_draft_date;
+ alter table public.report_versions enable trigger tag_version_items;
+ alter table public.report_requests enable trigger tag_requested_items;
+ actual:=public.export_business_backup();
+ if acf_private.backup_checksum(acf_private.normalize_business_data(actual->'data'))
+    is distinct from acf_private.backup_checksum(acf_private.normalize_business_data(business))
+ then raise exception '备份校验失败';end if;
+ insert into acf_private.business_restore_history(actor,previous_backup,previous_checksum,restored_checksum,counts)
+ values(auth.uid(),previous,previous->>'checksum',backup->>'checksum',preview->'counts')
+ returning id into receipt;
+ perform acf_private.log_management(gen_random_uuid(),'business_restore',null,null,'[]','receipt:'||receipt,0);
+ -- Invalidate stale pages so pre-restore state cannot be written back.
+ update acf_private.report_system_state set generation=gen_random_uuid();
+ return jsonb_build_object('kind','business','restored',true,'receipt_id',receipt,
+ 'previous_checksum',previous->>'checksum','restored_checksum',backup->>'checksum','counts',preview->'counts');
+end $restore$;
+revoke all on function public.restore_business_backup(jsonb,text) from public,anon,authenticated;
+grant execute on function public.restore_business_backup(jsonb,text) to authenticated;
