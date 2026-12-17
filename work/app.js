@@ -1152,10 +1152,10 @@ const backupActions=[
 let backupBusy=false;
 for(const [id,rpc,kind] of backupActions){
   $(id).onclick=safe(async()=>{
-    if(backupBusy||preflightBusy||!systemOwner||!me?.active)return;
+    if(backupBusy||preflightBusy||restoreBusy||!systemOwner||!me?.active)return;
     const owner=me.id;
     if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。")))return;
-    if(backupBusy||preflightBusy||!systemOwner||me?.id!==owner)return;
+    if(backupBusy||preflightBusy||restoreBusy||!systemOwner||me?.id!==owner)return;
     backupBusy=true;
     for(const [key] of backupActions)$(key).disabled=true;
     try{
@@ -1171,9 +1171,9 @@ for(const [id,rpc,kind] of backupActions){
     }
   });
 }
-// Read-only backup preflight; never retain uploaded contents or enable a restore action.
+// Backup preflight; only validated configuration files can enter the restore confirmation flow.
 const backupFile=$("backupFile"),backupChoose=$("backupChoose");
-let preflightBusy=false;
+let preflightBusy=false,restoreBusy=false;
 const backupSectionLabels={
  report_versions:"报表历史版本",work_drafts:"工作草稿",report_requests:"报表审批申请",
  report_tasks:"报表催办记录",report_recycle_bin:"报表回收站",report_task_history:"报表催办历史",
@@ -1181,10 +1181,11 @@ const backupSectionLabels={
  plan_requests:"计划审批申请",plan_tasks:"计划催办记录",plan_review_dismissals:"计划审批清除状态",
  draft_save_receipts:"草稿保存凭据"
 };
-function showBackupPreview(filename,result){
+function showBackupPreview(filename,result,backup,owner){
  const dialog=node("dialog"),heading=node("h3",uiText("备份文件检查结果"));
  dialog.className="managementDialog";dialog.append(heading);
- attachDialogClose(dialog,heading,{label:uiText("关闭")});
+ let restoring=false;
+ attachDialogClose(dialog,heading,{label:uiText("关闭"),canClose:()=>!restoring});
  dialog.append(node("p",filename));
  const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
  dialog.append(node("p",uiText(type)),node("p",uiText("基础预检通过")));
@@ -1203,17 +1204,47 @@ function showBackupPreview(filename,result){
   dialog.append(table);
  }
  dialog.append(node("p",uiText("仅完成基础预检，尚未修改系统数据。")));
+ if(result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")){
+  const stillCurrent=()=>dialog.open&&me?.id===owner&&me.active&&systemOwner&&!$("admin").hidden&&$("backupPanel").open;
+  const restore=action(uiText("恢复系统配置"),async()=>{
+   if(restoring||restoreBusy||backupBusy||preflightBusy||!stillCurrent())return;
+   restoring=true;restoreBusy=true;restore.disabled=true;
+   const status=node("p");status.setAttribute("role","status");dialog.append(status);
+   try{
+    if(!await askConfirm(uiText("确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。"),"danger"))return;
+    if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
+    status.textContent=uiText("恢复中，请勿关闭窗口。");
+    const receipt=check(await db.rpc("restore_configuration_backup",{backup,expected_current_checksum:result.current_configuration_checksum}));
+    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText("恢复结果无法确认，请重新检查当前配置。"));
+    if(!stillCurrent())return;
+    restore.remove();
+    status.textContent=uiText("系统配置已恢复。");
+    try{
+     await loadAdmin();
+     if(stillCurrent()){renderOptions();syncEntryDate();}
+    }catch(error){status.textContent=uiText("系统配置已恢复，请刷新页面。");}
+   }catch(error){
+    status.textContent=translateError(error.message);
+    // No blind retry after an ambiguous network response. Require a new preflight.
+    restore.remove();
+   }finally{
+    restoring=false;restoreBusy=false;restore.disabled=false;
+    if(!status.textContent)status.remove();
+   }
+  },"danger");
+  dialog.append(restore);
+ }
  document.body.append(dialog);
  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
  try{dialog.showModal();}catch(error){dialog.remove();throw error;}
 }
 backupChoose.onclick=()=>{
- if(!systemOwner||!me?.active||backupBusy||preflightBusy)return;
+ if(!systemOwner||!me?.active||backupBusy||preflightBusy||restoreBusy)return;
  backupFile.value="";backupFile.click();
 };
 backupFile.onchange=safe(async()=>{
  const file=backupFile.files?.[0];backupFile.value="";
- if(!file||preflightBusy||backupBusy||!systemOwner||!me?.active)return;
+ if(!file||preflightBusy||backupBusy||restoreBusy||!systemOwner||!me?.active)return;
  const owner=me.id;
  preflightBusy=true;backupChoose.disabled=true;backupChoose.setAttribute("aria-busy","true");
  try{
@@ -1228,7 +1259,7 @@ backupFile.onchange=safe(async()=>{
   if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
   if(!check(await db.rpc("is_system_owner"))||me?.id!==owner||$("admin").hidden||!$("backupPanel").open)return;
   if(result?.checksum_valid!==true||result.restore_enabled!==false||!["business","configuration","full"].includes(result.kind))throw Error(uiText("备份格式无效"));
-  showBackupPreview(file.name,result);
+  showBackupPreview(file.name,result,backup,owner);
  }finally{
   msg("");preflightBusy=false;backupChoose.disabled=false;backupChoose.removeAttribute("aria-busy");
  }

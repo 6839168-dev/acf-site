@@ -1,4 +1,12 @@
 export const messages = {
+  "选择文件后自动检查，仅系统配置备份支持确认恢复。": ["Files are checked automatically. Only configuration backups can be restored after confirmation.","Los archivos se comprueban automáticamente. Solo se pueden restaurar copias de configuración tras confirmar."],
+  "恢复系统配置": ["Restore configuration","Restaurar configuración"],
+  "确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。": ["Overwrite current configuration? The previous configuration is saved automatically. Employee accounts and work records are unaffected.","¿Sobrescribir la configuración actual? Se guarda automáticamente la configuración anterior. Las cuentas y los registros de trabajo no cambian."],
+  "恢复中，请勿关闭窗口。": ["Restoring. Do not close this window.","Restaurando. No cierre esta ventana."],
+  "恢复结果无法确认，请重新检查当前配置。": ["Restore outcome could not be confirmed. Check the current configuration again.","No se pudo confirmar la restauración. Compruebe de nuevo la configuración actual."],
+  "系统配置已恢复。": ["Configuration restored.","Configuración restaurada."],
+  "系统配置已恢复，请刷新页面。": ["Configuration restored. Refresh the page.","Configuración restaurada. Actualice la página."],
+  "系统配置已变化，请重新检查备份": ["Configuration changed. Check the backup again.","La configuración cambió. Compruebe la copia de nuevo."],
   "恢复文件检查": ["Restore file check","Comprobación del archivo de restauración"],
   "选择备份文件": ["Choose backup file","Seleccionar archivo de copia"],
   "选择文件后自动检查，暂不执行恢复。": ["Files are checked automatically; no restore is performed.","El archivo se comprueba automáticamente; no se restaura ningún dato."],
