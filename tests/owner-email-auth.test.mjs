@@ -153,6 +153,25 @@ for(const actor of [employee.access_token,leader.access_token]){
 for(const name of ["work_drafts","report_versions","plan_drafts","plan_versions","plan_requests","save_receipts"]){
  assert.ok(businessBefore[name].length>0,"Missing business fixture: "+name);
 }
+const exportFull=tok=>request("/rest/v1/rpc/export_full_backup",anon,tok,{});
+const fullBefore=await exportFull(token);
+assert.ok(fullBefore.ok,"Owner full backup failed: "+fullBefore.status);
+assert.equal(fullBefore.data.format,"openaa-full-backup-v1");
+assert.equal(fullBefore.data.authentication_included,false);
+assert.match(fullBefore.data.checksum,/^[0-9a-f]{64}$/);
+const full=fullBefore.data.data;
+assert.equal(full.owner_id,uid);
+assert.deepEqual(full.business,backupData.data);
+assert.deepEqual(full.configuration,configurationBefore.data.data);
+assert.deepEqual(Object.keys(full).sort(),["business","configuration","employees","owner_id","user_preferences","operation_grants","operation_grant_audit","employee_identity_log","report_management_logs","owner_email_audit"].sort());
+assert.equal(full.employees.filter(p=>p.is_admin).length,1);
+for(const id of [uid,employee.user.id,leader.user.id]){
+ const p=full.employees.find(p=>p.id===id);
+ assert.ok(p,"Employee missing from full backup");
+ assert.deepEqual(Object.keys(p).sort(),["id","display_name","active","is_leader","is_admin","retired_at","login_account"].sort());
+}
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await exportFull(actor)).status,403,"Non-owner full export allowed");
+for(const secret of [oldPassword,newPassword,employeePassword,token,service,initial.data.refresh_token])assert.ok(!JSON.stringify(full).includes(secret),"Credential appeared in full backup");
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.
 const recovery=await request("/auth/v1/admin/generate_link",service,service,{type:"recovery",email:oldEmail});
@@ -201,5 +220,14 @@ assert.deepEqual(configurationAfter.data.data,configurationBefore.data.data);
 assert.equal(configurationAfter.data.checksum,configurationBefore.data.checksum);
 
 
+assert.ok(!(await exportFull(token)).ok,"Revoked owner session exported full backup");
+const fullAfter=await exportFull(fresh.data.access_token);
+assert.ok(fullAfter.ok,"New owner full backup failed");
+assert.equal(fullAfter.data.data.owner_id,uid);
+assert.deepEqual(fullAfter.data.data.business,full.business);
+assert.deepEqual(fullAfter.data.data.configuration,full.configuration);
+assert.equal(fullAfter.data.data.employees.find(p=>p.id===uid).login_account,newEmail);
+assert.ok(fullAfter.data.data.owner_email_audit.length>full.owner_email_audit.length,"Email audit missing from full backup");
+for(const key of ["user_preferences","operation_grants","operation_grant_audit","employee_identity_log","report_management_logs"])assert.deepEqual(fullAfter.data.data[key],full[key]);
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
