@@ -16,11 +16,16 @@ update public.profiles set is_admin=true where id=(select owner_id from owner_fi
 alter table public.profiles enable trigger guard_sole_admin_profile;
 insert into acf_private.system_owner(user_id) select owner_id from owner_fixture;
 update auth.users set email='owner-test@example.invalid' where id=(select owner_id from owner_fixture);
+-- Final migrated state: owner-email-change requires a live owner session
+-- (owner_session_current). The email update above revokes sessions, so
+-- register the fixture session after it and present it in the JWT claims.
 do $$
-declare t owner_fixture;
+declare t owner_fixture; owner_session uuid:=gen_random_uuid();
 begin
  select * into t from owner_fixture;
+ insert into auth.sessions(id,user_id,created_at,updated_at) values(owner_session,t.owner_id,now(),now());
  perform set_config('request.jwt.claim.sub',t.owner_id::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',t.owner_id,'session_id',owner_session,'role','authenticated')::text,true);
  if not public.is_system_owner() or not acf_private.allowed('admin') or not acf_private.operation_allowed('can_future_feature') then raise exception 'owner authority missing';end if;
  begin
   update public.profiles set is_admin=true where id=t.staff_id;
