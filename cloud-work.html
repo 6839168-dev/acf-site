@@ -9,11 +9,11 @@
   <main>
     <header class="pageHeader">
       <h2 data-system-name>ACF 工作管理系统</h2><p data-unit-name hidden></p>
-    <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
+    <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" data-variant="secondary" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
     <p id="msg" role="status"></p>
     <p id="startupStatus" role="status">加载中…</p>
     <section id="login" hidden>
-      <h3>员工登录</h3>
+      <h3>账号登录</h3>
       <form id="loginForm">
         <label
           >登录账号<input
@@ -77,7 +77,7 @@
             </svg></button>
         </div>
       </div>
-      <button type="button" id="approvalNotice" hidden><span>待审批申请</span><span id="approvalCount"></span></button>
+      <button type="button" id="approvalNotice" hidden><span>待审批申请</span><span id="approvalCount" class="uiBadge"></span></button>
       <nav>
         <button id="entryTab">工作录入</button
         ><button id="recordsTab">我的记录</button
@@ -129,7 +129,7 @@
             ></textarea>
           </label>
           <div class="inline">
-            <div id="quick" style="flex: 1; min-width: 0"></div>
+            <div id="quick" class="flexFill"></div>
           </div>
           <div class="pair">
             <label class="inline"
@@ -157,13 +157,13 @@
           </button>
         </form>
         <div id="dailyRecords">
-          <p id="draftNotice" class="warning"></p>
+          <p id="draftNotice" class="uiWarning"></p>
           <div id="dailyItems"></div>
           <button id="submitReports" data-variant="primary" disabled>提交报表</button>
         </div>
       </section>
       <section id="records" hidden>
-        <div id="recordActionGroup"><button id="teamActionToggle" type="button" hidden aria-expanded="false" aria-controls="recordActions"><span>管理功能</span><span id="teamActionCount" hidden></span><span class="disclosureArrow" aria-hidden="true">⌄</span></button><div id="recordActions" class="recordFilters"></div>
+        <div id="recordActionGroup"><button id="teamActionToggle" type="button" hidden aria-expanded="false" aria-controls="recordActions"><span>管理功能</span><span id="teamActionCount" class="uiBadge" hidden></span><span class="disclosureArrow" aria-hidden="true">⌄</span></button><div id="recordActions" class="recordFilters"></div>
         <div id="workflowPanel"></div>
         <div id="managementPanel" hidden></div></div>
         <div id="recordList">
@@ -191,7 +191,7 @@
       <section id="preferences" hidden>
         <h3>个人设置</h3>
         <div id="personalIdentity"></div>
-        <form id="prefForm"><details name="personal-settings"><summary>常规设置</summary>
+        <form id="prefForm"><details class="foldCard" name="personal-settings"><summary>常规设置</summary>
           <label
             >默认班次<select id="defaultShift">
               <option>日班</option>
@@ -201,7 +201,7 @@
             <h4>功能显示</h4>
             <label class="navigationChoice"><input type="checkbox" id="showPersonalFunctions" /> <span>显示个人工作及计划功能</span></label>
             <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
-          </div></details><details name="personal-settings"><summary>个人快捷词</summary><label
+          </div></details><details class="foldCard" name="personal-settings"><summary>个人快捷词</summary><label
             >快捷词模式<select id="wordMode">
               <option value="default">使用系统默认</option>
               <option value="custom">个人自定义</option>
@@ -214,14 +214,14 @@
             复制系统默认词</button
            ></details><button>保存个人设置</button></form>
         <button id="changePassword" class="secondary">修改密码</button>
-        <details id="ownerEmailPanel" name="personal-settings" hidden><summary>更换邮箱</summary><form id="ownerEmailForm"></form></details>
+        <details class="foldCard" id="ownerEmailPanel" name="personal-settings" hidden><summary>更换邮箱</summary><form id="ownerEmailForm"></form></details>
         <div class="personalActions">
           <a href="/">返回首页</a>
           <button id="logout" type="button">退出登录</button>
         </div>
       </section>
       <section id="admin" hidden>
-        <details id="employeeManagement" name="admin-settings"><summary>员工管理</summary><details id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
+        <details class="foldCard" id="employeeManagement" name="admin-settings"><summary>员工管理</summary><details class="foldCard" id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
             <label>姓名<input id="newName" required /></label
             ><label>登录账号<input id="newEmail" type="text" required autocapitalize="none" spellcheck="false" /></label
             ><label
@@ -234,7 +234,7 @@
             ><button>创建账号</button>
           </form></details><div id="users"></div><div id="scopedEmployees" hidden></div></details>
 
-        <details name="admin-settings"><summary>系统设置</summary><form id="systemForm">            <label
+        <details class="foldCard" name="admin-settings"><summary>系统设置</summary><form id="systemForm">            <label
               >报表提交期限<select id="deadline">
                 <option value="1">仅当天</option>
                 <option value="2">2天</option>
@@ -265,9 +265,9 @@
             <label>English<input id="cfgPlanPrintTitleEn" required maxlength="120" /></label>
             <label>Español<input id="cfgPlanPrintTitleEs" required maxlength="120" /></label>
             <button>保存系统配置</button></form></details>
-        <details name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
-        <details name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">报表回收站</button><button id="managePlanReports" data-variant="secondary">管理正式计划</button><button id="managePlanRecycle" data-variant="secondary">计划回收站</button></details>
-        <details id="backupPanel" name="admin-settings" hidden><summary>备份与恢复</summary>
+        <details class="foldCard" name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
+        <details class="foldCard" name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">报表回收站</button><button id="managePlanReports" data-variant="secondary">管理正式计划</button><button id="managePlanRecycle" data-variant="secondary">计划回收站</button></details>
+        <details class="foldCard" id="backupPanel" name="admin-settings" hidden><summary>备份与恢复</summary>
           <p>备份文件含内部资料，请妥善保管。</p>
           <button type="button" id="backupBusiness" data-variant="secondary">下载业务数据备份</button>
           <button type="button" id="backupConfiguration" data-variant="secondary">下载系统配置备份</button>
@@ -277,12 +277,12 @@
           <button type="button" id="backupChoose" data-variant="secondary">选择备份文件</button>
           <p>选择文件后自动检查，业务、系统配置与完整系统备份支持确认恢复。</p>
         </details>
-        <details name="admin-settings"><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
+        <details class="foldCard" name="admin-settings"><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
 <label>员工<select id="cleanupEmployee" required></select></label><label>日期<input id="cleanupDay" type="date" required></label>
 <label>资料类型<select id="cleanupKind"><option value="area">工序</option><option value="line">线号</option></select></label>
 <label>完整资料名称<input id="cleanupValue" required></label><button>预览影响范围</button></form><button id="manageReset" data-variant="danger" hidden>重置报表系统</button></details>
       </section>
     </div>
-  <footer data-brand-footer style="text-align:center;margin-top:24px;font-size:12px"></footer></main>
+  <footer data-brand-footer class="brandFooter"></footer></main>
   <script type="module" src="./work/app.js"></script>
 </html>
