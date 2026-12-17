@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const read=name=>readFile(new URL("../"+name,import.meta.url),"utf8");
+const [html,app,source]=await Promise.all(["cloud-work.html","work/app.js","work/messages.js"].map(read));
+const {messages}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const panel=html.match(/<details\b[^>]*id="backupPanel"[^>]*>/)?.[0]??"";
+assert.match(panel,/\bhidden\b/);
+assert.doesNotMatch(panel,/\bopen\b/);
+assert.match(html,/<input id="backupFile" type="file" accept="\.json,application\/json" hidden>/);
+assert.match(html,/id="backupChoose"/);
+assert.match(app,/\$\("backupPanel"\)\.hidden\s*=\s*!owner/);
+const section=app.slice(app.indexOf("// Read-only backup preflight;"),app.indexOf("let exporting = false;"));
+assert.ok(section.length>1500);
+assert.match(section,/attachDialogClose\(dialog,heading/);
+assert.match(section,/backupFile\.value=""/);
+assert.match(section,/file\.size>10\*1024\*1024/);
+assert.match(section,/JSON\.parse\(await file\.text\(\)\)/);
+assert.match(section,/db\.rpc\("preview_backup_restore",\{backup\}\)/);
+assert.match(section,/db\.rpc\("is_system_owner"\)/);
+assert.match(section,/result\.restore_enabled!==false/);
+assert.match(section,/dialog\.addEventListener\("close",\(\)=>dialog\.remove\(\)/);
+assert.doesNotMatch(section,/localStorage|sessionStorage|\.insert\(|\.update\(|\.delete\(/);
+assert.deepEqual([...section.matchAll(/db\.rpc\("([^"]+)"/g)].map(x=>x[1]),["preview_backup_restore","is_system_owner"]);
+const labels=new Set(["恢复文件检查","选择备份文件","选择文件后自动检查，暂不执行恢复。","备份校验失败","备份数据结构无效","备份管理员身份不匹配","备份记录数量不匹配","备份时区无效"]);
+for(const match of section.matchAll(/"([^"\n]*[\u4e00-\u9fff][^"\n]*)"/g))labels.add(match[1]);
+for(const key of labels){
+ const value=messages[key];
+ assert.ok(Array.isArray(value)&&value.length===2,"Missing translation: "+key);
+ for(const item of value)assert.ok(typeof item==="string"&&item.trim()&&!/[\u4e00-\u9fff]/.test(item),"Invalid translation: "+key);
+}
+console.log("Backup preflight UI structure, read-only RPCs, close control and localization passed");
