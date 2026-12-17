@@ -1,4 +1,4 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
+import { createClient } from "./supabase-client.js";
 import { projectUrl, publishableKey } from "./config.js";
 import { uiText, localizePage } from "./i18n.js";
 localizePage();

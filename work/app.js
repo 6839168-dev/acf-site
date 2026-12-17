@@ -1171,7 +1171,7 @@ for(const [id,rpc,kind] of backupActions){
     }
   });
 }
-// Backup preflight; validated business/configuration files can enter the restore confirmation flow.
+// Backup preflight; validated business/configuration/full files can enter the restore confirmation flow.
 const backupFile=$("backupFile"),backupChoose=$("backupChoose");
 let preflightBusy=false,restoreBusy=false;
 const backupSectionLabels={
@@ -1206,27 +1206,41 @@ function showBackupPreview(filename,result,backup,owner){
  dialog.append(node("p",uiText("仅完成基础预检，尚未修改系统数据。")));
  if(result.kind==="business"&&result.missing_current_employees>0)
   dialog.append(node("p",uiText("缺少对应员工，无法恢复业务数据。请处理缺少的员工身份后重新检查。")));
+ if(result.kind==="full"&&result.missing_current_employees>0)
+  dialog.append(node("p",uiText("缺少对应员工，无法恢复完整系统。请处理缺少的员工身份后重新检查。")));
+ // Full restore needs the preview concurrency token current_full_checksum; without it the button stays hidden.
  const restoreKind=result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")?"configuration":
-  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":null;
+  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":
+  result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_full_checksum||"")?"full":null;
+ if(result.kind==="full"&&result.missing_current_employees===0&&!restoreKind)
+  dialog.append(node("p",uiText("完整系统恢复暂未启用，请重新检查备份。")));
  if(restoreKind){
+  const restoreText={
+   business:{button:"恢复业务数据",confirm:"确认整批覆盖当前业务数据？系统会自动保留恢复前的数据，不影响员工账号及系统配置。",unconfirmed:"恢复结果无法确认，请重新检查当前业务数据。",done:"业务数据已恢复。",refresh:"业务数据已恢复，请刷新页面。"},
+   configuration:{button:"恢复系统配置",confirm:"确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。",unconfirmed:"恢复结果无法确认，请重新检查当前配置。",done:"系统配置已恢复。",refresh:"系统配置已恢复，请刷新页面。"},
+   full:{button:"恢复完整系统",confirm:"确认整批覆盖当前完整系统？业务数据、系统配置、员工身份设置与授权将一并恢复，系统会自动保留恢复前的数据；总管理员身份及登录账号密码不变。",unconfirmed:"恢复结果无法确认，请重新检查当前完整系统。",done:"完整系统已恢复。",refresh:"完整系统已恢复，请刷新页面。"}
+  }[restoreKind];
+  const restoreRpc={business:"restore_business_backup",configuration:"restore_configuration_backup",full:"restore_full_backup"}[restoreKind];
+  const expectedChecksum={business:result.current_business_checksum,configuration:result.current_configuration_checksum,full:result.current_full_checksum}[restoreKind];
   const stillCurrent=()=>dialog.open&&me?.id===owner&&me.active&&systemOwner&&!$("admin").hidden&&$("backupPanel").open;
-  const restore=action(uiText(restoreKind==="business"?"恢复业务数据":"恢复系统配置"),async()=>{
+  const restore=action(uiText(restoreText.button),async()=>{
    if(restoring||restoreBusy||backupBusy||preflightBusy||!stillCurrent())return;
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");dialog.append(status);
    try{
-    if(!await askConfirm(uiText(restoreKind==="business"?"确认整批覆盖当前业务数据？系统会自动保留恢复前的数据，不影响员工账号及系统配置。":"确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。"),"danger"))return;
+    if(!await askConfirm(uiText(restoreText.confirm),"danger"))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
-    const receipt=check(await db.rpc(restoreKind==="business"?"restore_business_backup":"restore_configuration_backup",{backup,expected_current_checksum:restoreKind==="business"?result.current_business_checksum:result.current_configuration_checksum}));
-    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText(restoreKind==="business"?"恢复结果无法确认，请重新检查当前业务数据。":"恢复结果无法确认，请重新检查当前配置。"));
+    const receipt=check(await db.rpc(restoreRpc,{backup,expected_current_checksum:expectedChecksum}));
+    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText(restoreText.unconfirmed));
     if(!stillCurrent())return;
     restore.remove();
-    status.textContent=uiText(restoreKind==="business"?"业务数据已恢复。":"系统配置已恢复。");
+    status.textContent=uiText(restoreText.done);
     try{
      if(restoreKind==="business"){generation=check(await db.rpc("report_generation"));await loadAdmin();await refreshApprovalNotice();}
+     else if(restoreKind==="full"){generation=check(await db.rpc("report_generation"));await loadAdmin();await refreshApprovalNotice();if(stillCurrent()){renderOptions();syncEntryDate();}}
      else{await loadAdmin();if(stillCurrent()){renderOptions();syncEntryDate();}}
-    }catch(error){status.textContent=uiText(restoreKind==="business"?"业务数据已恢复，请刷新页面。":"系统配置已恢复，请刷新页面。");}
+    }catch(error){status.textContent=uiText(restoreText.refresh);}
    }catch(error){
     status.textContent=translateError(error.message);
     // No blind retry after an ambiguous network response. Require a new preflight.
@@ -2708,12 +2722,21 @@ async function assignTasks(business="work") {
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
 let activeRecordAction = "";
+// The disclosure is only useful when it holds an action other than the team
+// reports button, which just points at the page already being shown.
+function hasTeamDisclosureActions(actionKeys) {
+  return actionKeys.some(key => key !== "team");
+}
 function setTeamDisclosure(expanded) {
-  const toggle = $("teamActionToggle"), group = $("recordActionGroup");
-  toggle.hidden = !team;
+  const toggle = $("teamActionToggle"), group = $("recordActionGroup"), bar = $("recordActions");
+  const useful = team && hasTeamDisclosureActions([...bar.querySelectorAll("[data-record-action]")].map(button => button.dataset.recordAction));
+  // Hiding the toggle also hides its approval badge, so only hide it when no
+  // other action (approval included) exists; never touch the badge itself.
+  toggle.hidden = !useful;
   group.classList.toggle("uiDisclosure", team);
-  if (!team) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); $("recordActions").hidden = false; return; }
-  setDisclosure(toggle, $("recordActions"), expanded);
+  if (!team) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); bar.hidden = false; return; }
+  if (!useful) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); bar.hidden = true; return; }
+  setDisclosure(toggle, bar, expanded);
 }
 $("teamActionToggle").onclick = safe(async () => {
   const expanded = $("teamActionToggle").getAttribute("aria-expanded") === "true";
@@ -2764,11 +2787,13 @@ function recordAction(key, label, handler) {
 async function showRecordActions() {
   const bar = $("recordActions");
   bar.replaceChildren();
-  setTeamDisclosure(team && !teamPermission("can_view_team_reports"));
   $("teamActionCount").hidden = true;
+  // Sync the disclosure only after the actions exist, on every exit below, so
+  // a view-only employee does not get an empty "管理功能" disclosure.
   if (!team) {
     if (me.active) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
     bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
+    setTeamDisclosure(false);
     return;
   }
   if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
@@ -2780,6 +2805,7 @@ async function showRecordActions() {
   const manage = teamPermission("can_manage_reports");
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
+    setTeamDisclosure(!teamPermission("can_view_team_reports"));
     return;
   }
   bar.append(recordAction("approval", uiText("报表审批（") + (approvalOwner === me.id ? approvalCount : 0) + "）", () => {
@@ -2788,6 +2814,7 @@ async function showRecordActions() {
   }));
   $("teamActionCount").hidden = !(approvalOwner === me.id && approvalCount);
   if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
+  setTeamDisclosure(!teamPermission("can_view_team_reports"));
   await refreshApprovalNotice();
 }
 function showApprovalPanel() {
