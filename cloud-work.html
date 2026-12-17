@@ -8,7 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/aa-180.png"><link rel="icon" href="/icons/aa-192.png"><link rel="stylesheet" href="/work/install.css"><script type="module" src="/work/install.js"></script>
   <main>
     <header class="pageHeader">
-      <h2 data-system-name>ACF 工作管理系统</h2>
+      <h2 data-system-name>ACF 工作管理系统</h2><p data-unit-name hidden></p>
     <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
     <p id="msg" role="status"></p>
     <p id="startupStatus" role="status">加载中…</p>
@@ -185,6 +185,7 @@
           </div>
           <p id="total"></p>
           <div id="items"></div>
+          <button id="reportMore" type="button" class="secondary" hidden>查看更多</button>
         </div>
       </section>
       <section id="preferences" hidden>
@@ -243,9 +244,29 @@
                 <option value="15">15天</option>
                 <option value="30">30天</option>
                 <option value="">不限制</option>
-              </select></label><button>保存提交期限</button></form></details>
+              </select></label><button>保存提交期限</button></form><form id="systemConfigForm" hidden>
+            <label>时区<select id="cfgTimezone"></select></label>
+            <label>报表每次加载天数<select id="cfgPageDays"><option value="3">3</option><option value="7">7</option><option value="15">15</option><option value="31">31</option></select></label>
+            <label>默认语言<select id="cfgDefaultLanguage"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label>
+            <h4>系统名称</h4>
+            <label>中文<input id="cfgSystemNameZh" required maxlength="80" /></label>
+            <label>English<input id="cfgSystemNameEn" required maxlength="80" /></label>
+            <label>Español<input id="cfgSystemNameEs" required maxlength="80" /></label>
+            <h4>单位名称</h4>
+            <label>中文<input id="cfgUnitNameZh" required maxlength="80" /></label>
+            <label>English<input id="cfgUnitNameEn" required maxlength="80" /></label>
+            <label>Español<input id="cfgUnitNameEs" required maxlength="80" /></label>
+            <h4>日报打印标题</h4>
+            <label>中文<input id="cfgPrintTitleZh" required maxlength="120" /></label>
+            <label>English<input id="cfgPrintTitleEn" required maxlength="120" /></label>
+            <label>Español<input id="cfgPrintTitleEs" required maxlength="120" /></label>
+            <h4>计划打印标题</h4>
+            <label>中文<input id="cfgPlanPrintTitleZh" required maxlength="120" /></label>
+            <label>English<input id="cfgPlanPrintTitleEn" required maxlength="120" /></label>
+            <label>Español<input id="cfgPlanPrintTitleEs" required maxlength="120" /></label>
+            <button>保存系统配置</button></form></details>
         <details name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
-        <details name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">回收站</button></details>
+        <details name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">报表回收站</button><button id="managePlanReports" data-variant="secondary">管理正式计划</button><button id="managePlanRecycle" data-variant="secondary">计划回收站</button></details>
         <details id="backupPanel" name="admin-settings" hidden><summary>备份与恢复</summary>
           <p>备份文件含内部资料，请妥善保管。</p>
           <button type="button" id="backupBusiness" data-variant="secondary">下载业务数据备份</button>
