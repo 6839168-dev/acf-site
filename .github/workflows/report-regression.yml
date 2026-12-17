@@ -99,7 +99,7 @@ jobs:
           node --input-type=module <<'JS'
           const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users/"+process.env.ACF_TEST_OWNER_ID,{
             method:"PUT",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
-            body:JSON.stringify({email:"acf-owner-integration@example.invalid",password:"AcfLocalTest-Old-2026!",email_confirm:true})
+            body:JSON.stringify({email:"acf-owner-integration@example.invalid",password:"AcfLocalTest-Old-2026!",email_confirm:true,app_metadata:{acf_auth_address:"acf-owner-integration@example.invalid",acf_account:"acf-owner-integration@example.invalid",acf_account_actor:process.env.ACF_TEST_OWNER_ID}})
           });
           if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
           JS
