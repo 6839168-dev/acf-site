@@ -1,3 +1,68 @@
+-- Validate report records without rewriting historical names or enforcing today's submission deadline.
+create function acf_private.validate_backup_work_item(item jsonb)
+returns void language plpgsql immutable set search_path='' as $work_item$
+declare hours numeric; k text;
+begin
+ if jsonb_typeof(item) is distinct from 'object' then raise exception '备份数据结构无效';end if;
+ foreach k in array array['shift','job','status'] loop
+  if jsonb_typeof(item->k) is distinct from 'string' or length(btrim(item->>k))=0 then raise exception '备份数据结构无效';end if;
+ end loop;
+ if item->>'status' not in ('完成','未完成') or jsonb_typeof(item->'hours') is distinct from 'number' then raise exception '备份数据结构无效';end if;
+ hours:=(item->>'hours')::numeric;
+ if hours<0.01 or hours>24 or hours<>round(hours,2) then raise exception '备份数据结构无效';end if;
+ foreach k in array array['area','line','note'] loop
+  if item ? k and jsonb_typeof(item->k) not in ('string','null') then raise exception '备份数据结构无效';end if;
+ end loop;
+ if item ? 'item_id' and jsonb_typeof(item->'item_id') is distinct from 'null' then
+  if jsonb_typeof(item->'item_id') is distinct from 'string' then raise exception '备份数据结构无效';end if;
+  perform (item->>'item_id')::uuid;
+ end if;
+exception when data_exception then raise exception '备份数据结构无效';
+end $work_item$;
+revoke all on function acf_private.validate_backup_work_item(jsonb) from public,anon,authenticated;
+
+create function acf_private.validate_backup_work_items(items jsonb)
+returns void language plpgsql immutable set search_path='' as $work_items$
+declare item jsonb;
+begin
+ if jsonb_typeof(items) is distinct from 'array' then raise exception '备份数据结构无效';end if;
+ for item in select value from jsonb_array_elements(items) loop
+  perform acf_private.validate_backup_work_item(item);
+ end loop;
+end $work_items$;
+revoke all on function acf_private.validate_backup_work_items(jsonb) from public,anon,authenticated;
+
+create function acf_private.validate_backup_reports(business jsonb)
+returns void language plpgsql stable set search_path='' as $reports$
+declare item jsonb; k text; d public.work_drafts%rowtype; v public.report_versions%rowtype; q public.report_requests%rowtype;
+begin
+ foreach k in array array['work_drafts','report_versions','report_requests'] loop
+  for item in select value from jsonb_array_elements(business->k) loop
+   if jsonb_typeof(item->'user_id') is distinct from 'string'
+    or jsonb_typeof(item->'work_date') is distinct from 'string'
+    or item->>'work_date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception '备份数据结构无效';end if;
+   if k='work_drafts' then
+    d:=jsonb_populate_record(null::public.work_drafts,item);
+    if d.id is null or d.user_id is null or d.work_date is null or d.change_token is null or d.created_at is null then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_work_item(item);
+   elsif k='report_versions' then
+    v:=jsonb_populate_record(null::public.report_versions,item);
+    if v.user_id is null or v.work_date is null or v.revision is null or v.revision<1
+     or jsonb_typeof(item->'revision') is distinct from 'number' or v.recorded_at is null or v.effective_submitted_at is null then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_work_items(v.items);
+   else
+    q:=jsonb_populate_record(null::public.report_requests,item);
+    if q.id is null or q.user_id is null or q.work_date is null or q.base_revision is null or q.base_revision<0
+     or jsonb_typeof(item->'base_revision') is distinct from 'number'
+     or q.status is null or q.status not in ('pending','approved','returned','cancelled') then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_work_items(q.items);
+   end if;
+  end loop;
+ end loop;
+exception when data_exception then raise exception '备份数据结构无效';
+end $reports$;
+revoke all on function acf_private.validate_backup_reports(jsonb) from public,anon,authenticated;
+
 create function acf_private.validate_backup_plan_items(items jsonb)
 returns void language plpgsql immutable set search_path='' as $items$
 begin
@@ -124,6 +189,7 @@ begin
   select jsonb_object_agg(key,jsonb_array_length(value)) into current_counts from jsonb_each(expected);
   if kind='business' and backup->'counts' is distinct from counts then raise exception '备份记录数量不匹配';end if;
   perform acf_private.validate_backup_plans(business);
+  perform acf_private.validate_backup_reports(business);
   -- Every record owner must resolve to a current employee. Historical actor IDs are separate.
   select count(distinct owners.id) into missing_users from (
    select coalesce(item->>'user_id',item->>'employee',item->>'reviewer_id') id

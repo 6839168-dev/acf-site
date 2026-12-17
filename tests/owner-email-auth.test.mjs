@@ -256,6 +256,18 @@ for(const [section,field,value] of [
  invalid.data[section][0][field]=value;
  await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
 }
+// Work report checks use real exported drafts and versions.
+for(const [section,field,value] of [
+ ["work_drafts","hours",0],["work_drafts","hours",24.01],["work_drafts","hours",0.001],
+ ["work_drafts","hours","1.5"],["work_drafts","job",""],["work_drafts","status","unknown"],
+ ["work_drafts","work_date","2026-02-30"],["work_drafts","change_token",null],
+ ["report_versions","revision",0],["report_versions","items",[{shift:"日班",job:"test",hours:-1,status:"完成"}]]
+]){
+ const invalid=structuredClone(backupData);
+ assert.ok(invalid.data[section].length,"Missing fixture for "+section);
+ invalid.data[section][0][field]=value;
+ await expectPreviewError(rechecksum(invalid),"备份数据结构无效");
+}
 const orphan=structuredClone(backupData);orphan.data.plan_drafts[0].user_id="00000000-0000-4000-8000-000000000001";
 const orphanPreview=await previewRestore(token,rechecksum(orphan));
 assert.ok(orphanPreview.ok,"Missing employee preview must identify impact");
