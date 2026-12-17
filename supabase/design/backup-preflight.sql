@@ -255,7 +255,7 @@ revoke all on function acf_private.validate_backup_plans(jsonb) from public,anon
 -- This function is read-only and cannot be called by application clients.
 create function acf_private.validate_backup_configuration(configuration jsonb)
 returns void language plpgsql stable set search_path='' as $validate$
-declare k text; days numeric;
+declare k text; days numeric; constraint_row record; candidate public.system_settings%rowtype; passes boolean;
 begin
  if jsonb_typeof(configuration->'factory_timezone') is distinct from 'string'
  or not exists(select 1 from pg_catalog.pg_timezone_names where name=configuration->>'factory_timezone') then
@@ -276,6 +276,21 @@ begin
     group by label having count(*)>1)
   then raise exception '备份数据结构无效';end if;
  end loop;
+ -- Evaluate the actual table CHECK constraints against the proposed complete row
+ -- without writing anything. Current non-exported fields remain unchanged.
+ select * into strict candidate from public.system_settings where id=1;
+ candidate:=jsonb_populate_record(candidate,configuration);
+ for constraint_row in select c.conname,pg_catalog.pg_get_expr(c.conbin,c.conrelid) as expression
+  from pg_catalog.pg_constraint c where c.conrelid='public.system_settings'::regclass and c.contype='c'
+ loop
+  execute format('select (%s) is not false from (select ($1::public.system_settings).*) s',constraint_row.expression)
+   into passes using candidate;
+  if passes is distinct from true then
+   if constraint_row.conname='system_settings_factory_timezone_check' then raise exception '备份时区无效';end if;
+   raise exception '备份数据结构无效';
+  end if;
+ end loop;
+exception when data_exception then raise exception '备份数据结构无效';
 end $validate$;
 revoke all on function acf_private.validate_backup_configuration(jsonb) from public,anon,authenticated;
 

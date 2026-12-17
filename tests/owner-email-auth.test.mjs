@@ -339,7 +339,13 @@ const restoreConfig=(tok,backup,expected)=>request("/rest/v1/rpc/restore_configu
 const originalConfig=configurationBefore.data;
 const modifiedConfig=structuredClone(originalConfig);
 modifiedConfig.data.submission_deadline_days=originalConfig.data.submission_deadline_days===7?5:7;
-modifiedConfig.data.factory_timezone=originalConfig.data.factory_timezone==="UTC"?"America/New_York":"UTC";
+// The existing factory timezone CHECK may permit only the configured zone.
+ // Keep the successful fixture compatible; exercise disallowed UTC separately.
+const utcConfig=structuredClone(originalConfig);utcConfig.data.factory_timezone="UTC";
+await expectPreviewError(rechecksum(utcConfig),"备份时区无效");
+assert.equal((await restoreConfig(token,rechecksum(utcConfig),originalConfig.checksum)).status,400);
+modifiedConfig.data.quick_words=[...originalConfig.data.quick_words];
+if(modifiedConfig.data.quick_words.length>1)modifiedConfig.data.quick_words.reverse();
 const desiredConfig=rechecksum(modifiedConfig);
 const configPreview=await previewRestore(token,desiredConfig);
 assert.ok(configPreview.ok);
