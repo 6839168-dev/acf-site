@@ -8,9 +8,10 @@
   <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icons/aa-180.png"><link rel="icon" href="/icons/aa-192.png"><link rel="stylesheet" href="/work/install.css"><script type="module" src="/work/install.js"></script>
   <main>
     <header class="pageHeader">
-      <h2 data-system-name>ACF 工作管理系统</h2>
+      <h2 data-system-name>ACF 工作管理系统</h2><p data-unit-name hidden></p>
     <label class="interfaceLanguage"><span>切换语言</span> <select id="interfaceLanguage" aria-label="Language / Idioma / 语言"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label><button id="installApp" type="button" hidden><span aria-hidden="true">↓</span> <span>添加到桌面</span></button></header>
     <p id="msg" role="status"></p>
+    <p id="startupStatus" role="status">加载中…</p>
     <section id="login" hidden>
       <h3>员工登录</h3>
       <form id="loginForm">
@@ -81,6 +82,8 @@
         <button id="entryTab">工作录入</button
         ><button id="recordsTab">我的记录</button
         ><button id="teamTab" hidden>团队报表</button
+        ><button id="arrangementsTab">工作安排</button
+        ><button id="noticesTab">通知公告</button
         ><button id="adminTab" hidden>后台管理</button>
       </nav>
       <div id="pendingNotice" hidden></div>
@@ -182,18 +185,23 @@
           </div>
           <p id="total"></p>
           <div id="items"></div>
+          <button id="reportMore" type="button" class="secondary" hidden>查看更多</button>
         </div>
       </section>
       <section id="preferences" hidden>
         <h3>个人设置</h3>
         <div id="personalIdentity"></div>
-        <form id="prefForm">
+        <form id="prefForm"><details name="personal-settings"><summary>常规设置</summary>
           <label
             >默认班次<select id="defaultShift">
               <option>日班</option>
               <option>夜班</option>
             </select></label
-          ><label
+           ><div id="navigationPreferences" hidden>
+            <h4>功能显示</h4>
+            <label class="navigationChoice"><input type="checkbox" id="showPersonalFunctions" /> <span>显示个人工作及计划功能</span></label>
+            <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
+          </div></details><details name="personal-settings"><summary>个人快捷词</summary><label
             >快捷词模式<select id="wordMode">
               <option value="default">使用系统默认</option>
               <option value="custom">个人自定义</option>
@@ -204,22 +212,16 @@
             ></textarea></label
           ><button type="button" id="copyWords" data-variant="neutral" class="secondary">
             复制系统默认词</button
-          ><div id="navigationPreferences" hidden>
-            <h4>功能显示</h4>
-            <label class="navigationChoice"><input type="checkbox" id="showWorkEntry" checked /> <span>显示工作录入</span></label>
-            <label class="navigationChoice"><input type="checkbox" id="showMyRecords" checked /> <span>显示我的记录</span></label>
-            <p>仅影响个人界面显示，不影响账号权限及已保存的工作记录。</p>
-          </div><button>保存个人设置</button>
-        </form>
+           ></details><button>保存个人设置</button></form>
         <button id="changePassword" class="secondary">修改密码</button>
+        <details id="ownerEmailPanel" name="personal-settings" hidden><summary>更换邮箱</summary><form id="ownerEmailForm"></form></details>
         <div class="personalActions">
           <a href="/">返回首页</a>
           <button id="logout" type="button">退出登录</button>
         </div>
       </section>
       <section id="admin" hidden>
-        <details id="employeeManagement"><summary>员工管理</summary><details id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
-            <label id="creationTeamLabel" hidden>所属领导<select id="creationTeam"></select></label>
+        <details id="employeeManagement" name="admin-settings"><summary>员工管理</summary><details id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
             <label>姓名<input id="newName" required /></label
             ><label>登录账号<input id="newEmail" type="text" required autocapitalize="none" spellcheck="false" /></label
             ><label
@@ -231,8 +233,8 @@
                 autocomplete="new-password" /></label
             ><button>创建账号</button>
           </form></details><div id="users"></div><div id="scopedEmployees" hidden></div></details>
-        <details id="defaultPermissions"><summary>默认权限设置</summary><details id="permissionTemplates" hidden></details></details>
-        <details><summary>系统设置</summary><form id="systemForm">            <label
+
+        <details name="admin-settings"><summary>系统设置</summary><form id="systemForm">            <label
               >报表提交期限<select id="deadline">
                 <option value="1">仅当天</option>
                 <option value="2">2天</option>
@@ -242,10 +244,40 @@
                 <option value="15">15天</option>
                 <option value="30">30天</option>
                 <option value="">不限制</option>
-              </select></label><button>保存提交期限</button></form></details>
-        <details><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
-        <details><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">回收站</button></details>
-        <details><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
+              </select></label><button>保存提交期限</button></form><form id="systemConfigForm" hidden>
+            <label>时区<select id="cfgTimezone"></select></label>
+            <label>报表每次加载天数<select id="cfgPageDays"><option value="3">3</option><option value="7">7</option><option value="15">15</option><option value="31">31</option></select></label>
+            <label>默认语言<select id="cfgDefaultLanguage"><option value="zh-CN">中文</option><option value="en">English</option><option value="es">Español</option></select></label>
+            <h4>系统名称</h4>
+            <label>中文<input id="cfgSystemNameZh" required maxlength="80" /></label>
+            <label>English<input id="cfgSystemNameEn" required maxlength="80" /></label>
+            <label>Español<input id="cfgSystemNameEs" required maxlength="80" /></label>
+            <h4>单位名称</h4>
+            <label>中文<input id="cfgUnitNameZh" required maxlength="80" /></label>
+            <label>English<input id="cfgUnitNameEn" required maxlength="80" /></label>
+            <label>Español<input id="cfgUnitNameEs" required maxlength="80" /></label>
+            <h4>日报打印标题</h4>
+            <label>中文<input id="cfgPrintTitleZh" required maxlength="120" /></label>
+            <label>English<input id="cfgPrintTitleEn" required maxlength="120" /></label>
+            <label>Español<input id="cfgPrintTitleEs" required maxlength="120" /></label>
+            <h4>计划打印标题</h4>
+            <label>中文<input id="cfgPlanPrintTitleZh" required maxlength="120" /></label>
+            <label>English<input id="cfgPlanPrintTitleEn" required maxlength="120" /></label>
+            <label>Español<input id="cfgPlanPrintTitleEs" required maxlength="120" /></label>
+            <button>保存系统配置</button></form></details>
+        <details name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
+        <details name="admin-settings"><summary>报表管理</summary><button id="manageReports" data-variant="secondary">管理正式报表</button><button id="manageRecycle" data-variant="secondary">报表回收站</button><button id="managePlanReports" data-variant="secondary">管理正式计划</button><button id="managePlanRecycle" data-variant="secondary">计划回收站</button></details>
+        <details id="backupPanel" name="admin-settings" hidden><summary>备份与恢复</summary>
+          <p>备份文件含内部资料，请妥善保管。</p>
+          <button type="button" id="backupBusiness" data-variant="secondary">下载业务数据备份</button>
+          <button type="button" id="backupConfiguration" data-variant="secondary">下载系统配置备份</button>
+          <button type="button" id="backupFull" data-variant="secondary">下载完整系统备份</button>
+          <h4>恢复文件检查</h4>
+          <input id="backupFile" type="file" accept=".json,application/json" hidden>
+          <button type="button" id="backupChoose" data-variant="secondary">选择备份文件</button>
+          <p>选择文件后自动检查，业务、系统配置与完整系统备份支持确认恢复。</p>
+        </details>
+        <details name="admin-settings"><summary>数据管理</summary><button id="manageClear" data-variant="danger">按范围清理报表</button><button id="catalogCleanup" data-variant="danger">清理关联测试资料</button><form id="cleanupForm" hidden>
 <label>员工<select id="cleanupEmployee" required></select></label><label>日期<input id="cleanupDay" type="date" required></label>
 <label>资料类型<select id="cleanupKind"><option value="area">工序</option><option value="line">线号</option></select></label>
 <label>完整资料名称<input id="cleanupValue" required></label><button>预览影响范围</button></form><button id="manageReset" data-variant="danger" hidden>重置报表系统</button></details>

@@ -11,20 +11,41 @@ export function addDays(date, count) {
 export function isOverdue(date, today, limit) {
   return limit !== null && (Date.parse(today) - Date.parse(date)) / DAY_MS >= limit;
 }
-export function periodBounds(type, date) {
-  if (type === "day") return {start:date,end:date};
-  if (type === "week") {
-    const weekday = new Date(date+"T00:00:00Z").getUTCDay();
-    const start = addDays(date,-((weekday+6)%7));
-    return {start,end:addDays(start,6)};
-  }
-  if (type === "month") {
-    const [year,month] = date.split("-").map(Number);
-    return {start:date.slice(0,7)+"-01",end:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)};
-  }
-  throw new RangeError("Unknown period type");
+// Explicit inclusive date ranges, shared by plans and future arrangements.
+export function planRange(start, end) {
+  const valid = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString().slice(0,10) === value;
+  if (!valid(start)) throw new RangeError("Invalid start date");
+  if (!valid(end) || end < start) throw new RangeError("Invalid date range");
+  return {start,end};
 }
-export function defaultPeriod(type, today) {
-  const current = periodBounds(type,today);
-  return periodBounds(type,addDays(current.end,1));
+export function planRangeDays(range) {
+  const bounds = planRange(range.start,range.end);
+  return (Date.parse(bounds.end)-Date.parse(bounds.start))/DAY_MS+1;
+}
+export function planRangesOverlap(a,b) {
+  const left=planRange(a.start,a.end), right=planRange(b.start,b.end);
+  return left.start<=right.end && right.start<=left.end;
+}
+
+
+// Final work-plan model: a single inclusive civil-date range.
+export function workPlanRange(start,end) {
+  return planRange(start,end);
+}
+export function defaultWorkPlanRange(today) {
+  const tomorrow=addDays(today,1);
+  return workPlanRange(tomorrow,tomorrow);
+}
+export function isWorkPlanOverdue(start,end,today) {
+  return workPlanRange(start,end).end<today;
+}
+
+// Shared calendar month bounds for work reports and plan queries.
+export function monthRange(month) {
+  if(typeof month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new RangeError("Invalid month");
+  const start=month+"-01";
+  const next=new Date(start+"T00:00:00Z");
+  next.setUTCMonth(next.getUTCMonth()+1);
+  return planRange(start,addDays(next.toISOString().slice(0,10),-1));
 }

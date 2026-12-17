@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const config=JSON.parse(readFileSync("vercel.json","utf8"));
+const cache=source=>config.headers.find(rule=>rule.source===source)?.headers.find(h=>h.key==="Cache-Control")?.value;
+for(const source of ["/","/(.*\\.html)","/manifest.webmanifest"])assert.equal(cache(source),"no-cache, must-revalidate");
+assert.equal(cache("/work/:path((?!vendor/).*)"),"public, max-age=0, must-revalidate");
+assert.equal(cache("/icons/:path*"),"public, max-age=0, must-revalidate");
+assert.equal(cache("/work/vendor/supabase-2.49.4.js"),"public, max-age=31536000, immutable");
+assert.equal(config.headers.filter(rule=>rule.headers.some(h=>h.value.includes("immutable"))).length,1);
+assert.equal(config.git.deploymentEnabled.main,true);
+assert.equal(config.git.deploymentEnabled["**"],false);
+assert.ok(!config.headers.some(rule=>rule.source==="/:path*"||rule.source==="/(.*)"));
+console.log("Static cache policy regression passed; only pinned SDK is immutable.");

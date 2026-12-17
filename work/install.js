@@ -45,7 +45,8 @@ button.onclick = async () => {
     help = document.createElement("p");
     help.id = "installInstructions";
     help.setAttribute("role", "status");
-    button.closest("header").after(help);
+    // The home page has no <header> around the button; fall back to the button itself.
+    (button.closest("header") ?? button).after(help);
   }
   help.textContent = uiText(instructions());
   help.scrollIntoView({block:"nearest"});

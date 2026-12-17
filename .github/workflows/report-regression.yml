@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, work-management-permissions]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: 2.72.7
+          # Pin a release after supabase/cli#4721 (hybrid JWT verification).
+          version: 2.90.0
+      - name: Build local Supabase browser SDK
+        run: node scripts/vendor-supabase.mjs
+      - name: Verify local Supabase SDK in Chrome
+        run: node tests/supabase-browser.test.mjs
+      - name: Measure isolated browser startup and report rendering
+        run: node tests/browser-performance.test.mjs
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
@@ -24,8 +31,31 @@ jobs:
           node tests/dates.test.mjs
           node tests/brand.test.mjs
           node tests/permissions.test.mjs
+          node tests/owner-email-ui.test.mjs
+          node tests/backup-ui.test.mjs
+          node tests/static-cache.test.mjs
+          node tests/render-batches.test.mjs
+          node tests/team-disclosure.test.mjs
+          node tests/install-recovery.test.mjs
+          node tests/arrangements-notices.test.mjs
+          node tests/plan-export.test.mjs
+          node tests/plan-recycle-ui.test.mjs
+          node tests/report-pagination-config.test.mjs
       - name: Start isolated database
+        # The 20261217 migrations replace the old system wholesale (batch 0
+        # clears legacy accounts/data). supabase db start would apply them
+        # immediately, before the legacy SQL regressions below have run on
+        # the old schema they were written for. Stash the new migrations,
+        # start on the old schema, then apply each batch explicitly and run
+        # that batch's design tests against it. The Auth integration step
+        # at the end restores the files and verifies that a fresh
+        # supabase start applies old + new migrations automatically.
         run: |
+          mkdir -p /tmp/acf-new-migrations
+          for f in supabase/migrations/20261217*.sql; do
+            if [ -e "$f" ]; then mv "$f" /tmp/acf-new-migrations/; fi
+          done
+          ls /tmp/acf-new-migrations
           supabase init
           supabase db start
       - name: Run SQL regressions
@@ -34,3 +64,81 @@ jobs:
             echo "Running $test"
             psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "$test"
           done
+      - name: Apply migration batches 0-1 (clear legacy data, permission cutover)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217010000_clear_legacy_data.sql -f /tmp/acf-new-migrations/20261217020000_operation_permission_cutover.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql -f supabase/design/operation-actors-test.sql
+
+      - name: Apply migration batch 2 (work and plan system)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-employee-data-test.sql
+
+      - name: Apply migration batch 3 (sole owner, owner email, publications)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217040000_owner_and_publications.sql -f supabase/design/sole-owner-test.sql -f supabase/design/owner-email-change-test.sql -f supabase/design/arrangements-notices-test.sql
+
+      - name: Apply migration batch 4 (configuration and backup)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217050000_configuration_and_backup.sql -f supabase/design/report-pagination-config-test.sql -f supabase/design/backup-publications-test.sql
+
+      - name: Restore migration files for fresh-start verification
+        run: |
+          mv /tmp/acf-new-migrations/*.sql supabase/migrations/
+          ls supabase/migrations/20261217*.sql
+
+      - name: Real local owner email Auth integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase stop --no-backup
+          supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
+          eval "$(supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
+          export ACF_TEST_ANON_KEY="$ANON_KEY" ACF_TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          # Create the fixture with Auth itself so instance_id, identity and
+          # password metadata are initialized by GoTrue, not guessed in SQL.
+          export ACF_TEST_OWNER_ID="$(node --input-type=module <<'JS'
+          const internalEmail="acf-owner-integration".padEnd(64,"0").replace(/[^a-f0-9]/g,"a")+"@login.acf.invalid";
+          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users",{
+            method:"POST",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
+            body:JSON.stringify({email:internalEmail,password:"AcfLocalTest-Old-2026!",email_confirm:true})
+          });
+          if(!response.ok)throw Error("Local Auth fixture creation failed: "+response.status+" "+await response.text());
+          const user=await response.json();
+          if(!/^[0-9a-f-]{36}$/i.test(user.id??""))throw Error("Missing local Auth fixture ID");
+          process.stdout.write(user.id);
+          JS
+          )"
+          test -n "$ACF_TEST_OWNER_ID"
+          # First-administrator bootstrap in the migrated schema:
+          # profile (non-admin) -> set is_admin with the sole-admin guard
+          # briefly disabled -> register system_owner. Binding first would
+          # make protect_system_owner reject the is_admin update, and a
+          # direct is_admin insert is rejected by guard_sole_admin_profile.
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v owner_id="$ACF_TEST_OWNER_ID" <<'SQL'
+          insert into public.profiles(id,display_name) values (:'owner_id','Integration owner');
+          alter table public.profiles disable trigger guard_sole_admin_profile;
+          update public.profiles set is_admin=true where id=:'owner_id';
+          alter table public.profiles enable trigger guard_sole_admin_profile;
+          insert into acf_private.system_owner(user_id) values (:'owner_id');
+          SQL
+          node --input-type=module <<'JS'
+          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users/"+process.env.ACF_TEST_OWNER_ID,{
+            method:"PUT",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
+            body:JSON.stringify({email:"acf-owner-integration@example.invalid",password:"AcfLocalTest-Old-2026!",email_confirm:true,app_metadata:{acf_auth_address:"acf-owner-integration@example.invalid",acf_account:"acf-owner-integration@example.invalid",acf_account_actor:process.env.ACF_TEST_OWNER_ID}})
+          });
+          if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
+          JS
+          # No design files are installed here: supabase start above applied
+          # every migration in supabase/migrations (old + 20261217 batches)
+          # to the fresh database, exactly as a production deploy would.
+          supabase functions serve change-owner-email > /tmp/acf-owner-edge.log 2>&1 &
+          EDGE_PID=$!
+          trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/change-owner-email >/dev/null; then break; fi
+            if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
+            sleep 2
+          done
+          if ! node tests/owner-email-auth.test.mjs; then
+            tail -60 /tmp/acf-owner-edge.log
+            exit 1
+          fi

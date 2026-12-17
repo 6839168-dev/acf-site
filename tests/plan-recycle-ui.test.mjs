@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const read = name => readFile(new URL("../" + name, import.meta.url), "utf8");
+const [html, app, management, source] = await Promise.all(
+  ["cloud-work.html", "work/app.js", "work/management.js", "work/messages.js"].map(read));
+const {messages} = await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+
+// Admin and record-action entries for plan management and the plan bin.
+for (const id of ["managePlanReports", "managePlanRecycle"])
+  assert.match(html, new RegExp('id="' + id + '"'));
+assert.match(app, /openManagement\("planRecycle"\)/);
+assert.match(app, /openManagement\("openPlans"\)/);
+assert.match(app, /uiText\("计划回收站"\)/);
+assert.match(app, /uiText\("报表回收站"\)/);
+// Management panels reuse the shared selection controls and the confirm
+// dialog (top-right close) instead of building a second recycle UI.
+assert.match(management, /confirmDialog\(title,description/);
+for (const rpc of ["manageable_plan_versions", "delete_plan_reports",
+  "restore_plan_reports", "restore_current_plan", "purge_plan_reports",
+  "purgeable_plan_recycle_entries"])
+  assert.match(management, new RegExp('"' + rpc + '"'), rpc);
+assert.match(management, /from\("plan_recycle_bin"\)/);
+assert.match(management, /add\("计划回收站",planRecycle,"planRecycle"\)/);
+assert.match(management, /plan_delete_item: uiText\("删除计划明细"\)/);
+// Plan Excel export entry points fetch every page before building.
+assert.match(app, /db\.rpc\("exportable_plan_versions"/);
+assert.match(app, /page_size: 200, page_offset: offset/);
+assert.match(app, /import\("\.\/export\.js"\)/);
+assert.match(app,/plan_print_title_zh/);
+assert.match(app,/planXlsx\(records, \{title: planTitle \|\| undefined, locale: language\}\)/);
+assert.match(app, /teamPlanExport\.hidden=teamPlanShare\.hidden=!teamPermission\("can_export_reports"\)/);
+// Backup preview labels cover the expanded sections.
+for (const key of ["plan_recycle_bin", "publication_drafts", "publications",
+  "publication_versions", "publication_recipients", "publication_reads",
+  "publication_hides", "publication_audit"])
+  assert.match(app, new RegExp(key + ':"'), key);
+// Every new management label is translated.
+const labels = new Set();
+for (const match of management.matchAll(/uiText\("([^"\n]*[\u4e00-\u9fff][^"\n]*)"\)/g))
+  labels.add(match[1]);
+for (const key of labels) {
+  const value = messages[key];
+  assert.ok(Array.isArray(value) && value.length === 2, "Missing translation: " + key);
+  for (const item of value)
+    assert.ok(typeof item === "string" && item.trim() && !/[\u4e00-\u9fff]/.test(item),
+      "Invalid translation: " + key);
+}
+console.log("Plan recycle UI entries, shared dialog and localization passed");
