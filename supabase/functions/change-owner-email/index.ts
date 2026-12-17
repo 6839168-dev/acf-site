@@ -53,6 +53,9 @@ Deno.serve(async req=>{
       if(again.error||again.data!==true)return reply({error:"没有权限或登录已失效"},403);
       const current=await admin.auth.admin.getUserById(user.id);
       if(current.error||current.data.user?.email?.toLowerCase()!==oldEmail)return reply({error:"账号已变化，请重新登录"},409);
+      const available=await admin.rpc("acf_owner_email_available",{p_owner:user.id,p_session:sid,p_email:newEmail});
+      if(available.error)return reply({error:"暂时无法更换邮箱，请联系管理员"},503);
+      if(available.data!==true)return reply({error:"更换失败，请检查邮箱是否已使用或密码是否符合要求"},400);
       writeStarted=true;
       const changed=await admin.auth.admin.updateUserById(user.id,{email:newEmail,password:b.newPassword,email_confirm:true,app_metadata:{acf_auth_address:newEmail,acf_account:newEmail,acf_account_actor:user.id}});
       if(changed.error){
