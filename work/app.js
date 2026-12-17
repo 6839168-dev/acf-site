@@ -550,6 +550,7 @@ let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
   const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
+  if(ownerEmailBusy){event.preventDefault();event.stopImmediatePropagation();return;}
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   if(!hasUnsavedSettings()&&!dirtyPlan&&!planSave.disabled)return;
   event.preventDefault();
@@ -572,6 +573,7 @@ document.addEventListener("click",async event=>{
     $("wordMode").value=prefs.quick_words===null?"default":"custom";
     $("customWords").value=(prefs.quick_words ?? settings.quick_words).join("\n");
     wordMode();
+    clearOwnerEmailForm();ownerEmailPanel.open=false;
     settingsNavigationReplay=true;
     try { target.click(); } finally { settingsNavigationReplay=false; }
   } catch(error) { msg(translateError(error.message)); }
@@ -1559,7 +1561,7 @@ $("newEmployee").onsubmit = safe(async () => {
 });
 $("changePassword").onclick = safe(async () => {
   if(ownerEmailBusy)return;
-  $("ownerEmailPanel").open=false;
+  clearOwnerEmailForm();$("ownerEmailPanel").open=false;
   const dialog=node("dialog"), form=node("form");
   dialog.className="managementDialog passwordDialog";
   form.append(node("h3",uiText("修改密码")));
@@ -1644,6 +1646,10 @@ function clearOwnerEmailForm(){
   field.type="password";field.nextElementSibling.textContent=uiText("显示密码");
  }
 }
+$("preferences").addEventListener("click",event=>{
+ const summary=event.target.closest("summary");
+ if(ownerEmailBusy&&(summary||event.target.closest(".personalActions a,#changePassword,#prefForm button"))){event.preventDefault();event.stopImmediatePropagation();}
+},true);
 ownerEmailPanel.addEventListener("toggle",()=>{
  if(ownerEmailPanel.open){
   if(!systemOwner){ownerEmailPanel.open=false;return;}
@@ -1670,6 +1676,7 @@ ownerEmailForm.onsubmit=async event=>{
   clearOwnerEmailForm();
   // Revocation happens on the server; local sign-out removes cached credentials.
   await db.auth.signOut({scope:"local"}).catch(()=>{});
+  ownerEmailBusy=false;ownerEmailPanel.open=false;
   window.alert(uiText("邮箱及密码已更换，请重新登录。"));
   location.reload();
  }catch(e){ownerEmailError.textContent=errorText(e.message)||uiText("操作失败，请检查输入或重新登录");}
