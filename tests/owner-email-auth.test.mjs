@@ -655,8 +655,8 @@ assert.deepEqual(appendedIdentity.filter(row=>row.field!=="login_account").map(r
  [employee.user.id,"display_name","Renamed employee","Integration employee"]
 ].sort(),"Unexpected identity audit additions");
 // Retired-employee preflight: after the employee's login account is deleted,
-// older backups must report the block in preview (business and full), not
-// only fail inside restore after confirmation.
+// older full backups must report the block in preview, while business
+// backups restore records under the historical identity (no login revival).
 sql(`update public.profiles set active=false,retired_at=now() where id='${employee.user.id}'`);
 const retiredFullPreview=await previewRestore(fresh.data.access_token,fullBefore.data);
 assert.ok(retiredFullPreview.ok,"Retired-employee full preview failed: "+JSON.stringify(retiredFullPreview.data));
@@ -669,14 +669,15 @@ const retiredBusinessPreview=await previewRestore(fresh.data.access_token,rechec
 assert.ok(retiredBusinessPreview.ok,"Retired-employee business preview failed: "+JSON.stringify(retiredBusinessPreview.data));
 assert.equal(retiredBusinessPreview.data.missing_current_employees,0);
 assert.equal(retiredBusinessPreview.data.retired_current_employees,1);
-assert.equal(retiredBusinessPreview.data.restore_enabled,false);
+assert.equal(retiredBusinessPreview.data.restore_enabled,true);
 // Direct restore calls stay rejected server-side even without the UI.
 const retiredFullRestore=await restoreFull(fresh.data.access_token,fullBefore.data,retiredFullPreview.data.current_full_checksum);
 assert.equal(retiredFullRestore.status,400,"Retired-employee full restore allowed");
 assert.equal(retiredFullRestore.data?.message,"备份员工已注销登录账号，无法恢复其身份");
 const retiredBusinessRestore=await restoreBusiness(fresh.data.access_token,rechecksum(retiredBusiness),retiredBusinessPreview.data.current_business_checksum);
-assert.equal(retiredBusinessRestore.status,400,"Retired-employee business restore allowed");
-assert.equal(retiredBusinessRestore.data?.message,"备份含已注销登录账号的员工，无法恢复业务数据");
+assert.ok(retiredBusinessRestore.ok&&retiredBusinessRestore.data.restored===true,"Retired-employee business restore failed: "+JSON.stringify(retiredBusinessRestore.data));
+assert.equal(sql(`select user_id from public.plan_drafts where id='${retiredBusiness.data.plan_drafts[0].id}'`),employee.user.id,"Retired-employee business record not restored under historical identity");
+assert.equal(sql(`select active::text||'|'||(retired_at is not null)::text from public.profiles where id='${employee.user.id}'`),"false|true","Business restore revived retired login");
 // A backup exported after the retirement records the retired state and
 // remains restorable in preflight.
 const afterRetireFull=(await exportFull(fresh.data.access_token)).data;
@@ -684,6 +685,6 @@ const afterRetirePreview=await previewRestore(fresh.data.access_token,afterRetir
 assert.ok(afterRetirePreview.ok,"Post-retirement full preview failed: "+JSON.stringify(afterRetirePreview.data));
 assert.equal(afterRetirePreview.data.retired_current_employees,0);
 assert.equal(afterRetirePreview.data.restore_enabled,true);
-console.log("Retired-employee backup preflight blocks business and full restore");
+console.log("Retired-employee business restore keeps history without login; full restore blocked");
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
