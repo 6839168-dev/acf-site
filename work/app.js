@@ -104,16 +104,12 @@ function renderOptions() {
 }
 
 async function loadSettings() {
-  settings = check(
-    await db.from("system_settings").select("*").eq("id", 1).single(),
-  );
-  prefs = check(
-    await db
-      .from("user_preferences")
-      .select("*")
-      .eq("user_id", me.id)
-      .maybeSingle(),
-  ) || { default_shift: "日班", quick_words: null };
+  const [systemResult,preferencesResult]=await Promise.all([
+    db.from("system_settings").select("*").eq("id",1).single(),
+    db.from("user_preferences").select("*").eq("user_id",me.id).maybeSingle()
+  ]);
+  settings=check(systemResult);
+  prefs=check(preferencesResult)||{default_shift:"日班",quick_words:null};
   renderOptions();
 }
 const words = (id, max) => {
@@ -667,8 +663,13 @@ async function init() {
     await db.auth.signOut();
     throw Error(uiText("账号尚未授权或已停用，请联系管理员"));
   }
-  generation = check(await db.rpc("report_generation"));
-  const owner = systemOwner = check(await db.rpc("is_system_owner"));
+  // Identity is verified above; keep all authorization reads fresh.
+  const [generationResult,ownerResult,capabilityResult]=await Promise.all([
+    db.rpc("report_generation"),db.rpc("is_system_owner"),db.rpc("my_report_capabilities"),loadSettings()
+  ]);
+  generation=check(generationResult);
+  const owner=systemOwner=check(ownerResult);
+  reportCapabilities=check(capabilityResult);
   $("manageReset").hidden = !owner;
   $("backupPanel").hidden = !owner;
   if(!owner)$("backupPanel").open=false;
@@ -676,7 +677,6 @@ async function init() {
   $("personalIdentity").replaceChildren(node("p",uiText("姓名")+"："+me.display_name),node("p",uiText("账号角色")+"："+uiText(accountRole(me,owner))));
   if(!owner) $("personalIdentity").append(node("p",uiText("登录账号：")+(u.app_metadata?.acf_account || u.email || "")));
   if(owner) $("personalIdentity").append(node("p",uiText("登录邮箱")+"："+(u.email||"")),node("p",uiText("账号权限")+"："+uiText("全部权限（固定）")));
-  await loadSettings();
   const chosen=sessionStorage.getItem("acf.loginLanguage");
   if (chosen || !prefs.interface_language) {
     check(await db.rpc("set_interface_language",{selected:language}));
@@ -687,24 +687,29 @@ async function init() {
     return;
   }
   $("who").textContent = me.display_name;
-  reportCapabilities = check(await db.rpc("my_report_capabilities"));
   const identityRole = $("personalIdentity").children[1];
   identityRole.textContent = uiText("账号角色")+"："+uiText(accountRole(me,owner));
   $("teamTab").hidden = !hasAnyCapability(me,reportCapabilities,teamPermissions);
   $("adminTab").hidden = !hasAnyCapability(me,reportCapabilities,administrationPermissions);
   applyPersonalNavigation();
   reset();
-  if (!$("entryTab").hidden) { view("entry", false); await refreshDaily(); }
-  else if (!$("recordsTab").hidden) await openRecords(false);
-  else if (!$("teamTab").hidden) await openRecords(true);
-  else await loadAdmin();
-  const previous = sessionStorage.getItem("acf.languageReturnTab");
+  const previous=sessionStorage.getItem("acf.languageReturnTab");
   sessionStorage.removeItem("acf.languageReturnTab");
-  if (["entryTab","recordsTab","planTab","personalPlanTab","teamTab","teamPlanTab","adminTab","preferencesTab"].includes(previous) && !$(previous).hidden)
-    $(previous).click();
-  await pending();
-  $("login").hidden = true;
-  $("app").hidden = false;
+  // Establish the authorized default view before revealing the shell.
+  let initialPage;
+  if(!$("entryTab").hidden){view("entry",false);initialPage=()=>refreshDaily();}
+  else if(!$("recordsTab").hidden){team=false;view("records",false);initialPage=()=>openRecords(false);}
+  else if(!$("teamTab").hidden){team=true;view("records",false);initialPage=()=>openRecords(true);}
+  else{view("admin",false);initialPage=()=>loadAdmin();}
+  $("login").hidden=true;
+  $("app").hidden=false;
+  $("startupStatus").hidden=true;
+  // A restored language navigation replaces the default fetch when possible.
+  const allowedReturn=["entryTab","recordsTab","planTab","personalPlanTab","teamTab","teamPlanTab","adminTab","preferencesTab"];
+  const backgroundError=error=>msg(translateError(error.message));
+  if(allowedReturn.includes(previous)&&!$(previous).hidden)$(previous).click();
+  else void initialPage().catch(backgroundError);
+  void pending().catch(backgroundError);
 }
 $("togglePassword").onclick = () => {
   const p = $("password"),
@@ -2993,10 +2998,11 @@ setInterval(() => {
   refreshVisibleReports().catch((error) => msg(translateError(error.message)));
 }, 30000);
 db.auth.getSession().then(async result => {
-  if (result.error) throw result.error;
-  if (result.data.session) await init();
-  if ($("app").hidden) $("login").hidden = false;
-}).catch(error => { $("login").hidden = false; msg(translateError(error.message)); });
+  if(result.error)throw result.error;
+  if(result.data.session)await init();
+  if($("app").hidden)$("login").hidden=false;
+}).catch(error=>{$("login").hidden=false;msg(translateError(error.message));})
+.finally(()=>{$("startupStatus").hidden=true;});
 
 let hasTypedInput = false;
 document.addEventListener("input", event => {
