@@ -1,0 +1,41 @@
+// Real local Auth + Edge Function integration, never use a hosted project.
+import assert from "node:assert/strict";
+const base="http://127.0.0.1:54321";
+const anon=process.env.ACF_TEST_ANON_KEY,service=process.env.ACF_TEST_SERVICE_KEY;
+assert.ok(anon&&service,"Missing local-only test keys");
+const uid=process.env.ACF_TEST_OWNER_ID;
+assert.ok(uid,"Missing isolated owner UUID");
+const oldEmail="acf-owner-integration@example.invalid",newEmail="acf-owner-changed@example.invalid";
+const oldPassword="AcfLocalTest-Old-2026!",newPassword="AcfLocalTest-New-2026!";
+async function request(path,key,token,body,method="POST"){
+ const r=await fetch(base+path,{method,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const data=await r.json().catch(()=>null);
+ return {status:r.status,ok:r.ok,data};
+}
+const login=(email,password)=>request("/auth/v1/token?grant_type=password",anon,anon,{email,password});
+const change=(token,body)=>request("/functions/v1/change-owner-email",anon,token,body);
+const profile=token=>request("/rest/v1/profiles?select=*&id=eq."+uid,anon,token,undefined,"GET");
+const body={oldEmail,oldPassword,newEmail,confirmEmail:newEmail,newPassword,confirmPassword:newPassword};
+const initial=await login(oldEmail,oldPassword);
+assert.ok(initial.ok,"Initial owner login failed: "+initial.status);
+const token=initial.data.access_token;
+assert.equal(initial.data.user.id,uid);
+const before=await profile(token);
+assert.equal(before.data?.length,1,"Owner profile missing");
+assert.ok(!(await change(token,{...body,oldPassword:"Incorrect-Password!"})).ok,"Incorrect original password accepted");
+assert.ok(!(await change(token,{...body,confirmEmail:"mismatch@example.invalid"})).ok,"Mismatched email accepted");
+assert.ok(!(await login(newEmail,newPassword)).ok,"New account unexpectedly exists");
+assert.ok((await login(oldEmail,oldPassword)).ok,"Failed change damaged original login");
+const changed=await change(token,body);
+assert.ok(changed.ok&&changed.data?.ok===true,"Email change failed: "+changed.status+" "+(changed.data?.error??""));
+assert.ok(!(await login(oldEmail,oldPassword)).ok,"Old credentials still valid");
+assert.ok(!(await login(newEmail,oldPassword)).ok,"Old password still valid");
+assert.ok(!(await change(token,body)).ok,"Revoked token can change email");
+const stale=await profile(token);
+assert.ok(!stale.ok||stale.data?.length===0,"Revoked token can read profile");
+const fresh=await login(newEmail,newPassword);
+assert.ok(fresh.ok,"New login failed");
+assert.equal(fresh.data.user.id,uid,"Owner UUID changed");
+const after=await profile(fresh.data.access_token);
+assert.deepEqual(after.data,before.data,"Owner profile changed");
+console.log("Local owner email Auth and Edge Function integration passed");
