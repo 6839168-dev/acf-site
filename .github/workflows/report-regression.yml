@@ -21,6 +21,8 @@ jobs:
         run: node scripts/vendor-supabase.mjs
       - name: Verify local Supabase SDK in Chrome
         run: node tests/supabase-browser.test.mjs
+      - name: Measure isolated browser startup and report rendering
+        run: node tests/browser-performance.test.mjs
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done

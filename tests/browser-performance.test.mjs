@@ -1,0 +1,103 @@
+import {createServer} from "node:http";
+import {readFile,mkdtemp,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import assert from "node:assert/strict";
+
+const html='<!doctype html><html><head><title>ACF isolated performance</title></head><body><script type="module" src="/benchmark.js"></script></body></html>';
+const benchmark=`
+const round=n=>Math.round(n*10)/10;
+async function openLogin(){
+  const start=performance.now();
+  const frame=document.createElement("iframe");
+  frame.width="390";frame.height="844";
+  frame.src="/cloud-work.html";
+  document.body.append(frame);
+  try{
+    const deadline=performance.now()+15000;
+    while(performance.now()<deadline){
+      const doc=frame.contentDocument;
+      const login=doc?.getElementById("login"),startup=doc?.getElementById("startupStatus");
+      if(login&&!login.hidden&&startup?.hidden){
+        const perf=frame.contentWindow.performance;
+        const sdk=perf.getEntriesByName(location.origin+"/work/vendor/supabase-2.49.4.js")[0];
+        if(!sdk)throw Error("SDK resource timing missing");
+        return {readyMs:round(performance.now()-start),sdkTransferBytes:sdk.transferSize,viewportWidth:frame.contentWindow.innerWidth};
+      }
+      await new Promise(r=>setTimeout(r,25));
+    }
+    throw Error("Login shell did not become ready");
+  }finally{frame.remove();}
+}
+async function renderBenchmark(){
+  const {renderInBatches}=await import("/work/render-batches.js");
+  const {createRecordCard}=await import("/work/ui.js");
+  const groups=Array.from({length:300},(_,i)=>i);
+  const target=document.createElement("main");document.body.append(target);
+  const render=i=>{
+    const card=createRecordCard(String(i),"20 items");
+    for(let n=0;n<20;n++){const item=document.createElement("div");item.textContent="Synthetic work item "+n;card.append(item);}
+    target.append(card);
+  };
+  const start=performance.now();
+  for(const i of groups)render(i);
+  const synchronousMs=round(performance.now()-start);
+  if(target.childElementCount!==groups.length)throw Error("Baseline missing cards");
+  target.replaceChildren();
+  let firstYieldMs=null,yields=0;
+  const began=performance.now();
+  const result=await renderInBatches(groups,render,()=>true,{weight:()=>20,yieldFrame:()=>new Promise(resolve=>{
+    if(firstYieldMs===null)firstYieldMs=round(performance.now()-began);
+    yields++;
+    requestAnimationFrame(()=>resolve());
+  })});
+  if(!result||target.childElementCount!==groups.length||!yields)throw Error("Batched cards missing or no yield");
+  const batchedMs=round(performance.now()-began);
+  target.remove();
+  return {syntheticCards:groups.length,syntheticItems:groups.length*20,synchronousMs,firstYieldMs,batchedMs,yields};
+}
+let result;
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark()};}
+catch(error){result={ok:false,error:String(error.stack||error)};}
+await fetch("/result",{method:"POST",body:JSON.stringify(result)});
+`;
+let finish;
+const completion=new Promise(resolve=>{finish=resolve;});
+const paths=[];
+const server=createServer(async(req,res)=>{
+  try{
+    const path=new URL(req.url,"http://localhost").pathname;paths.push(path);
+    res.setHeader("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; img-src 'self' data:; worker-src 'none'");
+    res.setHeader("Cache-Control","no-cache, must-revalidate");
+    if(path==="/result"&&req.method==="POST"){let body="";for await(const chunk of req){body+=chunk;if(body.length>12000){res.writeHead(413).end();return;}}res.writeHead(204).end();finish(JSON.parse(body));return;}
+    if(path==="/"){res.setHeader("Content-Type","text/html");return res.end(html);}
+    if(path==="/benchmark.js"){res.setHeader("Content-Type","text/javascript");return res.end(benchmark);}
+    // Never use real project configuration or access production data in this test.
+    if(path==="/work/config.js"){res.setHeader("Content-Type","text/javascript");return res.end('export const projectUrl=location.origin; export const publishableKey="isolated-test-key";');}
+    if(path==="/cloud-work.html"||path==="/manifest.webmanifest"||/^\/work\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(path)||path==="/work/vendor/supabase-2.49.4.js"||/^\/icons\/[a-zA-Z0-9_.-]+\.png$/.test(path)){
+      const types={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png",webmanifest:"application/manifest+json"};
+      res.setHeader("Content-Type",types[path.split(".").at(-1)]);
+      if(path==="/work/vendor/supabase-2.49.4.js")res.setHeader("Cache-Control","public, max-age=31536000, immutable");
+      return res.end(await readFile("."+path));
+    }
+    res.writeHead(404).end();
+  }catch(error){res.writeHead(500).end(String(error));}
+});
+server.listen(0,"127.0.0.1");await once(server,"listening");
+const profile=await mkdtemp(join(tmpdir(),"acf-perf-"));
+let browser,timer,errors="";
+try{
+  browser=spawn(process.env.ACF_CHROME||"google-chrome",["--headless","--no-sandbox","--disable-gpu","--disable-background-networking","--disable-dev-shm-usage","--no-first-run","--user-data-dir="+profile,"http://127.0.0.1:"+server.address().port+"/"],{stdio:["ignore","ignore","pipe"]});
+  browser.stderr.on("data",chunk=>errors=(errors+chunk).slice(-3000));
+  const result=await Promise.race([completion,new Promise((_,reject)=>{browser.once("error",reject);browser.once("exit",(code,signal)=>reject(Error("Chrome exited: "+code+" "+signal)));}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Performance test timeout")),60000);})]);
+  assert.equal(result.ok,true,result.error);
+  assert.ok(result.cold.readyMs>=0&&result.warm.readyMs>=0);
+  console.log("ACF isolated browser performance (not production timings): "+JSON.stringify(result));
+}catch(error){throw Error(error.message+"\nRequests: "+paths.join(", ")+"\nChrome: "+errors);}
+finally{
+  clearTimeout(timer);
+  if(browser&&browser.exitCode===null&&browser.signalCode===null){const closed=once(browser,"close");browser.kill("SIGKILL");await closed;}
+  server.closeAllConnections();server.close();await rm(profile,{recursive:true,force:true});
+}
