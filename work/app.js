@@ -2,7 +2,8 @@ import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administ
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
 import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
-import { reportXlsx, compareEmployees } from "./export.js";
+// Keep sorting lightweight; the Excel writer is loaded only on demand.
+const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,locale,{numeric:true})||String(idA).localeCompare(String(idB));
 
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm";
 import { createReportManagement } from "./management.js";
@@ -1128,6 +1129,7 @@ async function makeReport() {
     if (page.length < 500) break;
   }
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
+  const {reportXlsx}=await import("./export.js");
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language);
 }
 function downloadReport(f) {
@@ -1455,23 +1457,38 @@ async function allById(query,column) {
     last=page[page.length-1][column];
   }
 }
-let adminLoadPromise = null;
-async function loadAdmin() {
+let adminLoadPromise=null,employeeLoadPromise=null,employeeLoadOwner=null;
+const employeeManagement=$("employeeManagement");
+async function loadEmployeesOnDemand(){
+  if(!me?.active||$("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
+  if(adminLoadPromise)await adminLoadPromise;
+  if($("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
+  const owner=me.id;
+  if(employeeLoadPromise&&employeeLoadOwner===owner)return employeeLoadPromise;
+  const panel=$(me.is_admin?"users":"scopedEmployees");
+  panel.textContent=uiText("加载中…");panel.setAttribute("aria-busy","true");
+  employeeLoadOwner=owner;
+  const task=loadEmployeeManagementContent();
+  employeeLoadPromise=task;
+  try{await task;}
+  catch(error){if(me?.id===owner)panel.textContent=translateError(error.message);throw error;}
+  finally{if(employeeLoadPromise===task){employeeLoadPromise=null;employeeLoadOwner=null;panel.removeAttribute("aria-busy");}}
+}
+employeeManagement.addEventListener("toggle",()=>{if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));});
+async function loadAdmin(){
   view("admin");
-  if (adminLoadPromise) return adminLoadPromise;
-  const panel = $(me.is_admin ? "users" : "scopedEmployees");
-  panel.textContent = uiText("加载中…");
-  panel.setAttribute("aria-busy","true");
-  adminLoadPromise = loadAdminContent();
-  try { await adminLoadPromise; }
-  catch(error) { panel.textContent = translateError(error.message); throw error; }
-  finally { adminLoadPromise = null; panel.removeAttribute("aria-busy"); }
+  if(adminLoadPromise)return adminLoadPromise;
+  adminLoadPromise=loadAdminContent();
+  try{await adminLoadPromise;}
+  finally{adminLoadPromise=null;}
+  if(employeeManagement.open)await loadEmployeesOnDemand();
 }
 async function loadAdminContent() {
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
   $("employeeManagement").hidden=false;
+  $("backupPanel").hidden=!systemOwner;
 
   settings=check(await db.from("system_settings").select("*").eq("id",1).single());
   $("deadline").value=settings.submission_deadline_days ?? "";
@@ -1483,16 +1500,21 @@ async function loadAdminContent() {
   $("manageClear").hidden=!me.is_admin;
   $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
   $("cleanupForm").hidden=true;
-  if(!me.is_admin) return loadScopedEmployees();
-
-
-  const users = (await allById(()=>db.from("profiles").select("*"),"id")).filter(u=>!u.is_admin && u.id!==me.id).sort((a,b)=>a.display_name.localeCompare(b.display_name,language,{numeric:true})||a.id.localeCompare(b.id));
-  const accounts = new Map();
-  for (let start = 0; ; start += 500) {
-    const page = check(await db.rpc("employee_login_accounts").order("employee_id").range(start, start + 499));
-    for (const row of page) accounts.set(row.employee_id, row.login_account);
-    if (page.length < 500) break;
-  }
+}
+async function loadEmployeeManagementContent(){
+  const owner=me.id;
+  if(!me.is_admin)return loadScopedEmployees();
+  const readAccounts=async()=>{
+    const accounts=new Map();
+    for(let start=0;;start+=500){
+      const page=check(await db.rpc("employee_login_accounts").order("employee_id").range(start,start+499));
+      for(const row of page)accounts.set(row.employee_id,row.login_account);
+      if(page.length<500)return accounts;
+    }
+  };
+  const [profiles,accounts]=await Promise.all([allById(()=>db.from("profiles").select("*"),"id"),readAccounts()]);
+  if(me?.id!==owner||!me.is_admin)return;
+  const users=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
   $("users").replaceChildren();
   let visibleCount=0;
   function showNextEmployees() {
