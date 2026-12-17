@@ -1131,10 +1131,10 @@ const backupActions=[
 let backupBusy=false;
 for(const [id,rpc,kind] of backupActions){
   $(id).onclick=safe(async()=>{
-    if(backupBusy||!systemOwner||!me?.active)return;
+    if(backupBusy||preflightBusy||!systemOwner||!me?.active)return;
     const owner=me.id;
     if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。")))return;
-    if(backupBusy||!systemOwner||me?.id!==owner)return;
+    if(backupBusy||preflightBusy||!systemOwner||me?.id!==owner)return;
     backupBusy=true;
     for(const [key] of backupActions)$(key).disabled=true;
     try{
@@ -1150,6 +1150,68 @@ for(const [id,rpc,kind] of backupActions){
     }
   });
 }
+// Read-only backup preflight; never retain uploaded contents or enable a restore action.
+const backupFile=$("backupFile"),backupChoose=$("backupChoose");
+let preflightBusy=false;
+const backupSectionLabels={
+ report_versions:"报表历史版本",work_drafts:"工作草稿",report_requests:"报表审批申请",
+ report_tasks:"报表催办记录",report_recycle_bin:"报表回收站",report_task_history:"报表催办历史",
+ report_review_dismissals:"报表审批清除状态",plan_drafts:"计划草稿",plan_versions:"计划历史版本",
+ plan_requests:"计划审批申请",plan_tasks:"计划催办记录",plan_review_dismissals:"计划审批清除状态",
+ draft_save_receipts:"草稿保存凭据"
+};
+function showBackupPreview(filename,result){
+ const dialog=node("dialog"),heading=node("h3",uiText("备份文件检查结果"));
+ dialog.className="managementDialog";dialog.append(heading);
+ attachDialogClose(dialog,heading,{label:uiText("关闭")});
+ dialog.append(node("p",filename));
+ const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
+ dialog.append(node("p",uiText(type)),node("p",uiText("基础预检通过")));
+ const missing=node("p",uiText("缺少对应员工的数量")+"："+result.missing_current_employees);
+ if(result.missing_current_employees>0)missing.className="warning";
+ dialog.append(missing);
+ if(result.counts&&result.current_counts){
+  const table=node("table"),head=node("thead"),header=node("tr"),body=node("tbody");
+  for(const text of ["数据类型","当前记录数","备份记录数"])header.append(node("th",uiText(text)));
+  head.append(header);table.append(head,body);table.style.width="100%";table.style.fontSize="0.85rem";
+  for(const [key,label] of Object.entries(backupSectionLabels)){
+   const row=node("tr");
+   row.append(node("td",uiText(label)),node("td",String(result.current_counts[key]??0)),node("td",String(result.counts[key]??0)));
+   body.append(row);
+  }
+  dialog.append(table);
+ }
+ dialog.append(node("p",uiText("仅完成基础预检，尚未修改系统数据。")));
+ document.body.append(dialog);
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ try{dialog.showModal();}catch(error){dialog.remove();throw error;}
+}
+backupChoose.onclick=()=>{
+ if(!systemOwner||!me?.active||backupBusy||preflightBusy)return;
+ backupFile.value="";backupFile.click();
+};
+backupFile.onchange=safe(async()=>{
+ const file=backupFile.files?.[0];backupFile.value="";
+ if(!file||preflightBusy||backupBusy||!systemOwner||!me?.active)return;
+ const owner=me.id;
+ preflightBusy=true;backupChoose.disabled=true;backupChoose.setAttribute("aria-busy","true");
+ try{
+  if(!/\.json$/i.test(file.name))throw Error(uiText("备份格式无效"));
+  if(file.size>10*1024*1024)throw Error(uiText("备份文件过大，请联系维护人员。"));
+  let backup;
+  try{backup=JSON.parse(await file.text());}catch{throw Error(uiText("备份格式无效"));}
+  if(!backup||typeof backup!=="object"||Array.isArray(backup))throw Error(uiText("备份格式无效"));
+  if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
+  msg(uiText("检查中"),true);
+  const result=check(await db.rpc("preview_backup_restore",{backup}));
+  if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
+  if(!check(await db.rpc("is_system_owner"))||me?.id!==owner||$("admin").hidden||!$("backupPanel").open)return;
+  if(result?.checksum_valid!==true||result.restore_enabled!==false||!["business","configuration","full"].includes(result.kind))throw Error(uiText("备份格式无效"));
+  showBackupPreview(file.name,result);
+ }finally{
+  msg("");preflightBusy=false;backupChoose.disabled=false;backupChoose.removeAttribute("aria-busy");
+ }
+});
 let exporting = false;
 async function runExport(share) {
   if (exporting) return;
