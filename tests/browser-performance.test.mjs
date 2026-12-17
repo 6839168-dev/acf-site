@@ -54,6 +54,7 @@ async function renderBenchmark(){
     requestAnimationFrame(()=>resolve());
   })});
   if(!result||target.childElementCount!==groups.length||!yields)throw Error("Batched cards missing or no yield");
+  if(yields>=149)throw Error("Adaptive scheduling did not reduce excess frame waits");
   const batchedMs=round(performance.now()-began);
   target.remove();
   return {syntheticCards:groups.length,syntheticItems:groups.length*20,synchronousMs,firstYieldMs,batchedMs,yields};
