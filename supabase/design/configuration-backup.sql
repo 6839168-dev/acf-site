@@ -18,7 +18,7 @@ begin
  ) into strict data from public.system_settings s where s.id=1;
  return jsonb_build_object('format','openaa-configuration-backup-v1','schema_version',1,
  'exported_at',statement_timestamp(),'data',data,
- 'checksum',encode(sha256(convert_to(data::text,'UTF8')),'hex'));
+ 'checksum',acf_private.backup_checksum(data));
 end $config$;
 revoke all on function public.export_configuration_backup() from public,anon,authenticated;
 grant execute on function public.export_configuration_backup() to authenticated;
