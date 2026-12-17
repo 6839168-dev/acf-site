@@ -634,18 +634,18 @@ begin
  alter table public.report_versions disable trigger tag_version_items;
  alter table public.report_requests disable trigger tag_requested_items;
  -- Delete children before parents, then insert parents before children.
- delete from acf_private.report_review_dismissals;
- delete from acf_private.plan_review_dismissals;
- delete from acf_private.plan_tasks;
- delete from acf_private.draft_save_receipts;
- delete from public.work_drafts;
- delete from public.report_requests;
- delete from public.report_tasks;
- delete from public.report_recycle_bin;
- delete from public.report_versions;
- delete from public.plan_drafts;
- delete from public.plan_requests;
- delete from public.plan_versions;
+ delete from acf_private.report_review_dismissals where true;
+ delete from acf_private.plan_review_dismissals where true;
+ delete from acf_private.plan_tasks where true;
+ delete from acf_private.draft_save_receipts where true;
+ delete from public.work_drafts where true;
+ delete from public.report_requests where true;
+ delete from public.report_tasks where true;
+ delete from public.report_recycle_bin where true;
+ delete from public.report_versions where true;
+ delete from public.plan_drafts where true;
+ delete from public.plan_requests where true;
+ delete from public.plan_versions where true;
  perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
  perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
  perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
@@ -670,7 +670,7 @@ begin
  returning id into receipt;
  perform acf_private.log_management(gen_random_uuid(),'business_restore',null,null,'[]','receipt:'||receipt,0);
  -- Invalidate stale pages so pre-restore state cannot be written back.
- update acf_private.report_system_state set generation=gen_random_uuid();
+ update acf_private.report_system_state set generation=gen_random_uuid() where true;
  return jsonb_build_object('kind','business','restored',true,'receipt_id',receipt,
  'previous_checksum',previous->>'checksum','restored_checksum',backup->>'checksum','counts',preview->'counts');
 end $restore$;
@@ -765,18 +765,18 @@ begin
  alter table public.profiles disable trigger preserve_retired_profile;
  alter table public.profiles disable trigger review_operation_grants_on_role_change;
  -- Business sections: children before parents out, parents before children in.
- delete from acf_private.report_review_dismissals;
- delete from acf_private.plan_review_dismissals;
- delete from acf_private.plan_tasks;
- delete from acf_private.draft_save_receipts;
- delete from public.work_drafts;
- delete from public.report_requests;
- delete from public.report_tasks;
- delete from public.report_recycle_bin;
- delete from public.report_versions;
- delete from public.plan_drafts;
- delete from public.plan_requests;
- delete from public.plan_versions;
+ delete from acf_private.report_review_dismissals where true;
+ delete from acf_private.plan_review_dismissals where true;
+ delete from acf_private.plan_tasks where true;
+ delete from acf_private.draft_save_receipts where true;
+ delete from public.work_drafts where true;
+ delete from public.report_requests where true;
+ delete from public.report_tasks where true;
+ delete from public.report_recycle_bin where true;
+ delete from public.report_versions where true;
+ delete from public.plan_drafts where true;
+ delete from public.plan_requests where true;
+ delete from public.plan_versions where true;
  perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
  perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
  perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
@@ -856,7 +856,7 @@ begin
  returning id into receipt;
  perform acf_private.log_management(gen_random_uuid(),'full_restore',null,null,'[]','receipt:'||receipt,0);
  -- Invalidate stale pages so pre-restore state cannot be written back.
- update acf_private.report_system_state set generation=gen_random_uuid();
+ update acf_private.report_system_state set generation=gen_random_uuid() where true;
  actual:=public.export_full_backup();
  return jsonb_build_object('kind','full','restored',true,'receipt_id',receipt,
  'previous_checksum',previous->>'checksum','restored_checksum',backup->>'checksum',
