@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const read = name => readFile(new URL("../" + name, import.meta.url), "utf8");
+const [app, ui, uiCss, management, exportSource, messagesSource] = await Promise.all(
+  ["work/app.js", "work/ui.js", "work/ui.css", "work/management.js",
+   "work/export.js", "work/messages.js"].map(read));
+const {messages} = await import(
+  "data:text/javascript;base64," + Buffer.from(messagesSource).toString("base64"));
+
+// bindCopy behaviour with a stub card and clipboard.
+let copied = [];
+Object.defineProperty(globalThis, "navigator", {
+  value: {clipboard: {writeText: async value => { copied.push(value); }}},
+  configurable: true,
+});
+const {bindCopy, copyText} = await import(
+  "data:text/javascript;base64," + Buffer.from(ui).toString("base64"));
+assert.equal(await copyText("x"), true);
+assert.deepEqual(copied, ["x"]);
+
+function stubCard() {
+  const handlers = {};
+  const card = {
+    handlers,
+    classList: {add() {}},
+    setAttribute() {},
+    addEventListener(name, fn) { handlers[name] = fn; },
+  };
+  card.closest = () => card;
+  return card;
+}
+const target = (card, interactive = false) => ({
+  closest: selector => interactive && selector.includes("button") ? {} :
+    selector === ".copyCard" ? card : null,
+});
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+copied = [];
+let successes = 0;
+const card = stubCard();
+bindCopy(card, () => "card text", {holdMs: 20, onSuccess: () => successes++});
+card.handlers.pointerdown({target: target(card), button: 0, clientX: 0, clientY: 0});
+await wait(50);
+assert.deepEqual(copied, ["card text"], "long press copies");
+assert.equal(successes, 1);
+
+// Sliding cancels; interactive children never trigger; right-click copies.
+copied = [];
+card.handlers.pointerdown({target: target(card), button: 0, clientX: 0, clientY: 0});
+card.handlers.pointermove({clientX: 30, clientY: 0});
+await wait(50);
+assert.deepEqual(copied, [], "slide cancels the hold");
+card.handlers.pointerdown({target: target(card, true), button: 0, clientX: 0, clientY: 0});
+await wait(50);
+assert.deepEqual(copied, [], "buttons do not trigger copy");
+let prevented = false;
+card.handlers.contextmenu({target: target(card), preventDefault: () => prevented = true});
+await wait(10);
+assert.equal(prevented, true);
+assert.deepEqual(copied, ["card text"], "right-click copies");
+card.handlers.keydown({target: card, key: "Enter", preventDefault() {}});
+await wait(10);
+assert.equal(copied.length, 2, "Enter copies");
+
+// Every card family wires the shared copy with a header text builder.
+for (const needle of ["planCopyText(me.display_name,v.period_start",
+  "planCopyText(teamPlanNames.get(v.user_id)",
+  "publicationExportText(kind,row)", "workRequestCopyText(application",
+  "planRequestCopyText(q,", "uiText(\"催办\")",
+  "copyCard(card, reportText(group, name)"])
+  assert.ok(app.includes(needle), "missing copy wiring: " + needle);
+assert.doesNotMatch(app, /function bindCopy|function copyDay|window\.alert|style\.color/);
+assert.match(ui, /export function bindCopy/);
+assert.match(ui, /export function messageDialog/);
+assert.match(app, /await messageDialog\(uiText\("确认"\),uiText\("邮箱及密码已更换，请重新登录。"\)/);
+
+// Publication print reuses the export text; print CSS isolates the area.
+assert.match(app, /planWord\("打印","Print","Imprimir"\)/);
+assert.match(app, /printText\(publicationExportText\(kind,row\)\)/);
+assert.match(uiCss, /@media print/);
+assert.match(uiCss, /body > \*:not\(\.printArea\)/);
+assert.match(app, /阅读情况：已读 /);
+assert.match(app, /接收范围：/);
+
+// About card with brand version, in personal settings.
+assert.match(app, /about\.id="aboutPanel"/);
+assert.match(app, /brand\.version/);
+assert.match(app, /fmtDate\(brand\.released\)/);
+
+// Backup warnings: legacy sections and expired recycle entries.
+assert.match(app, /legacySections/);
+assert.match(app, /expiredRecycle/);
+assert.match(management, /expiredWarning/);
+
+// US dates everywhere display-facing; no locale-dependent short dates left.
+assert.doesNotMatch(app + management, /toLocaleString\(language\)|dateStyle: ?"short"/);
+assert.match(management, /usDate\(row\.work_date\)/);
+assert.match(exportSource, /usDate\(r\.date\)/);
+for (const key of ["状态：", "催办", "催办人"])
+  assert.ok(Array.isArray(messages[key]) && messages[key].length === 2,
+    "missing translation: " + key);
+console.log("Card copy, publication print, about card, backup warnings and US dates passed");

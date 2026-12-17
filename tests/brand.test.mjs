@@ -8,4 +8,6 @@ assert.equal(deploymentName("es"),"ACF Gestión del Trabajo");
 assert.equal(deploymentName("en",{en:"Example"}),"Example");
 assert.equal(deploymentName("unknown"),"ACF 工作管理系统");
 assert.equal(brand.attribution,"Powered by OpenAA");
+assert.equal(brand.version,"1.0.0");
+assert.equal(brand.released,"2026-12-17");
 console.log("Brand regression passed");

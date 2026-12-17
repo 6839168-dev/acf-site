@@ -60,7 +60,9 @@ assert.equal(display.maybeApplyDefaultLanguage({default_language:"en"},"es"),fal
 assert.equal(reloaded,1);
 
 // Print title comes from configuration; default stays when unset.
-const {reportXlsx}=await import("data:text/javascript;base64,"+Buffer.from(exportSource).toString("base64"));
+const {reportXlsx}=await import("data:text/javascript;base64,"+Buffer.from(
+ exportSource.replace(/from "\.\/dates\.js"/,'from "data:text/javascript,export const usDate=d=>[d.slice(5,7),d.slice(8,10),d.slice(0,4)].join(String.fromCharCode(47))"')
+).toString("base64"));
 const record={date:"2026-11-20",person:"A",shift:"日班",area:"",line:"1",job:"work",hours:2,
  status:"完成",notes:"",user_id:"u1",effective_submitted_at:"2026-11-20T12:00:00Z"};
 const custom=await reportXlsx([record],"2026-11-20","2026-11-20","zh-CN",

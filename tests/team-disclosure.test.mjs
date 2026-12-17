@@ -59,4 +59,10 @@ assert.equal(elements.teamActionCount.hidden,false,"Approval badge must stay vis
 elements=await scenario(["can_view_team_reports","can_manage_reports"]);
 assert.equal(elements.teamActionToggle.hidden,false,"View+manage must keep the management disclosure");
 
-console.log("Team disclosure visibility for view-only, view+approve, approve-only and view+manage passed");
+// Export-only (legacy partial grant): no management actions, no disclosure;
+// the team tab itself is reachable via teamPermissions (see permissions test).
+elements=await scenario(["can_export_reports"]);
+assert.deepEqual(elements.recordActions.children.map(child=>child.dataset.recordAction),[]);
+assert.equal(elements.teamActionToggle.hidden,true,"Export-only must not see the management disclosure");
+
+console.log("Team disclosure visibility for view-only, view+approve, approve-only, view+manage and export-only passed");

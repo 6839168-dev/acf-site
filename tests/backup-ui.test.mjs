@@ -23,15 +23,15 @@ assert.doesNotMatch(section,/localStorage|sessionStorage|\.insert\(|\.update\(|\
 assert.match(section,/restoreRpc=\{business:"restore_business_backup",configuration:"restore_configuration_backup",full:"restore_full_backup"\}/);
 assert.deepEqual([...section.matchAll(/db\.rpc\("([^"]+)"/g)].map(x=>x[1]),["is_system_owner","report_generation","report_generation","preview_backup_restore","is_system_owner"]);
 assert.match(section,/result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"/);
-assert.match(section,/result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&result\.retired_current_employees===0/);
+assert.match(section,/result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/);
 assert.match(section,/result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result\.retired_current_employees===0&&\/\^\[a-f0-9\]\{64\}\$\/\.test\(result\.current_full_checksum\|\|""\)/);
 assert.match(section,/result\.kind==="full"&&result\.missing_current_employees>0/);
 assert.match(section,/缺少对应员工，无法恢复完整系统/);
-// Retired (deleted login) employees block business/full restore in preflight,
-// with the reason shown instead of a restore button that would fail later.
+// Retired (deleted login) employees restore as historical identity in a
+// business backup (login not recreated); full restore still blocks.
 assert.match(section,/typeof result\.retired_current_employees!=="number"/);
 assert.match(section,/result\.kind==="business"&&result\.retired_current_employees>0/);
-assert.match(section,/备份含已注销登录账号的员工，无法恢复业务数据。已删除的登录账号不能通过恢复找回。/);
+assert.match(section,/备份含已注销登录账号的员工记录，将按历史身份恢复业务数据，不会恢复其登录账号。/);
 assert.match(section,/result\.kind==="full"&&result\.retired_current_employees>0/);
 assert.match(section,/备份员工已注销登录账号，无法恢复完整系统。已删除的登录账号不能通过恢复找回。/);
 assert.match(section,/已注销登录账号的员工数量/);
@@ -47,7 +47,7 @@ assert.match(section,/restoring=true;restoreBusy=true;restore\.disabled=true;/);
 assert.match(section,/receipt\.restored_checksum!==backup\.checksum/);
 assert.match(section,/restore\.remove\(\)/);
 assert.match(section,/No blind retry/);
-const labels=new Set(["恢复文件检查","选择备份文件","选择文件后自动检查，业务、系统配置与完整系统备份支持确认恢复。","备份校验失败","备份数据结构无效","备份管理员身份不匹配","备份记录数量不匹配","备份时区无效","完整系统数据已变化，请重新检查备份","备份员工已注销登录账号，无法恢复其身份","备份含已注销登录账号的员工，无法恢复业务数据"]);
+const labels=new Set(["恢复文件检查","选择备份文件","选择文件后自动检查，业务、系统配置与完整系统备份支持确认恢复。","备份校验失败","备份数据结构无效","备份管理员身份不匹配","备份记录数量不匹配","备份时区无效","完整系统数据已变化，请重新检查备份","备份员工已注销登录账号，无法恢复其身份"]);
 for(const match of section.matchAll(/"([^"\n]*[\u4e00-\u9fff][^"\n]*)"/g))labels.add(match[1]);
 for(const key of labels){
  const value=messages[key];

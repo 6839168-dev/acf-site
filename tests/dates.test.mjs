@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
-const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
 assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
@@ -35,3 +35,8 @@ assert.equal(isWorkPlanOverdue("2026-12-18","2026-12-20","2026-12-20"),false);
 assert.equal(isWorkPlanOverdue("2026-12-18","2026-12-20","2026-12-21"),true);
 assert.throws(()=>workPlanRange("2026-12-20","2026-12-18"),RangeError);
 console.log("Unified work plan range regression passed");
+
+assert.equal(usDate("2026-12-17"),"12/17/2026");
+assert.equal(usDate("2026-01-05"),"01/05/2026");
+assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026, 6:43 PM$/);
+console.log("US display date regression passed");
