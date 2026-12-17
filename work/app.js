@@ -1529,6 +1529,9 @@ async function invokeAccountFunction(name, body) {
       detail = await r.error.context.json();
     } catch {}
     if (r.error.context?.status === 429) throw Error("尝试过于频繁，请稍后重试");
+    if(name==="change-owner-email" && (r.error.name==="FunctionsFetchError" || r.error.name==="FunctionsRelayError" || (r.error.context?.status>=500 && !detail?.error))) {
+      throw Error("更换结果暂不明确，请重新登录检查或联系维护人员");
+    }
     if (r.error.name === "FunctionsFetchError") throw Error("网络连接失败，请稍后重试。");
     throw Error(detail?.error || r.error.message);
   }
