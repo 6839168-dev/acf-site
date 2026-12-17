@@ -67,3 +67,37 @@ jobs:
         if: github.ref == 'refs/heads/work-management-permissions'
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/owner-email-change.sql -f supabase/design/owner-email-change-test.sql
+
+      - name: Real local owner email Auth integration
+        if: github.ref == 'refs/heads/work-management-permissions'
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase stop --no-backup
+          supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
+          eval "$(supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
+          export ACF_TEST_ANON_KEY="$ANON_KEY" ACF_TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          export ACF_TEST_OWNER_ID="$(cat /proc/sys/kernel/random/uuid)"
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v owner_id="$ACF_TEST_OWNER_ID" <<'SQL'
+          insert into auth.users(id,email) values (:'owner_id',encode(sha256(:'owner_id'::bytea),'hex')||'@login.acf.invalid');
+          insert into public.profiles(id,display_name,is_admin) values (:'owner_id','Integration owner',true);
+          insert into acf_private.system_owner(user_id) values (:'owner_id');
+          SQL
+          # Set the real login credentials through local Auth, not a hand-built password hash.
+          node --input-type=module <<'JS'
+          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users/"+process.env.ACF_TEST_OWNER_ID,{
+            method:"PUT",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
+            body:JSON.stringify({email:"acf-owner-integration@example.invalid",password:"AcfLocalTest-Old-2026!",email_confirm:true})
+          });
+          if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
+          JS
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/operation-permissions.sql -f supabase/design/operation-access.sql -f supabase/design/operation-admin.sql -f supabase/design/operation-cutover.sql -f supabase/design/personal-navigation.sql -f supabase/design/sole-owner.sql -f supabase/design/owner-email-change.sql
+          supabase functions serve change-owner-email > /tmp/acf-owner-edge.log 2>&1 &
+          EDGE_PID=$!
+          trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/change-owner-email >/dev/null; then break; fi
+            if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
+            sleep 2
+          done
+          node tests/owner-email-auth.test.mjs
