@@ -22,7 +22,8 @@ begin
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.plan_versions x where x.user_id=employee),
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.plan_requests x where x.user_id=employee),
  (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from acf_private.plan_tasks x where x.user_id=employee),
- (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from acf_private.plan_review_dismissals x where x.reviewer_id=employee)
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from acf_private.plan_review_dismissals x where x.reviewer_id=employee),
+ (select jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text) from public.plan_recycle_bin x where x.user_id=employee)
  )::text,'UTF8')),'hex'),
  'reports',(select count(*) from public.work_reports where user_id=employee),
  'versions',(select count(*) from public.report_versions where user_id=employee),
@@ -38,10 +39,12 @@ begin
  'plan_requests',(select count(*) from public.plan_requests x where x.user_id=employee),
  'plan_tasks',(select count(*) from acf_private.plan_tasks x where x.user_id=employee),
  'plan_review_dismissals',(select count(*) from acf_private.plan_review_dismissals x where x.reviewer_id=employee),
+ 'plan_recycle',(select count(*) from public.plan_recycle_bin x where x.user_id=employee),
  'other_report_versions',(select count(*) from public.report_versions where recorded_by=employee and user_id<>employee),
  'other_reviews',(select count(*) from public.report_requests where reviewed_by=employee and user_id<>employee),
  'other_tasks',(select count(*) from public.report_tasks where requested_by=employee and user_id<>employee),
- 'other_deletions',(select count(*) from public.report_recycle_bin where deleted_by=employee and user_id<>employee));
+ 'other_deletions',(select count(*) from public.report_recycle_bin where deleted_by=employee and user_id<>employee)
+ +(select count(*) from public.plan_recycle_bin where deleted_by=employee and user_id<>employee));
 end $$;
 
 create or replace function public.permanently_remove_employee(employee uuid, expected jsonb, confirmation text)
@@ -52,7 +55,7 @@ begin
  lock table public.profiles, public.report_versions, public.work_drafts,
  public.report_requests, public.report_tasks, public.report_recycle_bin,
  public.user_preferences, public.report_task_history, public.report_management_logs, acf_private.employee_identity_log, acf_private.operation_grants,
- public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,acf_private.plan_review_dismissals in share row exclusive mode;
+ public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,acf_private.plan_review_dismissals,public.plan_recycle_bin in share row exclusive mode;
  select * into target from public.profiles where id=employee for update;
  preview:=public.employee_removal_check(employee,expected);
  if target.retired_at is not null then
@@ -62,6 +65,7 @@ begin
  then raise exception '确认账号不匹配'; end if;
  -- Other employees retain their historical actor UUIDs and business records.
  update public.report_recycle_bin set deleted_by_name='已删除员工' where deleted_by=employee and user_id<>employee;
+ update public.plan_recycle_bin set deleted_by_name='已删除员工' where deleted_by=employee and user_id<>employee;
  update public.report_management_logs set actor_name='已删除员工' where actor_id=employee;
  update public.report_management_logs set employee_name='已删除员工' where user_id=employee;
  delete from acf_private.draft_save_receipts d where d.employee=permanently_remove_employee.employee;
@@ -86,6 +90,7 @@ begin
  delete from public.plan_drafts where user_id=employee;
  delete from public.plan_versions where user_id=employee;
  delete from acf_private.plan_review_dismissals where reviewer_id=employee;
+ delete from public.plan_recycle_bin where user_id=employee;
  delete from public.profiles where id=employee;
  if not found then raise exception '员工档案状态已变化'; end if;
  delete from acf_private.employee_purge_guard g where g.employee_id=employee;
@@ -115,6 +120,7 @@ begin
  'plan_versions',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.plan_versions x where x.user_id=employee),
  'plan_requests',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.plan_requests x where x.user_id=employee),
  'plan_tasks',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.plan_tasks x where x.user_id=employee),
- 'plan_review_dismissals',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.plan_review_dismissals x where x.reviewer_id=employee)
+ 'plan_review_dismissals',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.plan_review_dismissals x where x.reviewer_id=employee),
+ 'plan_recycle_bin',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.plan_recycle_bin x where x.user_id=employee)
  );
 end $$;

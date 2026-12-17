@@ -17,7 +17,8 @@ returns text language sql immutable strict set search_path='' as $checksum$
 $checksum$;
 revoke all on function acf_private.backup_checksum(jsonb) from public,anon,authenticated;
 
--- Candidate business backup. Apply after owner-email-change.sql.
+-- Candidate business backup. Apply after owner-email-change.sql,
+-- plan-recycle.sql and arrangements-notices.sql (their tables are exported).
 -- Explicit allowlist; no auth schema, password hashes, tokens, or credentials.
 create function public.export_business_backup()
 returns jsonb language plpgsql stable security definer set search_path='' as $backup$
@@ -40,7 +41,15 @@ begin
   'plan_requests',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.plan_requests x),
   'plan_tasks',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.plan_tasks x),
   'plan_review_dismissals',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.plan_review_dismissals x),
-  'draft_save_receipts',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.draft_save_receipts x)
+  'draft_save_receipts',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.draft_save_receipts x),
+  'plan_recycle_bin',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.plan_recycle_bin x),
+  'publication_drafts',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publication_drafts x),
+  'publications',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publications x),
+  'publication_versions',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publication_versions x),
+  'publication_recipients',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publication_recipients x),
+  'publication_reads',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publication_reads x),
+  'publication_hides',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from public.publication_hides x),
+  'publication_audit',(select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),'[]'::jsonb) from acf_private.publication_audit x)
  ) into data;
  select jsonb_object_agg(key,jsonb_array_length(value)) into counts from jsonb_each(data);
  return jsonb_build_object('format','openaa-business-backup-v1','schema_version',1,

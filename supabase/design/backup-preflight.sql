@@ -115,7 +115,15 @@ begin
  ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
  ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
  ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
- ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+ ('draft_save_receipts','acf_private.draft_save_receipts'::regclass),
+ ('plan_recycle_bin','public.plan_recycle_bin'::regclass),
+ ('publication_drafts','public.publication_drafts'::regclass),
+ ('publications','public.publications'::regclass),
+ ('publication_versions','public.publication_versions'::regclass),
+ ('publication_recipients','public.publication_recipients'::regclass),
+ ('publication_reads','public.publication_reads'::regclass),
+ ('publication_hides','public.publication_hides'::regclass),
+ ('publication_audit','acf_private.publication_audit'::regclass)
  ) as entries(name,relation) loop
   perform acf_private.validate_backup_unique_keys(business->section.name,section.relation);
  end loop;
@@ -139,6 +147,25 @@ begin
  where t.completed_request_id is not null and (t.completed_at is null or not exists(
  select 1 from jsonb_populate_recordset(null::public.plan_requests,business->'plan_requests') q
  where q.id=t.completed_request_id and q.user_id=t.user_id and q.period_start=t.period_start and q.period_end=t.period_end and q.status='approved')))
+ then raise exception '备份数据结构无效';end if;
+ -- Publication children must belong to a publication in the same backup,
+ -- and read/hide rows must name a version that exists in the backup.
+ -- Recipient/actor UUIDs are historical references and may name employees
+ -- who have since been disabled or removed; they are not required to
+ -- resolve to a current profile.
+ if exists(select 1 from jsonb_populate_recordset(null::public.publication_versions,business->'publication_versions') v
+  where not exists(select 1 from jsonb_populate_recordset(null::public.publications,business->'publications') pub where pub.id=v.publication_id))
+ or exists(select 1 from jsonb_populate_recordset(null::public.publication_recipients,business->'publication_recipients') r
+  where not exists(select 1 from jsonb_populate_recordset(null::public.publications,business->'publications') pub where pub.id=r.publication_id))
+ or exists(select 1 from jsonb_populate_recordset(null::public.publication_reads,business->'publication_reads') r
+  where not exists(select 1 from jsonb_populate_recordset(null::public.publication_versions,business->'publication_versions') v
+   where v.publication_id=r.publication_id and v.version=r.version))
+ or exists(select 1 from jsonb_populate_recordset(null::public.publication_hides,business->'publication_hides') h
+  where not exists(select 1 from jsonb_populate_recordset(null::public.publication_versions,business->'publication_versions') v
+   where v.publication_id=h.publication_id and v.version=h.version))
+ or exists(select 1 from jsonb_populate_recordset(null::public.publications,business->'publications') pub
+  where not exists(select 1 from jsonb_populate_recordset(null::public.publication_versions,business->'publication_versions') v
+   where v.publication_id=pub.id and v.version=pub.current_version))
  then raise exception '备份数据结构无效';end if;
 exception when data_exception then raise exception '备份数据结构无效';
 end $links$;
@@ -222,9 +249,9 @@ revoke all on function acf_private.validate_backup_plan_items(jsonb) from public
 create function acf_private.validate_backup_plans(business jsonb)
 returns void language plpgsql stable set search_path='' as $plans$
 declare item jsonb; k text; field text; starts date; ends date;
- d public.plan_drafts%rowtype; v public.plan_versions%rowtype; q public.plan_requests%rowtype; t acf_private.plan_tasks%rowtype;
+ d public.plan_drafts%rowtype; v public.plan_versions%rowtype; q public.plan_requests%rowtype; t acf_private.plan_tasks%rowtype; b public.plan_recycle_bin%rowtype;
 begin
- foreach k in array array['plan_drafts','plan_versions','plan_requests','plan_tasks'] loop
+ foreach k in array array['plan_drafts','plan_versions','plan_requests','plan_tasks','plan_recycle_bin'] loop
   for item in select value from jsonb_array_elements(business->k) loop
    -- Require actual JSON string dates, not permissive PostgreSQL date aliases.
    foreach field in array array['user_id','period_start','period_end'] loop
@@ -251,6 +278,17 @@ begin
       or (q.status<>'pending' and (q.reviewed_at is null or q.reviewed_by is null)) then raise exception '备份数据结构无效';end if;
     perform acf_private.validate_backup_plan_items(q.original_items);
     perform acf_private.validate_backup_plan_items(q.proposed_items);
+   elsif k='plan_recycle_bin' then
+    b:=jsonb_populate_record(null::public.plan_recycle_bin,item);
+    if b.id is null or b.user_id is null or b.deletion_revision is null or b.deletion_revision<1
+      or jsonb_typeof(item->'deletion_revision') is distinct from 'number'
+      or b.deleted_at is null or b.deleted_by is null
+      or jsonb_typeof(item->'deleted_by_name') is distinct from 'string'
+      or length(btrim(b.deleted_by_name))=0
+      or (item->'deletion_reason' is not null and jsonb_typeof(item->'deletion_reason') not in ('string','null'))
+    then raise exception '备份数据结构无效';end if;
+    perform acf_private.validate_backup_plan_items(b.items);
+    if jsonb_array_length(b.items)=0 then raise exception '备份数据结构无效';end if;
    else
     t:=jsonb_populate_record(null::acf_private.plan_tasks,item);
     if t.id is null or t.user_id is null or t.created_at is null or t.task_type is null or t.task_type not in ('revision','late')
@@ -261,6 +299,87 @@ begin
 exception when data_exception then raise exception '备份数据结构无效';
 end $plans$;
 revoke all on function acf_private.validate_backup_plans(jsonb) from public,anon,authenticated;
+
+-- Candidate: validate exported arrangement/notice records against their
+-- actual table types and the publishing module's content rules. Read-only;
+-- historical publisher/recipient/actor UUIDs need not still have accounts.
+create function acf_private.validate_backup_publications(business jsonb)
+returns void language plpgsql stable set search_path='' as $publications$
+declare item jsonb;
+ d public.publication_drafts%rowtype; pub public.publications%rowtype;
+ v public.publication_versions%rowtype; r public.publication_recipients%rowtype;
+ rd public.publication_reads%rowtype; h public.publication_hides%rowtype;
+ a acf_private.publication_audit%rowtype;
+begin
+ for item in select value from jsonb_array_elements(business->'publication_drafts') loop
+  d:=jsonb_populate_record(null::public.publication_drafts,item);
+  if d.id is null or d.author_id is null or d.kind is null or d.kind not in ('arrangement','notice')
+   or d.change_token is null or d.created_at is null or d.updated_at is null
+   or d.recipients is null or array_position(d.recipients,null) is not null
+   or jsonb_typeof(item->'recipients') is distinct from 'array'
+   or ((d.kind='arrangement' and (d.period_start is null or d.period_end is null or d.period_end<d.period_start or d.title is not null))
+    or (d.kind='notice' and (d.period_start is not null or d.period_end is not null
+        or d.title is null or length(btrim(d.title))=0)))
+  then raise exception '备份数据结构无效';end if;
+  perform acf_private.validate_backup_plan_items(d.items);
+  if jsonb_array_length(d.items)=0 or (d.kind='notice' and jsonb_array_length(d.items)<>1)
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publications') loop
+  pub:=jsonb_populate_record(null::public.publications,item);
+  if pub.id is null or pub.kind is null or pub.kind not in ('arrangement','notice')
+   or pub.status is null or pub.status not in ('published','revoked')
+   or pub.current_version is null or pub.current_version<1
+   or jsonb_typeof(item->'current_version') is distinct from 'number'
+   or pub.original_publisher is null or pub.published_at is null or pub.change_token is null
+   or ((pub.status='published' and (pub.revoked_at is not null or pub.revoked_by is not null))
+    or (pub.status='revoked' and (pub.revoked_at is null or pub.revoked_by is null)))
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publication_versions') loop
+  v:=jsonb_populate_record(null::public.publication_versions,item);
+  if v.publication_id is null or v.version is null or v.version<1
+   or jsonb_typeof(item->'version') is distinct from 'number'
+   or v.recorded_by is null or v.recorded_at is null
+   or ((v.period_start is null) <> (v.period_end is null))
+   or (v.period_start is not null and v.period_end<v.period_start)
+   or (v.title is not null and length(btrim(v.title))=0)
+  then raise exception '备份数据结构无效';end if;
+  perform acf_private.validate_backup_plan_items(v.items);
+  if jsonb_array_length(v.items)=0 then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publication_recipients') loop
+  r:=jsonb_populate_record(null::public.publication_recipients,item);
+  if r.publication_id is null or r.recipient_id is null or r.added_by is null or r.added_at is null
+   or ((r.removed_at is null) <> (r.removed_by is null))
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publication_reads') loop
+  rd:=jsonb_populate_record(null::public.publication_reads,item);
+  if rd.publication_id is null or rd.recipient_id is null or rd.version is null or rd.version<1
+   or jsonb_typeof(item->'version') is distinct from 'number' or rd.read_at is null
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publication_hides') loop
+  h:=jsonb_populate_record(null::public.publication_hides,item);
+  if h.publication_id is null or h.recipient_id is null or h.version is null or h.version<1
+   or jsonb_typeof(item->'version') is distinct from 'number' or h.hidden_at is null
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+ for item in select value from jsonb_array_elements(business->'publication_audit') loop
+  a:=jsonb_populate_record(null::acf_private.publication_audit,item);
+  if a.id is null or a.id<1 or jsonb_typeof(item->'id') is distinct from 'number'
+   or a.publication_id is null or a.kind is null or a.kind not in ('arrangement','notice')
+   or a.action is null or a.action not in ('publish','update_content','update_recipients','revoke')
+   or a.version is null or a.version<1 or jsonb_typeof(item->'version') is distinct from 'number'
+   or a.original_publisher is null or a.actor is null or a.created_at is null
+   or a.recipients is null or array_position(a.recipients,null) is not null
+   or jsonb_typeof(item->'recipients') is distinct from 'array'
+  then raise exception '备份数据结构无效';end if;
+ end loop;
+exception when data_exception then raise exception '备份数据结构无效';
+end $publications$;
+revoke all on function acf_private.validate_backup_publications(jsonb) from public,anon,authenticated;
 
 -- Validate only configuration fields exported by the existing backup format.
 -- This function is read-only and cannot be called by application clients.
@@ -277,6 +396,27 @@ begin
   days:=(configuration->>'submission_deadline_days')::numeric;
   if days not in (1,2,3,5,7,15,30) then raise exception '备份数据结构无效';end if;
  end if;
+ -- Callers expand pre-pagination backups first, so the new fields are
+ -- always present here and are validated like every other exported field.
+ if jsonb_typeof(configuration->'report_page_days') is distinct from 'number'
+ or (configuration->>'report_page_days')::numeric not in (3,7,15,31)
+ or configuration->>'default_language' not in ('zh-CN','en','es') then
+  raise exception '备份数据结构无效';
+ end if;
+ foreach k in array array['system_name_zh','system_name_en','system_name_es',
+   'unit_name_zh','unit_name_en','unit_name_es'] loop
+  if jsonb_typeof(configuration->k) is distinct from 'string'
+  or length(btrim(configuration->>k)) not between 1 and 80 then
+   raise exception '备份数据结构无效';
+  end if;
+ end loop;
+ foreach k in array array['print_title_zh','print_title_en','print_title_es',
+   'plan_print_title_zh','plan_print_title_en','plan_print_title_es'] loop
+  if jsonb_typeof(configuration->k) is distinct from 'string'
+  or length(btrim(configuration->>k)) not between 1 and 120 then
+   raise exception '备份数据结构无效';
+  end if;
+ end loop;
  foreach k in array array['areas','lines','quick_words'] loop
   if jsonb_array_length(configuration->k) > (case when k='quick_words' then 60 else 100 end) then raise exception '备份数据结构无效';end if;
   -- Preserve names verbatim; reject invalid values rather than silently repairing.
@@ -322,7 +462,15 @@ begin
   ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
   ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
   ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
-  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass),
+  ('plan_recycle_bin','public.plan_recycle_bin'::regclass),
+  ('publication_drafts','public.publication_drafts'::regclass),
+  ('publications','public.publications'::regclass),
+  ('publication_versions','public.publication_versions'::regclass),
+  ('publication_recipients','public.publication_recipients'::regclass),
+  ('publication_reads','public.publication_reads'::regclass),
+  ('publication_hides','public.publication_hides'::regclass),
+  ('publication_audit','acf_private.publication_audit'::regclass)
  ) as entries(name,relation) loop
   execute format('select coalesce(jsonb_agg(to_jsonb(x) order by to_jsonb(x)::text),''[]''::jsonb) from jsonb_populate_recordset(null::%s,$1) x',section.relation)
    into rows using coalesce(business->section.name,'[]'::jsonb);
@@ -351,7 +499,15 @@ begin
   ('plan_drafts','public.plan_drafts'::regclass),('plan_versions','public.plan_versions'::regclass),
   ('plan_requests','public.plan_requests'::regclass),('plan_tasks','acf_private.plan_tasks'::regclass),
   ('plan_review_dismissals','acf_private.plan_review_dismissals'::regclass),
-  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass)
+  ('draft_save_receipts','acf_private.draft_save_receipts'::regclass),
+  ('plan_recycle_bin','public.plan_recycle_bin'::regclass),
+  ('publication_drafts','public.publication_drafts'::regclass),
+  ('publications','public.publications'::regclass),
+  ('publication_versions','public.publication_versions'::regclass),
+  ('publication_recipients','public.publication_recipients'::regclass),
+  ('publication_reads','public.publication_reads'::regclass),
+  ('publication_hides','public.publication_hides'::regclass),
+  ('publication_audit','acf_private.publication_audit'::regclass)
  ) as entries(name,relation) loop
   select array_agg(attname order by attname) into expected_keys
   from pg_catalog.pg_attribute where attrelid=section.relation and attnum>0 and not attisdropped;
@@ -385,7 +541,9 @@ begin
  into employees from jsonb_array_elements(data->'employees') e;
  result:=jsonb_build_object(
   'business',acf_private.normalize_business_data(data->'business'),
-  'configuration',data->'configuration',
+  -- Legacy full backups expand to the same configuration shape a restore
+  -- writes, so scope comparison and concurrency tokens stay comparable.
+  'configuration',acf_private.expand_backup_configuration(data->'configuration'),
   'employees',employees,
   'owner_id',data->'owner_id');
  for section in select * from (values
@@ -435,7 +593,7 @@ revoke all on function acf_private.full_restore_scope(jsonb,jsonb) from public,a
 -- PostgreSQL JSONB canonical serialization matches the exporter checksum.
 create function public.preview_backup_restore(backup jsonb)
 returns jsonb language plpgsql stable security definer set search_path='' as $preview$
-declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; retired_users bigint:=0; owner_matches boolean:=true; current_business_checksum text; current_full_data jsonb; current_full_checksum text;
+declare kind text; payload jsonb; business jsonb; configuration jsonb; expected jsonb; counts jsonb; current_counts jsonb; k text; missing_users bigint:=0; retired_users bigint:=0; owner_matches boolean:=true; current_business_checksum text; current_full_data jsonb; current_full_checksum text; configuration_legacy boolean:=false;
 begin
  if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
   raise exception '没有备份权限' using errcode='42501';
@@ -474,6 +632,15 @@ begin
  if kind in ('business','full') then
   expected:=public.export_business_backup()->'data';
   if jsonb_typeof(business) is distinct from 'object' then raise exception '备份数据结构无效';end if;
+  -- Backups exported before the plan recycle bin and publication sections
+  -- existed remain restorable: absent sections read as empty (the file
+  -- checksum above was verified against the file as exported). Unknown
+  -- extra sections are still rejected by the exact key-set check.
+  foreach k in array array['plan_recycle_bin','publication_drafts','publications',
+   'publication_versions','publication_recipients','publication_reads',
+   'publication_hides','publication_audit'] loop
+   if not (business ? k) then business:=business||jsonb_build_object(k,'[]'::jsonb);end if;
+  end loop;
   if (select array_agg(key order by key) from jsonb_object_keys(business) key) is distinct from
      (select array_agg(key order by key) from jsonb_object_keys(expected) key) then raise exception '备份数据结构无效';end if;
   for k in select jsonb_object_keys(expected) loop
@@ -483,8 +650,12 @@ begin
   select jsonb_object_agg(key,jsonb_array_length(value)) into counts from jsonb_each(business);
   select jsonb_object_agg(key,jsonb_array_length(value)) into current_counts from jsonb_each(expected);
   current_business_checksum:=acf_private.backup_checksum(acf_private.normalize_business_data(expected));
-  if kind='business' and backup->'counts' is distinct from counts then raise exception '备份记录数量不匹配';end if;
+  if kind='business' and backup->'counts' is distinct from
+   (select coalesce(jsonb_object_agg(key,value),'{}'::jsonb) from jsonb_each(counts)
+    where backup->'counts' ? key)
+  then raise exception '备份记录数量不匹配';end if;
   perform acf_private.validate_backup_plans(business);
+  perform acf_private.validate_backup_publications(business);
   perform acf_private.validate_backup_reports(business);
   perform acf_private.validate_backup_business_links(business);
   perform acf_private.validate_backup_business_rows(business);
@@ -496,6 +667,8 @@ begin
    from jsonb_each(business) t cross join lateral jsonb_array_elements(t.value) item
    union all
    select item->>'requested_by' from jsonb_array_elements(business->'plan_tasks') item
+   union all
+   select item->>'author_id' from jsonb_array_elements(business->'publication_drafts') item
    union all
    select item->>'id' from jsonb_array_elements(
      case when kind='full' then payload->'employees' else '[]'::jsonb end) item
@@ -517,6 +690,8 @@ begin
     from jsonb_each(business) t cross join lateral jsonb_array_elements(t.value) item
     union all
     select item->>'requested_by' from jsonb_array_elements(business->'plan_tasks') item
+    union all
+    select item->>'author_id' from jsonb_array_elements(business->'publication_drafts') item
    ) owners join public.profiles p on p.id::text=owners.id
    where p.retired_at is not null;
   end if;
@@ -524,6 +699,11 @@ begin
  if kind in ('configuration','full') then
   expected:=public.export_configuration_backup()->'data';
   if jsonb_typeof(configuration) is distinct from 'object' then raise exception '备份数据结构无效';end if;
+  -- Backups exported before the pagination/configuration fields existed
+  -- carry only the original eight keys; they stay restorable and the new
+  -- settings reset to defaults. Any other key set is rejected.
+  configuration_legacy:=not (configuration ? 'report_page_days');
+  configuration:=acf_private.expand_backup_configuration(configuration);
   if (select array_agg(key order by key) from jsonb_object_keys(configuration) key) is distinct from
      (select array_agg(key order by key) from jsonb_object_keys(expected) key) then raise exception '备份数据结构无效';end if;
   foreach k in array array['areas','inactive_areas','lines','inactive_lines','quick_words','inactive_quick_words'] loop
@@ -541,6 +721,7 @@ begin
  'current_business_checksum',current_business_checksum,
  'current_full_checksum',current_full_checksum,
  'current_configuration_checksum',case when kind in ('configuration','full') then acf_private.backup_checksum(expected) end,
+ 'configuration_legacy',configuration_legacy,
  'preflight_scope','checksum_structure_and_current_record_owners');
 end $preview$;
 revoke all on function public.preview_backup_restore(jsonb) from public,anon,authenticated;
@@ -575,25 +756,42 @@ begin
  end if;
  preview:=public.preview_backup_restore(backup);
  if preview->>'kind' is distinct from 'configuration' then raise exception '备份格式无效';end if;
- target:=jsonb_populate_record(null::public.system_settings,backup->'data');
+ -- Legacy backups expand to defaults for the newer fields; verification
+ -- compares against that expanded shape, while the receipt keeps the
+ -- backup file checksum like the business/full receipts.
+ target:=jsonb_populate_record(null::public.system_settings,
+  acf_private.expand_backup_configuration(backup->'data'));
  update public.system_settings set
   submission_deadline_days=target.submission_deadline_days,
   factory_timezone=target.factory_timezone,
   areas=target.areas,inactive_areas=target.inactive_areas,
   lines=target.lines,inactive_lines=target.inactive_lines,
-  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words
+  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words,
+  report_page_days=target.report_page_days,
+  system_name_zh=target.system_name_zh,system_name_en=target.system_name_en,
+  system_name_es=target.system_name_es,
+  unit_name_zh=target.unit_name_zh,unit_name_en=target.unit_name_en,unit_name_es=target.unit_name_es,
+  print_title_zh=target.print_title_zh,print_title_en=target.print_title_en,
+  print_title_es=target.print_title_es,
+  plan_print_title_zh=target.plan_print_title_zh,plan_print_title_en=target.plan_print_title_en,
+  plan_print_title_es=target.plan_print_title_es,
+  default_language=target.default_language
  where id=1;
  actual:=public.export_configuration_backup();
- if actual->>'checksum' is distinct from backup->>'checksum' then raise exception '备份校验失败';end if;
+ if actual->>'checksum' is distinct from
+    acf_private.backup_checksum(acf_private.expand_backup_configuration(backup->'data'))
+ then raise exception '备份校验失败';end if;
  insert into acf_private.configuration_restore_history(actor,previous_backup,restored_checksum)
- values(auth.uid(),previous,actual->>'checksum') returning id into receipt;
+ values(auth.uid(),previous,backup->>'checksum') returning id into receipt;
  return jsonb_build_object('kind','configuration','restored',true,'receipt_id',receipt,
- 'previous_checksum',previous->>'checksum','restored_checksum',actual->>'checksum');
+ 'previous_checksum',previous->>'checksum','restored_checksum',backup->>'checksum',
+ 'restored_configuration_checksum',actual->>'checksum',
+ 'configuration_legacy',preview->'configuration_legacy');
 end $restore$;
 revoke all on function public.restore_configuration_backup(jsonb,text) from public,anon,authenticated;
 grant execute on function public.restore_configuration_backup(jsonb,text) to authenticated;
 
--- Candidate business restore: whole-batch overwrite of the 13 exported
+-- Candidate business restore: whole-batch overwrite of the 21 exported
 -- sections in one transaction. report_task_history is a derived view over
 -- report_tasks, so it is never written directly; the post-restore export
 -- checksum comparison verifies the derived rows match the backup exactly.
@@ -609,18 +807,33 @@ create table acf_private.business_restore_history (
 alter table acf_private.business_restore_history enable row level security;
 revoke all on acf_private.business_restore_history from public,anon,authenticated;
 
--- Insert one backup section verbatim. Generated/identity columns are
--- excluded from the column list; every other column comes from the backup.
+-- Insert one backup section verbatim. Generated columns are excluded from
+-- the column list; identity columns (publication_audit) are restored with
+-- their exported values because they are part of the backup checksum, and
+-- their sequence is advanced past the restored maximum.
 create function acf_private.restore_business_section(records jsonb, relation regclass)
 returns void language plpgsql volatile set search_path='' as $section$
-declare columns text;
+declare columns text; identity_column text; sequence_name text;
 begin
  select string_agg(format('%I',attname),',' order by attnum) into columns
  from pg_catalog.pg_attribute
- where attrelid=relation and attnum>0 and not attisdropped
-   and attgenerated='' and attidentity='';
- execute format('insert into %s(%s) select %s from jsonb_populate_recordset(null::%s,$1)',
-   relation,columns,columns,relation) using records;
+ where attrelid=relation and attnum>0 and not attisdropped and attgenerated='';
+ select attname into identity_column
+ from pg_catalog.pg_attribute
+ where attrelid=relation and attnum>0 and not attisdropped and attidentity<>''
+ order by attnum limit 1;
+ if identity_column is null then
+  execute format('insert into %s(%s) select %s from jsonb_populate_recordset(null::%s,$1)',
+    relation,columns,columns,relation) using records;
+ else
+  execute format('insert into %s(%s) overriding system value select %s from jsonb_populate_recordset(null::%s,$1)',
+    relation,columns,columns,relation) using records;
+  sequence_name:=pg_catalog.pg_get_serial_sequence(relation::text,identity_column);
+  if sequence_name is not null then
+   execute format('select pg_catalog.setval(%L,coalesce(max(%I),1),max(%I) is not null) from %s',
+     sequence_name,identity_column,identity_column,relation);
+  end if;
+ end if;
 end $section$;
 revoke all on function acf_private.restore_business_section(jsonb,regclass) from public,anon,authenticated;
 
@@ -642,7 +855,10 @@ begin
  lock table public.profiles,public.report_versions,public.work_drafts,public.report_requests,
   public.report_tasks,public.report_recycle_bin,acf_private.report_review_dismissals,
   public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,
-  acf_private.plan_review_dismissals,acf_private.draft_save_receipts
+  acf_private.plan_review_dismissals,acf_private.draft_save_receipts,public.plan_recycle_bin,
+  public.publication_drafts,public.publications,public.publication_versions,
+  public.publication_recipients,public.publication_reads,public.publication_hides,
+  acf_private.publication_audit
   in share row exclusive mode;
  previous:=public.export_business_backup();
  if expected_current_checksum is distinct from
@@ -676,7 +892,15 @@ begin
  delete from public.report_versions where true;
  delete from public.plan_drafts where true;
  delete from public.plan_requests where true;
+ delete from public.plan_recycle_bin where true;
  delete from public.plan_versions where true;
+ delete from public.publication_hides where true;
+ delete from public.publication_reads where true;
+ delete from public.publication_recipients where true;
+ delete from public.publication_versions where true;
+ delete from public.publication_drafts where true;
+ delete from acf_private.publication_audit where true;
+ delete from public.publications where true;
  perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
  perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
  perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
@@ -689,6 +913,14 @@ begin
  perform acf_private.restore_business_section(business->'plan_tasks','acf_private.plan_tasks');
  perform acf_private.restore_business_section(business->'plan_review_dismissals','acf_private.plan_review_dismissals');
  perform acf_private.restore_business_section(business->'draft_save_receipts','acf_private.draft_save_receipts');
+ perform acf_private.restore_business_section(business->'plan_recycle_bin','public.plan_recycle_bin');
+ perform acf_private.restore_business_section(business->'publications','public.publications');
+ perform acf_private.restore_business_section(business->'publication_versions','public.publication_versions');
+ perform acf_private.restore_business_section(business->'publication_recipients','public.publication_recipients');
+ perform acf_private.restore_business_section(business->'publication_reads','public.publication_reads');
+ perform acf_private.restore_business_section(business->'publication_hides','public.publication_hides');
+ perform acf_private.restore_business_section(business->'publication_drafts','public.publication_drafts');
+ perform acf_private.restore_business_section(business->'publication_audit','acf_private.publication_audit');
  alter table public.work_drafts enable trigger check_draft_date;
  alter table public.report_versions enable trigger tag_version_items;
  alter table public.report_requests enable trigger tag_requested_items;
@@ -753,7 +985,10 @@ begin
  lock table public.profiles,public.report_versions,public.work_drafts,public.report_requests,
   public.report_tasks,public.report_recycle_bin,acf_private.report_review_dismissals,
   public.plan_drafts,public.plan_versions,public.plan_requests,acf_private.plan_tasks,
-  acf_private.plan_review_dismissals,acf_private.draft_save_receipts,
+  acf_private.plan_review_dismissals,acf_private.draft_save_receipts,public.plan_recycle_bin,
+  public.publication_drafts,public.publications,public.publication_versions,
+  public.publication_recipients,public.publication_reads,public.publication_hides,
+  acf_private.publication_audit,
   public.system_settings,public.user_preferences,acf_private.operation_grants,
   acf_private.operation_grant_audit,acf_private.employee_identity_log,
   public.report_management_logs,acf_private.owner_email_audit
@@ -811,7 +1046,15 @@ begin
  delete from public.report_versions where true;
  delete from public.plan_drafts where true;
  delete from public.plan_requests where true;
+ delete from public.plan_recycle_bin where true;
  delete from public.plan_versions where true;
+ delete from public.publication_hides where true;
+ delete from public.publication_reads where true;
+ delete from public.publication_recipients where true;
+ delete from public.publication_versions where true;
+ delete from public.publication_drafts where true;
+ delete from acf_private.publication_audit where true;
+ delete from public.publications where true;
  perform acf_private.restore_business_section(business->'report_versions','public.report_versions');
  perform acf_private.restore_business_section(business->'work_drafts','public.work_drafts');
  perform acf_private.restore_business_section(business->'report_requests','public.report_requests');
@@ -824,14 +1067,32 @@ begin
  perform acf_private.restore_business_section(business->'plan_tasks','acf_private.plan_tasks');
  perform acf_private.restore_business_section(business->'plan_review_dismissals','acf_private.plan_review_dismissals');
  perform acf_private.restore_business_section(business->'draft_save_receipts','acf_private.draft_save_receipts');
+ perform acf_private.restore_business_section(business->'plan_recycle_bin','public.plan_recycle_bin');
+ perform acf_private.restore_business_section(business->'publications','public.publications');
+ perform acf_private.restore_business_section(business->'publication_versions','public.publication_versions');
+ perform acf_private.restore_business_section(business->'publication_recipients','public.publication_recipients');
+ perform acf_private.restore_business_section(business->'publication_reads','public.publication_reads');
+ perform acf_private.restore_business_section(business->'publication_hides','public.publication_hides');
+ perform acf_private.restore_business_section(business->'publication_drafts','public.publication_drafts');
+ perform acf_private.restore_business_section(business->'publication_audit','acf_private.publication_audit');
  -- System configuration, exactly the exported fields.
- target:=jsonb_populate_record(null::public.system_settings,payload->'configuration');
+ target:=jsonb_populate_record(null::public.system_settings,
+  acf_private.expand_backup_configuration(payload->'configuration'));
  update public.system_settings set
   submission_deadline_days=target.submission_deadline_days,
   factory_timezone=target.factory_timezone,
   areas=target.areas,inactive_areas=target.inactive_areas,
   lines=target.lines,inactive_lines=target.inactive_lines,
-  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words
+  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words,
+  report_page_days=target.report_page_days,
+  system_name_zh=target.system_name_zh,system_name_en=target.system_name_en,
+  system_name_es=target.system_name_es,
+  unit_name_zh=target.unit_name_zh,unit_name_en=target.unit_name_en,unit_name_es=target.unit_name_es,
+  print_title_zh=target.print_title_zh,print_title_en=target.print_title_en,
+  print_title_es=target.print_title_es,
+  plan_print_title_zh=target.plan_print_title_zh,plan_print_title_en=target.plan_print_title_en,
+  plan_print_title_es=target.plan_print_title_es,
+  default_language=target.default_language
  where id=1;
  -- Employee identities: exported profile fields only, never the owner's
  -- own row, never a login account. Validation already proved the backup
