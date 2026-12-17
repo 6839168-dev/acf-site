@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery } from "./ui.js";
+import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -140,6 +140,7 @@ $("wordMode").onchange = wordMode;
 function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
+const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
 // Candidate personal plan entry uses the existing navigation and authenticated client.
 const entryWords=({"zh-CN":["录入","工作录入","计划录入"],en:["Entry","Work entry","Plan entry"],es:["Registro","Registro de trabajo","Registro de planes"]})[language]||["录入","工作录入","计划录入"];
 $("entryTab").textContent=entryWords[0];
@@ -189,7 +190,7 @@ const planDraftList=document.createElement("div");
 planSection.append(planDraftList);
 
 const planDraftNotice=document.createElement("p");
-planDraftNotice.className="warning";
+planDraftNotice.className="uiWarning";
 planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
 const personalPlansTitle=document.createElement("h3");
@@ -198,11 +199,9 @@ const queryLabels=({"zh-CN":{month:"按月查看",day:"指定日期",range:"日�
 function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
 const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
 const personalPlanList=document.createElement("div");
-const personalPlanExport=document.createElement("button");personalPlanExport.type="button";personalPlanExport.className="secondary";
-personalPlanExport.textContent=({"zh-CN":"下载计划 Excel",en:"Download plan Excel",es:"Descargar Excel del plan"})[language]||"下载计划 Excel";
-const personalPlanShare=document.createElement("button");personalPlanShare.type="button";personalPlanShare.className="secondary";
-personalPlanShare.textContent=({"zh-CN":"分享计划 Excel",en:"Share plan Excel",es:"Compartir Excel del plan"})[language]||"分享计划 Excel";
-personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanExport,personalPlanShare,personalPlanList);
+const personalPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
+const personalPlanExport=personalPlanActions.download,personalPlanShare=personalPlanActions.share;
+personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanActions.root,personalPlanList);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
@@ -233,8 +232,7 @@ async function refreshPersonalPlans(){
    try{
     const fields=v.items.map(item=>{const field=document.createElement("textarea");field.value=item.content;field.maxLength=10000;field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));return field;});
     const editor=document.createElement("div");
-    const original=document.createElement("details"),summary=document.createElement("summary");
-    summary.textContent=planWord("原内容","Original content","Contenido original");original.append(summary);
+    const original=createFoldCard(planWord("原内容","Original content","Contenido original"));
     for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;original.append(p);}
     editor.append(original);
     const edited=document.createElement("div");editor.append(edited);
@@ -265,11 +263,10 @@ async function refreshPersonalPlans(){
 }
 
 let planDraftSeq=0;
-const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
 function planItemCount(n){return planWord("共"+n+"项",n+(n===1?" item":" items"),n+(n===1?" elemento":" elementos"));}
 function planRecordItem(content,index){
  const row=node("div");row.className="recordItem";
- const body=node("div");body.className="recordJob";body.style.whiteSpace="pre-wrap";
+ const body=node("div");body.className="recordJob preWrap";
  body.append(node("strong",String(index+1)+"、"),document.createTextNode(content));row.append(body);return row;
 }
 async function refreshPlanDrafts(){
@@ -389,9 +386,9 @@ function renderPlanComparison(request){
  const before=request.original_items||[],after=request.proposed_items||[];
  const section=(title,items)=>{
   const heading=document.createElement("h4");heading.textContent=title;root.append(heading);
-  if(!items.length){const p=document.createElement("p");p.textContent=planWord("无内容","No items","Sin contenido");root.append(p);return;}
+  if(!items.length){root.append(createEmpty(planWord("无内容","No items","Sin contenido")));return;}
   const list=document.createElement("ol");
-  for(const item of items){const li=document.createElement("li");li.style.whiteSpace="pre-wrap";li.textContent=item.content;list.append(li);}
+  for(const item of items){const li=document.createElement("li");li.className="preWrap";li.textContent=item.content;list.append(li);}
   root.append(list);
  };
  if(before.length)section(planWord("原内容","Original content","Contenido original"),before);
@@ -413,11 +410,10 @@ teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose emplo
 const teamPlanList=document.createElement("div");
 const teamPlanMore=document.createElement("button");teamPlanMore.type="button";teamPlanMore.hidden=true;
 teamPlanMore.textContent=planWord("加载更多","Load more","Cargar más");
-const teamPlanExport=document.createElement("button");teamPlanExport.type="button";teamPlanExport.className="secondary";teamPlanExport.hidden=true;
-teamPlanExport.textContent=planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan");
-const teamPlanShare=document.createElement("button");teamPlanShare.type="button";teamPlanShare.className="secondary";teamPlanShare.hidden=true;
-teamPlanShare.textContent=planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan");
-teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanExport,teamPlanShare,teamPlanList,teamPlanMore);
+const teamPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
+const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.share;
+teamPlanExport.hidden=teamPlanShare.hidden=true;
+teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanActions.root,teamPlanList,teamPlanMore);
 let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
@@ -477,7 +473,7 @@ function publicationSummary(kind,row){
 function publicationItems(kind,items){
  const box=node("div");
  if(kind==="notice"){
-  const body=node("p",items[0]?.content||"");body.style.whiteSpace="pre-wrap";box.append(body);
+  const body=node("p",items[0]?.content||"");body.className="preWrap";box.append(body);
  }else items.forEach((item,i)=>box.append(planRecordItem(item.content,i)));
  return box;
 }
@@ -661,13 +657,12 @@ async function refreshPublications(kind){
  for(const row of unread)state.unreadBox.append(receivedCard(kind,row));
  state.readBox.replaceChildren();
  if(read.length){
-  const details=node("details");
-  details.append(node("summary",planWord("已读","Read","Leído")+"（"+read.length+"）"));
+  const details=createFoldCard(planWord("已读","Read","Leído")+"（"+read.length+"）");
   for(const row of read)details.append(receivedCard(kind,row));
   state.readBox.append(details);
  }
  if(!visible.length&&!canPublish)
-  state.unreadBox.append(node("p",planWord("暂无内容","Nothing here yet","Sin contenido")));
+  state.unreadBox.append(createEmpty(planWord("暂无内容","Nothing here yet","Sin contenido")));
  // Private drafts.
  state.draftBox.replaceChildren();
  if(drafts.length)state.draftBox.append(node("h3",planWord("我的草稿","My drafts","Mis borradores")));
@@ -760,8 +755,8 @@ function managedCard(kind,row,candidates){
  if(inactive.length)summary.append(node("br"),node("small",
   planWord("已停用（不计待阅读）：","Disabled (not counted): ","Desactivados (no cuentan): ")
   +inactive.map(r=>r.display_name).join("、")));
- const details=node("details");
- details.append(node("summary",planWord("阅读名单","Read status","Estado de lectura")),summary);
+ const details=createFoldCard(planWord("阅读名单","Read status","Estado de lectura"));
+ details.append(summary);
  if(read.length){
   const times=node("div");
   for(const r of read)times.append(node("small",r.display_name+" · "+publicationTime(r.read_at)));
@@ -1356,8 +1351,8 @@ function renderTeamSummary(summary) {
       names[a.user_id]||a.user_id,a.user_id,names[b.user_id]||b.user_id,b.user_id,language)))
     box.append(node("div",(names[employee.user_id]||employee.user_id)+uiText("：共")
       +employee.items+uiText("项，共")+fmtHours(employee.hours)+uiText("小时")));
-  const details=node("details"),heading=node("summary",total);
-  details.append(heading,...box.children);
+  const details=createFoldCard(total);
+  details.append(...box.children);
   box.replaceChildren(details);
 }
 function syncReportMore() {
@@ -1485,8 +1480,8 @@ async function load(employeeNames=null) {
     }
     for (const [id, items] of [...grouped].sort(([a], [b]) => compareEmployees(names[a] || a, a, names[b] || b, b, language)))
       $("total").append(node("div", (names[id] || id) + uiText("：共") + items.length + uiText("项，共") + sumHours(items) + uiText("小时")));
-    const details=node("details"), heading=node("summary",summary);
-    details.append(heading,...$("total").children);
+    const details=createFoldCard(summary);
+    details.append(...$("total").children);
     $("total").replaceChildren(details);
   }
   await renderDays($("items"), rows, isTeam, current);
@@ -1759,14 +1754,14 @@ function showBackupPreview(filename,result,backup,owner){
  const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
  dialog.append(node("p",uiText(type)),node("p",uiText("基础预检通过")));
  const missing=node("p",uiText("缺少对应员工的数量")+"："+result.missing_current_employees);
- if(result.missing_current_employees>0)missing.className="warning";
+ if(result.missing_current_employees>0)missing.className="uiWarning";
  dialog.append(missing);
  if(result.configuration_legacy){
   const legacy=node("p",uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
-  legacy.className="warning";dialog.append(legacy);
+  legacy.className="uiWarning";dialog.append(legacy);
  }
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
- if(result.retired_current_employees>0)retired.className="warning";
+ if(result.retired_current_employees>0)retired.className="uiWarning";
  dialog.append(retired);
  if(result.counts&&result.current_counts){
   const table=node("table"),head=node("thead"),header=node("tr"),body=node("tbody");
@@ -1936,10 +1931,6 @@ async function runPlanExport(isTeam, share) {
     buttons.forEach(button=>button.removeAttribute("aria-busy"));
   }
 }
-personalPlanExport.onclick = safe(()=>runPlanExport(false,false));
-personalPlanShare.onclick = safe(()=>runPlanExport(false,true));
-teamPlanExport.onclick = safe(()=>runPlanExport(true,false));
-teamPlanShare.onclick = safe(()=>runPlanExport(true,true));
 const reportLabels = {
   can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
   can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
@@ -1951,11 +1942,11 @@ function renderCatalog() {
   panel.replaceChildren();
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
     const inactive="inactive_"+key;
-    const group=node("details"),summary=node("summary",title);
+    const group=createFoldCard(title);
     const list=node("div"),entry=node("input");
     entry.setAttribute("aria-label",uiText("新增")+title);
     group.dataset.catalog=key; group.open=opened.has(key);
-    group.append(summary,list);
+    group.append(list);
     const addRow=node("div"); addRow.className="catalogAdd"; addRow.append(entry);
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
@@ -1976,7 +1967,7 @@ function renderCatalog() {
       if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
         const row=node("div");row.className="catalogRow"+(enabled?"":" catalogInactive");list.append(row);
-        const buttons=node("div"); buttons.className="catalogActions";
+        const buttons=node("div"); buttons.className="uiActions uiActions--compact";
         row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
@@ -2055,9 +2046,7 @@ function employeeCard(name) {
   return card;
 }
 function employeeDetails(card) {
-  const details=node("details");
-  details.setAttribute("name","employee-management-editor");
-  details.append(node("summary",uiText("修改")));
+  const details=createFoldCard(uiText("修改"),{name:"employee-management-editor"});
   card.append(details);
   return details;
 }
@@ -2404,8 +2393,8 @@ $("changePassword").onclick = safe(async () => {
     toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
     row.append(input,toggle);label.append(row);form.append(label);fields.push(input);
   }
-  const error=node("p");error.className="passwordError";error.setAttribute("role","alert");
-  const buttons=node("div");buttons.className="passwordActions";
+  const error=node("p");error.className="uiError";error.setAttribute("role","alert");
+  const buttons=node("div");buttons.className="uiActions uiActions--equal";
   const cancel=node("button",uiText("取消")), submit=node("button",uiText("修改密码"));
   cancel.type="button";cancel.className="secondary";submit.type="submit";
   cancel.onclick=()=>dialog.close();
@@ -2465,7 +2454,7 @@ for(const [name,title,type,autocomplete] of [
  ownerEmailFields.push(input);ownerEmailForm.append(label);
 }
 ownerEmailForm.append(node("p",uiText("更换成功后，请使用新邮箱和新密码重新登录。原有数据及权限不变。")),node("p",uiText("新邮箱未经邮件验证，请仔细核对。")));
-const ownerEmailError=node("p");ownerEmailError.className="passwordError";ownerEmailError.setAttribute("role","alert");
+const ownerEmailError=node("p");ownerEmailError.className="uiError";ownerEmailError.setAttribute("role","alert");
 const ownerEmailSubmit=node("button",uiText("确认更换"));ownerEmailSubmit.type="submit";
 ownerEmailForm.append(ownerEmailError,ownerEmailSubmit);
 function clearOwnerEmailForm(){
@@ -2664,7 +2653,7 @@ async function refreshDaily() {
       });
       if (!overdue(date)) return;
       const badge = node("strong", uiText("已逾期"));
-      badge.className = "warning";
+      badge.className = "uiWarning";
       const reason = reasonField(uiText("补交原因"));
       card.append(
         badge,
@@ -2854,7 +2843,7 @@ async function requestEditor(date, previous) {
   cancel.className = "secondary";
   const add = action(uiText("增加工作项"), () => editItem(items, {...blank, shift:items.lastElementChild?.readItem().shift || blank.shift}, baseIds));
   add.className = "secondary requestAdd";
-  const actions = node("div"); actions.className = "requestActions";
+  const actions = node("div"); actions.className = "uiActions uiActions--grid2";
   actions.append(submit, cancel);
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
   panel.append(form);
@@ -2921,9 +2910,8 @@ function appendApprovalControls(container,decide){
  container.append(controls[0],reason,controls[1]);
 }
 function approvalGroup(title,count){
- const group=node("details");
- group.append(node("summary",title+"（"+count+"）"));
- if(!count)group.append(node("p",uiText("暂无申请")));
+ const group=createFoldCard(title+"（"+count+"）");
+ if(!count)group.append(createEmpty(uiText("暂无申请")));
  return group;
 }
 let applicationRenderSeq = 0;
@@ -2966,7 +2954,7 @@ async function applications(review, filter = "", requestId = null, business = "w
   }
   const workPending=review&&business==="work"?approvalGroup(uiText("待审批"),list.length):null;
   if(workPending)panel.append(workPending);
-  else if(business==="work"&&!list.length)panel.append(node("p",uiText("暂无申请")));
+  else if(business==="work"&&!list.length)panel.append(createEmpty(uiText("暂无申请")));
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
@@ -2977,13 +2965,8 @@ async function applications(review, filter = "", requestId = null, business = "w
     else {
       const wrapper = node("div");
       wrapper.className = "workflowCard";
-      const details = node("details");
-      details.open = Boolean(requestId);
-      const summary = node("summary");
-      summary.textContent = [fmtDate(application.work_date), kind, requestStates[application.status]].join(" · ");
-      summary.style.cursor = "pointer";
-      summary.style.fontWeight = "600";
-      details.append(summary, card);
+      const details = createFoldCard([fmtDate(application.work_date), kind, requestStates[application.status]].join(" · "), {open:Boolean(requestId)});
+      details.append(card);
       wrapper.append(details);
       panel.append(wrapper);
       if (application.status !== "pending") {
@@ -3083,8 +3066,7 @@ async function applications(review, filter = "", requestId = null, business = "w
     }
     for(const q of completed){
       const card=node("div");card.className="workflowCard";
-      const details=node("details");
-      details.append(node("summary",[names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]].join(" · ")));
+      const details=createFoldCard([names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]].join(" · "));
       if(q.request_reason)details.append(node("p",uiText("原因：")+q.request_reason));
       if(q.return_reason)details.append(node("p",uiText("退回原因：")+q.return_reason));
       appendReport(details,uiText("申请内容"),q,q.items);
@@ -3106,10 +3088,9 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(!current())return;
       plans.push(...page);if(page.length<100)break;
     }
-    if(!plans.length)planQueue.append(node("p",uiText("暂无申请")));
-    const history=node("details");
+    if(!plans.length)planQueue.append(createEmpty(uiText("暂无申请")));
+    const history=createFoldCard(planWord("已审批","Reviewed","Revisados"));
     if(review){
-      history.append(node("summary",planWord("已审批","Reviewed","Revisados")));
       const completed=[];
       for(const status of ["approved","returned"]){
         for(let offset=0;;offset+=100){
@@ -3125,16 +3106,15 @@ async function applications(review, filter = "", requestId = null, business = "w
           check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
         });
         history.append(clearAll);
-      }else history.append(node("p",uiText("暂无申请")));
+      }else history.append(createEmpty(uiText("暂无申请")));
       plans.push(...completed);
     }
     const pendingGroup=approvalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
     if(review)planQueue.append(pendingGroup);
     for(const q of plans){
       const card=node("div");card.className="workflowCard";
-      const details=node("details"),summary=node("summary");
-      summary.textContent=[names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status].join(" · ");
-      details.append(summary,renderPlanComparison(q));
+      const details=createFoldCard([names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status].join(" · "));
+      details.append(renderPlanComparison(q));
       if(q.reason)details.append(node("p",uiText("原因：")+q.reason));
       if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
       if(review&&q.status==="pending"){
@@ -3205,7 +3185,7 @@ async function sentTasks(business="work") {
       page=check(await query.range(offset,offset+99));
     }
     if(!visible())return;
-    if(!offset&&!page.length)panel.append(node("p",uiText("暂无催办记录")));
+    if(!offset&&!page.length)panel.append(createEmpty(uiText("暂无催办记录")));
     for(const task of page){
       const card=node("div");card.className="workflowCard";
       const status=isPlan?(task.cancelled_at?"已取消":task.completed_at?"已完成":"待处理"):task.task_status;
@@ -3281,7 +3261,7 @@ async function assignTasks(business="work") {
     if(page.length<500) break;
   }
   if(!checks.length){
-    $("workflowPanel").replaceChildren(node("p",uiText("暂无可选择的员工")));
+    $("workflowPanel").replaceChildren(createEmpty(uiText("暂无可选择的员工")));
     return;
   }
   const panel = $("workflowPanel"), form = node("div");
@@ -3338,7 +3318,7 @@ async function assignTasks(business="work") {
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
-  const actions=node("div"); actions.className="reminderActions"; actions.append(cancel,submit);
+  const actions=node("div"); actions.className="uiActions"; actions.append(cancel,submit);
   form.append(businessSwitch.root,employees,hint,dates);
   if(isPlan){
     hint.textContent=planWord("选择要求修改或补交的计划日期范围","Choose the plan date range","Seleccione el intervalo del plan");

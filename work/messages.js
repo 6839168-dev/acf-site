@@ -217,7 +217,7 @@ export const messages = {
   "首页": ["Home", "Inicio"],
   "返回首页": ["Back to home", "Volver al inicio"],
   "退出登录": ["Sign out", "Cerrar sesión"],
-  "员工登录": ["Employee sign-in", "Acceso del personal"],
+  "账号登录": ["Sign in", "Iniciar sesión"],
   "登录账号": ["Account", "Cuenta"],
   "密码": ["Password", "Contraseña"],
   "显示密码": ["Show password", "Mostrar contraseña"],

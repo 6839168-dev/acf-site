@@ -1,4 +1,4 @@
-import { styleButton, confirmDialog } from "./ui.js";
+import { styleButton, confirmDialog, createEmpty } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
@@ -168,7 +168,7 @@ export function createReportManagement({
       list.append(card);
     });
     sync();
-    if (!rows.length) list.append(node("p", uiText("暂无记录")));
+    if (!rows.length) list.append(createEmpty(uiText("暂无记录")));
     return [toolbar, list];
   }
   function toolbar(current) {
@@ -224,7 +224,7 @@ export function createReportManagement({
       month.hidden = mode.value !== "month";
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
-      results.replaceChildren(node("p", uiText("加载中…")));
+      results.replaceChildren(createEmpty(uiText("加载中…")));
       let query = db
         .rpc("manageable_work_reports")
         .select("*")
@@ -318,9 +318,9 @@ export function createReportManagement({
     );
     container.replaceChildren(node("strong", uiText("当前有效报表")));
     if (current) renderReport(container, current, name(row));
-    else container.append(node("p", uiText("该日期暂无有效报表")));
+    else container.append(createEmpty(uiText("该日期暂无有效报表")));
     container.append(
-      node("p", uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
+      createEmpty(uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
     );
     const choices = [];
     row.items.forEach((item, index) => {
@@ -512,7 +512,7 @@ export function createReportManagement({
       month.hidden = mode.value !== "month";
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
-      results.replaceChildren(node("p", uiText("加载中…")));
+      results.replaceChildren(createEmpty(uiText("加载中…")));
       let query = db
         .rpc("manageable_plan_versions")
         .select("*")
@@ -603,9 +603,9 @@ export function createReportManagement({
     );
     container.replaceChildren(node("strong", uiText("当前有效计划")));
     if (current) renderPlan(container, current);
-    else container.append(node("p", uiText("该周期暂无有效计划")));
+    else container.append(createEmpty(uiText("该周期暂无有效计划")));
     container.append(
-      node("p", uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
+      createEmpty(uiText("请选择要追加的回收项目。已存在的相同项目不能重复追加。")),
     );
     const choices = [];
     row.items.forEach((item, index) => {
@@ -730,7 +730,7 @@ export function createReportManagement({
         .order("id", { ascending: false }),
     );
     if (!body.isConnected) return;
-    if (!rows.length) body.append(node("p", uiText("暂无操作记录")));
+    if (!rows.length) body.append(createEmpty(uiText("暂无操作记录")));
     for (const row of rows) {
       const entry = node("article");
       entry.append(

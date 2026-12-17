@@ -1,13 +1,2 @@
-#installApp {
-  display: inline-flex;
-  align-items: center;
-  gap: .35em;
-  background: white;
-  color: #175bc5;
-  border: 1px solid #bbc5d2;
-  border-radius: 8px;
-  padding: .55em .75em;
-  font: inherit;
-  cursor: pointer;
-}
-#installApp[hidden] { display: none }
+#installApp { display:inline-flex; align-items:center; gap:.35em; }
+#installApp[hidden] { display:none }

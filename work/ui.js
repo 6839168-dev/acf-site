@@ -37,10 +37,10 @@ export function setDisclosure(button, content, expanded) {
 
 export function attachDialogClose(dialog, heading, {label="Close", canClose=()=>true, onClose=()=>dialog.close("cancel")}={}){
   const header=document.createElement("div");
-  header.style.cssText="display:flex;align-items:flex-start;justify-content:space-between;gap:12px";
+  header.className="uiDialogHead";
   const close=styleButton(document.createElement("button"),"icon");
   close.type="button";close.textContent="×";close.setAttribute("aria-label",label);close.title=label;
-  close.style.cssText="flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;font-size:24px;line-height:1";
+  close.classList.add("uiDialogClose");
   heading.before(header);header.append(heading,close);
   let closing=false;
   const requestClose=async()=>{
@@ -59,7 +59,7 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   form.method="dialog";
   const heading=document.createElement("h3"), detail=document.createElement("p");
   heading.textContent=title; detail.textContent=description;
-  detail.style.whiteSpace="pre-wrap";
+  detail.className="preWrap";
   const cancel=styleButton(document.createElement("button"),"neutral");
   cancel.type="button"; cancel.textContent=cancelLabel;
   const submit=styleButton(document.createElement("button"),variant);
@@ -104,11 +104,7 @@ export function createRecordCard(title,total){
   return card;
 }
 export function styleClearAction(button){
-  Object.assign(button.style,{
-    display:"block",width:"fit-content",minHeight:"0",height:"auto",padding:"3px 0",margin:"2px 0 0",
-    border:"0",background:"transparent",boxShadow:"none",color:"#c46b6b",fontSize:"0.85rem",
-    fontWeight:"400",lineHeight:"1.3",textAlign:"left",alignSelf:"flex-start"
-  });
+  button.classList.add("clearAction");
   return button;
 }
 
@@ -126,11 +122,37 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const rangeRow=document.createElement("div");rangeRow.className="dateQueryRange";
  const start=document.createElement("input"),end=document.createElement("input");
  for(const [field,label] of [[start,labels.start],[end,labels.end]]){field.type="date";field.setAttribute("aria-label",label);const wrapper=document.createElement("label");wrapper.append(label,field);rangeRow.append(wrapper);}
- const error=document.createElement("small");error.setAttribute("role","status");error.className="warning";root.append(rangeRow,error);
+ const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
  function sync(){end.min=start.value;if(start.value&&end.value&&end.value<start.value)end.value=start.value;}
  function select(key){mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));monthField.hidden=key!=="month";day.hidden=key!=="day";rangeRow.hidden=key!=="range";error.textContent="";}
  function read(){try{let bounds;if(mode==="month")bounds=monthRange(month.value);else if(mode==="day")bounds=validateRange(day.value,day.value);else bounds=validateRange(start.value,end.value);error.textContent="";return bounds;}catch{error.textContent=labels.invalid;return null;}}
  for(const f of [month,day,start,end])f.onchange=()=>{if(f===start||f===end)sync();onChange();};
  function reset(date){month.value=date.slice(0,7);day.value=start.value=end.value=date;sync();select("month");}
  select("month");return {root,read,reset,select,get mode(){return mode;},month,day};
+}
+
+// Shared foldable card: one disclosure style for settings, admin and lists.
+export function createFoldCard(title,{name,open=false}={}){
+  const details=document.createElement("details");
+  details.className="foldCard";
+  if(name)details.setAttribute("name",name);
+  details.open=open;
+  const summary=document.createElement("summary");
+  if(title)summary.textContent=title;
+  details.append(summary);
+  return details;
+}
+export function createEmpty(text){
+  const p=document.createElement("p");
+  p.className="uiEmpty";p.textContent=text;
+  return p;
+}
+// Download/share Excel button pair; callers own the export handlers.
+export function createExportActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
+  const root=document.createElement("div");
+  root.className="uiActions uiActions--start";
+  const download=createAction(downloadLabel,onDownload,safe);
+  const share=createAction(shareLabel,onShare,safe);
+  root.append(download,share);
+  return {root,download,share};
 }

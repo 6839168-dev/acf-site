@@ -2,7 +2,7 @@ body {
   font: 16px system-ui;
   margin: 0;
   background: #f4f6f9;
-  color: #172033;
+  color: var(--ui-text);
 }
 main {
   max-width: 760px;
@@ -12,7 +12,7 @@ main {
 section,
 article {
   background: white;
-  border: 1px solid #dce2ea;
+  border: 1px solid var(--ui-border-soft);
   border-radius: 12px;
   padding: 16px;
   margin: 12px 0;
@@ -35,14 +35,14 @@ select {
   margin: 5px 0 12px;
 }
 button {
-  background: #175bc5;
+  background: var(--ui-blue);
   color: white;
   cursor: pointer;
   margin: 4px;
 }
 button.secondary {
   background: white;
-  color: #175bc5;
+  color: var(--ui-blue);
 }
 label {
   display: block;
@@ -55,7 +55,7 @@ textarea {
   min-height: 100px;
 }
 small {
-  color: #526174;
+  color: var(--ui-muted);
 }
 pre {
   white-space: pre-wrap;
@@ -81,7 +81,7 @@ pre {
   right: 4px;
   top: 5px;
   background: transparent;
-  color: #526174;
+  color: var(--ui-muted);
   border: 0;
   margin: 0;
   padding: 9px;
@@ -119,21 +119,8 @@ pre {
   font-weight: 600;
 }
 #users .member-list {
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--ui-line);
   padding-top: 8px;
-}
-#createEmployeePanel {
-  border: 1px solid #dce2ea;
-  border-radius: 8px;
-  padding: 12px;
-  margin: 0 0 12px;
-}
-#createEmployeePanel summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-#createEmployeePanel[open] summary {
-  margin-bottom: 14px;
 }
 main,
 section,
@@ -184,12 +171,12 @@ nav button {
   font-size: 14px;
 }
 nav button.current {
-  background: #175bc5;
+  background: var(--ui-blue);
   color: white;
 }
 nav button:not(.current) {
   background: white;
-  color: #175bc5;
+  color: var(--ui-blue);
 }
 #entry {
   padding: 10px;
@@ -249,7 +236,7 @@ nav button:not(.current) {
   padding: 11px;
 }
 #shift.night {
-  background: #172033;
+  background: var(--ui-text);
   color: white;
 }
 #appHeader {
@@ -298,7 +285,7 @@ main {
 }
 .pageHeader [data-unit-name] {
   margin: 0;
-  color: #526174;
+  color: var(--ui-muted);
   font-size: 13px;
 }
 #appHeader #preferencesTab {
@@ -307,17 +294,17 @@ main {
   width: 40px;
   height: 40px;
   box-sizing: border-box;
-  border: 1px solid #dce2ea;
+  border: 1px solid var(--ui-border-soft);
   border-radius: 50%;
   background: #fff;
-  color: #475569;
+  color: var(--ui-slate);
   text-decoration: none;
   flex-shrink: 0;
 }
 #appHeader {
   padding-bottom: 12px;
   margin-bottom: 12px;
-  border-bottom: 1px solid #dce2ea;
+  border-bottom: 1px solid var(--ui-border-soft);
   gap: 10px;
 }
 #appHeader > div {
@@ -327,12 +314,12 @@ main {
 }
 #who {
   margin: 0;
-  color: #475569;
+  color: var(--ui-slate);
   overflow-wrap: anywhere;
 }
-.personalActions { margin-top: 16px; border-top: 1px solid #dce2ea; }
-.personalActions a, .personalActions button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: 12px 4px; text-align: left; font: inherit; text-decoration: none; background: transparent; border: 0; border-radius: 0; color: #475569; }
-.personalActions #logout { border-top: 1px solid #dce2ea; color: #b91c1c; }
+.personalActions { margin-top: 16px; border-top: 1px solid var(--ui-border-soft); }
+.personalActions a, .personalActions button { display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: 12px 4px; text-align: left; font: inherit; text-decoration: none; background: transparent; border: 0; border-radius: 0; color: var(--ui-slate); }
+.personalActions #logout { border-top: 1px solid var(--ui-border-soft); color: var(--ui-red); }
 nav {
   gap: 6px;
   flex-wrap: nowrap;
@@ -344,7 +331,7 @@ nav button {
   min-height: 40px;
   padding: 8px 2px;
   font-size: 14px;
-  border-color: #dce2ea;
+  border-color: var(--ui-border-soft);
   white-space: nowrap;
 }
 nav button:not(.current) {
@@ -363,9 +350,9 @@ nav button:not(.current) {
 :is(#workForm,#planForm) input,
 :is(#workForm,#planForm) select,
 :is(#workForm,#planForm) textarea {
-  border-color: #cbd5e1;
+  border-color: var(--ui-border);
   background: #fff;
-  color: #172033;
+  color: var(--ui-text);
 }
 :is(#workForm,#planForm) input,
 :is(#workForm,#planForm) select {
@@ -381,7 +368,7 @@ nav button:not(.current) {
   min-height: 76px;
 }
 #workForm #shift.night {
-  background: #172033;
+  background: var(--ui-text);
   color: white;
 }
 #quick {
@@ -395,7 +382,7 @@ nav button:not(.current) {
 #quickMore {
   background: #f1f5f9;
   border-color: transparent;
-  color: #175bc5;
+  color: var(--ui-blue);
   min-height: 32px;
 }
 :is(#workForm,#planForm) button[type="submit"] {
@@ -405,7 +392,7 @@ nav button:not(.current) {
 .personalActions a:focus-visible,
 nav button:focus-visible,
 #appHeader button:focus-visible {
-  outline: 2px solid #175bc5;
+  outline: 2px solid var(--ui-blue);
   outline-offset: 2px;
 }
 @media (max-width: 350px) {
@@ -428,7 +415,7 @@ nav button:focus-visible,
 #who {
   font-size: 17px;
   font-weight: 650;
-  color: #172033;
+  color: var(--ui-text);
 }
 :is(#workForm,#planForm) .dateShift {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -471,7 +458,7 @@ nav button:focus-visible,
   bottom: calc(20px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  background: #172033;
+  background: var(--ui-text);
   color: white;
   border-radius: 10px;
   padding: 10px 16px;
@@ -482,7 +469,7 @@ nav button:focus-visible,
 }
 #dailyRecords {
   margin-top: 16px;
-  border-top: 1px solid #dce2ea;
+  border-top: 1px solid var(--ui-border-soft);
   padding-top: 12px;
 }
 .dailyHead {
@@ -501,7 +488,7 @@ nav button:focus-visible,
 }
 #dailyItems {
   font-size: 14px;
-  color: #526174;
+  color: var(--ui-muted);
 }
 .recordNote {
   display: block;
@@ -576,7 +563,7 @@ nav button:focus-visible,
   white-space: nowrap;
   overflow-x: auto;
   font-size: 12px;
-  color: #526174;
+  color: var(--ui-muted);
   scrollbar-width: none;
 }
 .itemMeta > * {
@@ -584,14 +571,14 @@ nav button:focus-visible,
 }
 .itemMeta strong {
   font-size: 16px;
-  color: #172033;
+  color: var(--ui-text);
   font-weight: 600;
 }
 .statusDone {
   color: #16803c;
 }
 .statusOpen {
-  color: #dc2626;
+  color: var(--ui-danger);
 }
 .recordJob {
   font-size: 16px;
@@ -614,9 +601,6 @@ nav button:focus-visible,
 #teamExports button {
   font-size: 14px;
   padding: 7px 10px;
-}
-.warning {
-  color: #b42318;
 }
 .requestEditor,
 .workflowCard {
@@ -653,12 +637,12 @@ nav button:focus-visible,
 
 #submissionDialog {
   max-width: min(26rem, 90vw);
-  color: #172033;
-  border: 1px solid #dce2ea;
+  color: var(--ui-text);
+  border: 1px solid var(--ui-border-soft);
   border-radius: 12px;
 }
 #submissionDialog::backdrop {
-  background: #17203366;
+  background: var(--ui-text)66;
 }
 #submissionDialog form {
   margin: 0;
@@ -708,14 +692,14 @@ nav button:focus-visible,
 }
 .managementDialog {
   max-width: min(28rem, 90vw);
-  border: 1px solid #dce2ea;
+  border: 1px solid var(--ui-border-soft);
   border-radius: 12px;
 }
 .managementDialog textarea {
   min-height: 3em;
 }
 .managementDialog::backdrop {
-  background: #17203366;
+  background: var(--ui-text)66;
 }
 button:disabled {
   opacity: 0.55;
@@ -730,9 +714,6 @@ button {overflow-wrap:anywhere}
 .pageHeader .interfaceLanguage {margin-left:auto}
 
 
-#admin > details { border: 1px solid #dce2ea; border-radius: 12px; padding: 12px; margin: 0 0 10px; }
-#admin > details > summary { cursor: pointer; font-weight: 700; }
-#admin > details[open] > summary { margin-bottom: 12px; }
 #personalIdentity { margin-bottom: 16px; overflow-wrap: anywhere; }
 #personalIdentity p { margin: 6px 0; }
 
@@ -741,18 +722,12 @@ button {overflow-wrap:anywhere}
 .passwordField { display: flex; gap: 6px; align-items: center; }
 .passwordField input { min-width: 0; flex: 1; }
 .passwordField button { flex: 0 0 auto; font-size: .85rem; }
-.passwordActions { display: flex; gap: 8px; }
-.passwordActions button { flex: 1; }
-.passwordError { color: #b42318; margin: 0; }
-.passwordError:empty { display: none; }
 
 /* Shared required markers and request editor layout */
-.requiredMark { color: #dc2626; }
-.requestForm { border: 1px solid #dce2ea; border-radius: 12px; padding: 12px; margin: 12px 0 20px; }
-.requestActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.requestActions button, .requestAdd { margin: 0; }
-.requestAdd { width: 100%; margin-bottom: 10px; }
-.requestEditor .requestRemove { justify-self: end; background: transparent; border: 0; color: #b42318; padding: 4px; margin: 0; }
+.requiredMark { color: var(--ui-danger); }
+.requestForm { border: 1px solid var(--ui-border-soft); border-radius: 12px; padding: 12px; margin: 12px 0 20px; }
+.requestAdd { margin:0; width: 100%; margin-bottom: 10px; }
+.requestEditor .requestRemove { justify-self: end; background: transparent; border: 0; color: var(--ui-error); padding: 4px; margin: 0; }
 .requestRemove[hidden] { display: none; }
 .requestHours { display: flex; align-items: center; gap: 8px; }
 .requestHours input { flex: 1; min-width: 0; }
@@ -760,30 +735,28 @@ button {overflow-wrap:anywhere}
 
 /* Consistent expandable functional regions */
 #recordActionGroup { min-width: 0; margin-bottom: 14px; }
-#recordActionGroup.expanded { border: 1px solid #175bc5; border-radius: 12px; padding: 10px; }
+#recordActionGroup.expanded { border: 1px solid var(--ui-blue); border-radius: 12px; padding: 10px; }
 #recordActionGroup:not(.expanded) #recordActions { margin-bottom: 0; }
 #recordList { min-width: 0; }
 .recordFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .recordFilters input[type="month"], .recordFilters input[type="date"] { display: block; appearance: none; -webkit-appearance: none; min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; overflow: hidden; }
 .recordFilters input[hidden] { display: none; }
 .recordFilters input::-webkit-date-and-time-value { min-width: 0; }
-.requestDateLabel { font-size: 13px; color: #64748b; }
+.requestDateLabel { font-size: 13px; color: var(--ui-faint); }
 .requestDateLabel input { font-size: 16px; }
 .requestNext { width: 100%; margin: 0; }
 #recordActionGroup.expanded .requestForm { border: 0; padding: 0; margin: 12px 0 0; }
-#admin details[open], #users details[open] { border: 1px solid #175bc5; border-radius: 12px; }
-.managementCard:has(.managementDetail:not([hidden])) { border: 1px solid #175bc5; border-radius: 12px; }
+.managementCard:has(.managementDetail:not([hidden])) { border: 1px solid var(--ui-blue); border-radius: 12px; }
 
-#approvalNotice:not([hidden]) {display:flex;align-items:center;gap:10px;width:100%;background:white;color:#b91c1c;border:1px solid #dc2626;margin:8px 0;padding:10px 12px;text-align:left;}
-#approvalCount {background:#dc2626;color:white;border-radius:999px;min-width:24px;padding:2px 7px;text-align:center;}
+#approvalNotice:not([hidden]) {display:flex;align-items:center;gap:10px;width:100%;background:white;color:var(--ui-red);border:1px solid var(--ui-danger);margin:8px 0;padding:10px 12px;text-align:left;}
 #navigationPreferences .navigationChoice {display:flex;align-items:center;gap:10px;}
 #navigationPreferences input[type=checkbox] {width:20px;height:20px;margin:0;}
 
 /* Shared action variants and employee permission layout */
-button.neutral { background:#fff; color:#475569; border-color:#cbd5e1; }
-button.dangerOutline { background:#fff; color:#b91c1c; border-color:#dc2626; }
+button.neutral { background:#fff; color:var(--ui-slate); border-color:var(--ui-border); }
+button.dangerOutline { background:#fff; color:var(--ui-red); border-color:var(--ui-danger); }
 #users .employeePermissionEditor[open] { padding:10px; }
 #users .permissionActions, #users .employeeAccountActions { display:grid; gap:6px; margin-top:12px; }
 #users .permissionActions { grid-template-columns:minmax(0,1.5fr) minmax(0,.75fr) minmax(0,1fr); }
-#users .employeeAccountActions { grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1px solid #dce2ea; padding-top:12px; }
+#users .employeeAccountActions { grid-template-columns:repeat(2,minmax(0,1fr)); border-top:1px solid var(--ui-border-soft); padding-top:12px; }
 #users .permissionActions button, #users .employeeAccountActions button { margin:0; min-width:0; min-height:40px; padding:7px 4px; font-size:14px; line-height:1.3; }
