@@ -60,6 +60,20 @@ const employee=await createEmployee(occupiedEmail,"Integration employee");
 const employeeDenied=await change(employee.access_token,body);
 assert.equal(employeeDenied.status,403,"Employee must not change owner credentials");
 assert.equal(employeeDenied.data?.error,"没有权限或登录已失效","Employee denial must come from owner authorization");
+// Elevate the isolated fixture through the database maintenance connection,
+// preserving the same authorization rules used by the deployed application.
+import {execFileSync} from "node:child_process";
+const leader=await createEmployee("acf-integration-leader","Integration leader");
+assert.match(leader.user.id,/^[0-9a-f-]{36}$/i);
+execFileSync("psql",["postgresql://postgres:postgres@127.0.0.1:54322/postgres","-X","-v","ON_ERROR_STOP=1","-c","update public.profiles set is_leader=true where id='"+leader.user.id+"'::uuid"],{stdio:"pipe"});
+const leaderProfile=await request("/rest/v1/profiles?select=is_leader,is_admin,active&id=eq."+leader.user.id,anon,leader.access_token,undefined,"GET");
+assert.ok(leaderProfile.ok&&leaderProfile.data?.[0]?.is_leader===true&&leaderProfile.data?.[0]?.is_admin===false&&leaderProfile.data?.[0]?.active===true,"Leader fixture does not have the intended role");
+const leaderDenied=await change(leader.access_token,body);
+assert.equal(leaderDenied.status,403,"Leader must not change owner credentials");
+assert.equal(leaderDenied.data?.error,"没有权限或登录已失效","Leader denial must come from owner authorization");
+const ownerStatus=tok=>request("/rest/v1/rpc/is_system_owner",anon,tok,{});
+const ownerBefore=await ownerStatus(token);
+assert.ok(ownerBefore.ok&&ownerBefore.data===true,"Owner authority missing before change");
 const secondDevice=await login(oldEmail,oldPassword);
 assert.ok(secondDevice.ok,"Second owner device login failed");
 const occupied=await change(token,{...body,newEmail:occupiedEmail,confirmEmail:occupiedEmail});
@@ -92,6 +106,12 @@ assert.ok(!oldRecovery.data?.access_token,"Old recovery token created a session"
 const fresh=await login(newEmail,newPassword);
 assert.ok(fresh.ok,"New login failed");
 assert.equal(fresh.data.user.id,uid,"Owner UUID changed");
+const ownerAfter=await ownerStatus(fresh.data.access_token);
+assert.ok(ownerAfter.ok&&ownerAfter.data===true,"Owner authority lost after change");
+const staleOwner=await ownerStatus(token);
+assert.ok(!staleOwner.ok||staleOwner.data===false,"Revoked JWT retains owner authority");
+const leaderAfter=await request("/rest/v1/profiles?select=is_leader,is_admin,active&id=eq."+leader.user.id,anon,leader.access_token,undefined,"GET");
+assert.deepEqual(leaderAfter.data,leaderProfile.data,"Leader role or session affected by owner change");
 const after=await profile(fresh.data.access_token);
 assert.deepEqual(after.data,before.data,"Owner profile changed");
 console.log("Local owner email Auth and Edge Function integration passed");
