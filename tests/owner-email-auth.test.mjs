@@ -228,6 +228,19 @@ assert.deepEqual(fullAfter.data.data.business,full.business);
 assert.deepEqual(fullAfter.data.data.configuration,full.configuration);
 assert.equal(fullAfter.data.data.employees.find(p=>p.id===uid).login_account,newEmail);
 assert.ok(fullAfter.data.data.owner_email_audit.length>full.owner_email_audit.length,"Email audit missing from full backup");
-for(const key of ["user_preferences","operation_grants","operation_grant_audit","employee_identity_log","report_management_logs"])assert.deepEqual(fullAfter.data.data[key],full[key]);
+for(const key of ["user_preferences","operation_grants","operation_grant_audit","report_management_logs"])assert.deepEqual(fullAfter.data.data[key],full[key]);
+// Changing the owner's email intentionally appends a login-account identity audit.
+// Verify all historical entries remain unchanged and exactly one expected entry is added.
+const priorIdentity=full.employee_identity_log;
+const nextIdentity=fullAfter.data.data.employee_identity_log;
+const priorIds=new Set(priorIdentity.map(row=>row.id));
+assert.deepEqual(nextIdentity.filter(row=>priorIds.has(row.id)),priorIdentity,"Existing identity audit entries changed");
+const appendedIdentity=nextIdentity.filter(row=>!priorIds.has(row.id));
+assert.equal(appendedIdentity.length,1,"Unexpected identity audit additions");
+assert.equal(appendedIdentity[0].employee_id,uid);
+assert.equal(appendedIdentity[0].actor_id,uid);
+assert.equal(appendedIdentity[0].field,"login_account");
+assert.equal(appendedIdentity[0].old_value,oldEmail);
+assert.equal(appendedIdentity[0].new_value,newEmail);
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
