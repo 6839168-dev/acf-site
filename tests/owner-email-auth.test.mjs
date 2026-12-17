@@ -334,6 +334,40 @@ for(const actor of [employee.access_token,leader.access_token])assert.equal((awa
 const afterPreview=await exportFull(token);
 assert.ok(afterPreview.ok);
 assert.equal(afterPreview.data.checksum,fullBefore.data.checksum,"Preflight modified persisted data");
+// Configuration-only restore: exercise actual REST RPC with optimistic concurrency.
+const restoreConfig=(tok,backup,expected)=>request("/rest/v1/rpc/restore_configuration_backup",anon,tok,{backup,expected_current_checksum:expected});
+const originalConfig=configurationBefore.data;
+const modifiedConfig=structuredClone(originalConfig);
+modifiedConfig.data.submission_deadline_days=originalConfig.data.submission_deadline_days===7?5:7;
+modifiedConfig.data.factory_timezone=originalConfig.data.factory_timezone==="UTC"?"America/New_York":"UTC";
+const desiredConfig=rechecksum(modifiedConfig);
+const configPreview=await previewRestore(token,desiredConfig);
+assert.ok(configPreview.ok);
+assert.equal(configPreview.data.current_configuration_checksum,originalConfig.checksum);
+const historyCount=()=>Number(sql("select count(*) from acf_private.configuration_restore_history"));
+assert.equal(historyCount(),0);
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await restoreConfig(actor,desiredConfig,originalConfig.checksum)).status,403);
+assert.equal((await restoreConfig(token,desiredConfig,"0".repeat(64))).status,400);
+assert.equal((await restoreConfig(token,backupData,originalConfig.checksum)).status,400);
+assert.equal((await restoreConfig(token,{...desiredConfig,checksum:"0".repeat(64)},originalConfig.checksum)).status,400);
+assert.equal(historyCount(),0);
+assert.equal((await exportConfig(token)).data.checksum,originalConfig.checksum);
+const restored=await restoreConfig(token,desiredConfig,originalConfig.checksum);
+assert.ok(restored.ok&&restored.data.restored===true,"Configuration restore failed: "+JSON.stringify(restored.data));
+assert.equal(restored.data.restored_checksum,desiredConfig.checksum);
+assert.equal((await exportConfig(token)).data.checksum,desiredConfig.checksum);
+assert.equal(historyCount(),1);
+const beforeImage=JSON.parse(sql("select previous_backup from acf_private.configuration_restore_history"));
+assert.deepEqual(beforeImage.data,originalConfig.data);
+assert.equal(beforeImage.checksum,originalConfig.checksum);
+assert.equal((await restoreConfig(token,originalConfig,originalConfig.checksum)).status,400,"Stale preview allowed");
+assert.equal(historyCount(),1);
+// Return all application configuration to its exact starting values.
+const reversed=await restoreConfig(token,originalConfig,desiredConfig.checksum);
+assert.ok(reversed.ok,"Restore original configuration failed: "+JSON.stringify(reversed.data));
+assert.equal(historyCount(),2);
+assert.equal((await exportFull(token)).data.checksum,fullBefore.data.checksum,"Configuration restore changed unrelated exported data");
+
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.
 const recovery=await request("/auth/v1/admin/generate_link",service,service,{type:"recovery",email:oldEmail});

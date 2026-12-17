@@ -346,7 +346,55 @@ begin
  end if;
  return jsonb_build_object('kind',kind,'checksum_valid',true,'counts',counts,'current_counts',current_counts,
  'missing_current_employees',missing_users,'owner_matches',owner_matches,'restore_enabled',false,
+ 'current_configuration_checksum',case when kind in ('configuration','full') then acf_private.backup_checksum(expected) end,
  'preflight_scope','checksum_structure_and_current_record_owners');
 end $preview$;
 revoke all on function public.preview_backup_restore(jsonb) from public,anon,authenticated;
 grant execute on function public.preview_backup_restore(jsonb) to authenticated;
+
+-- Candidate configuration-only restore. Atomic update + protected before-image.
+-- Intentionally not exposed in the browser until integration and UI acceptance.
+create table acf_private.configuration_restore_history (
+ id uuid primary key default gen_random_uuid(),
+ actor uuid not null,
+ restored_at timestamptz not null default clock_timestamp(),
+ previous_backup jsonb not null,
+ restored_checksum text not null
+);
+alter table acf_private.configuration_restore_history enable row level security;
+revoke all on acf_private.configuration_restore_history from public,anon,authenticated;
+
+create function public.restore_configuration_backup(backup jsonb, expected_current_checksum text)
+returns jsonb language plpgsql volatile security definer set search_path='' as $restore$
+declare previous jsonb; preview jsonb; target public.system_settings%rowtype; receipt uuid; actual jsonb;
+begin
+ if auth.uid() is null or not coalesce(acf_private.allowed('admin'),false) then
+  raise exception '没有备份权限' using errcode='42501';
+ end if;
+ if backup->>'format' is distinct from 'openaa-configuration-backup-v1' then raise exception '备份格式无效';end if;
+ -- All ordinary settings writers contend on this same singleton row.
+ perform 1 from public.system_settings where id=1 for update;
+ if not found then raise exception '备份数据结构无效';end if;
+ previous:=public.export_configuration_backup();
+ if expected_current_checksum is distinct from previous->>'checksum' then
+  raise exception '系统配置已变化，请重新检查备份';
+ end if;
+ preview:=public.preview_backup_restore(backup);
+ if preview->>'kind' is distinct from 'configuration' then raise exception '备份格式无效';end if;
+ target:=jsonb_populate_record(null::public.system_settings,backup->'data');
+ update public.system_settings set
+  submission_deadline_days=target.submission_deadline_days,
+  factory_timezone=target.factory_timezone,
+  areas=target.areas,inactive_areas=target.inactive_areas,
+  lines=target.lines,inactive_lines=target.inactive_lines,
+  quick_words=target.quick_words,inactive_quick_words=target.inactive_quick_words
+ where id=1;
+ actual:=public.export_configuration_backup();
+ if actual->>'checksum' is distinct from backup->>'checksum' then raise exception '备份校验失败';end if;
+ insert into acf_private.configuration_restore_history(actor,previous_backup,restored_checksum)
+ values(auth.uid(),previous,actual->>'checksum') returning id into receipt;
+ return jsonb_build_object('kind','configuration','restored',true,'receipt_id',receipt,
+ 'previous_checksum',previous->>'checksum','restored_checksum',actual->>'checksum');
+end $restore$;
+revoke all on function public.restore_configuration_backup(jsonb,text) from public,anon,authenticated;
+grant execute on function public.restore_configuration_backup(jsonb,text) to authenticated;
