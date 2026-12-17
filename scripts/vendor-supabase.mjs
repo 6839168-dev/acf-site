@@ -4,12 +4,16 @@ import {mkdtempSync,writeFileSync,mkdirSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {Script} from "node:vm";
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
 const version="2.49.4";
+const integrity="sha512-jUF0uRUmS8BKt37t01qaZ88H9yV1mbGYnqLeuFWLcdV+x1P4fl0yP9DGtaEhFPZcwSom7u16GkLEH9QJZOqOkw==";
 const temp=mkdtempSync(join(tmpdir(),"acf-supabase-"));
 try{
   const [pkg]=JSON.parse(execFileSync("npm",["pack","--ignore-scripts","--json","--registry=https://registry.npmjs.org","@supabase/supabase-js@"+version],{cwd:temp,encoding:"utf8"}));
   if(pkg.name!=="@supabase/supabase-js"||pkg.version!==version||!pkg.integrity)throw Error("Unexpected SDK package");
   const archive=join(temp,pkg.filename);
+  if(pkg.integrity!==integrity||"sha512-"+createHash("sha512").update(readFileSync(archive)).digest("base64")!==integrity)throw Error("Pinned SDK archive integrity mismatch");
   const extract=name=>execFileSync("tar",["-xOf",archive,"package/"+name],{maxBuffer:8*1024*1024});
   const metadata=JSON.parse(extract("package.json").toString("utf8"));
   if(metadata.version!==version||metadata.name!==pkg.name)throw Error("SDK metadata mismatch");
