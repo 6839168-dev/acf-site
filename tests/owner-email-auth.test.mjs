@@ -205,8 +205,9 @@ for(const [kind,backup] of [["business",backupData],["configuration",configurati
  assert.ok(preview.ok,"Valid "+kind+" backup preflight failed: "+preview.status+" "+JSON.stringify(preview.data));
  assert.equal(preview.data.kind,kind);
  assert.equal(preview.data.checksum_valid,true);
- assert.equal(preview.data.restore_enabled,kind!=="full");
+ assert.equal(preview.data.restore_enabled,true);
  if(kind!=="configuration")assert.match(preview.data.current_business_checksum,/^[a-f0-9]{64}$/);
+ if(kind==="full")assert.match(preview.data.current_full_checksum,/^[a-f0-9]{64}$/);
  assert.equal(preview.data.missing_current_employees,0);
  if(kind!=="configuration"){
   assert.deepEqual(preview.data.counts,backupData.counts);
@@ -389,8 +390,17 @@ assert.equal((await restoreBusiness(token,{...backupData,checksum:"0".repeat(64)
 assert.equal((await restoreBusiness(token,rechecksum(orphan),bizExpected)).status,400,"Missing-employee business restore allowed");
 assert.equal(bizHistoryCount(),0);
 assert.equal((await exportBusiness(token)).data.checksum,backupData.checksum,"Rejected business restore changed data");
-// Dirty state after the backup: change, delete and add rows.
-sql(`select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,false); update public.work_drafts set job='mutated after backup' where user_id='${uid}'`);
+// Dirty state after the backup: change, delete and add rows. The draft
+// update must run as the signed-in owner in one transaction:
+// report_generation() returns null without an active identity, so a bare
+// maintenance session would build a null generation header and the draft
+// guard would rightly reject the write.
+sql(`begin;
+select set_config('request.jwt.claim.sub','${uid}',true);
+select set_config('request.jwt.claims',jsonb_build_object('sub','${uid}','session_id','${session}','role','authenticated')::text,true);
+select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
+update public.work_drafts set job='mutated after backup' where user_id='${uid}';
+commit;`);
 sql(`delete from public.plan_drafts where id=(select id from public.plan_drafts limit 1)`);
 sql(`insert into public.report_recycle_bin(user_id,work_date,deletion_revision,items,deleted_by,deleted_by_name) values('${uid}','2026-01-05',99,'[]','${uid}','sentinel')`);
 const mutatedExport=(await exportBusiness(token)).data;
@@ -422,7 +432,16 @@ assert.deepEqual(bizAfter.data,backupData.data);
 assert.deepEqual(bizAfter.counts,backupData.counts);
 assert.deepEqual(businessSnapshot(),businessBefore);
 assert.equal((await exportConfig(token)).data.checksum,originalConfig.checksum,"Business restore changed configuration");
-assert.equal((await exportFull(token)).data.checksum,fullBefore.data.checksum,"Business restore changed unrelated exported data");
+// The restore appends its own management audit entry, which the full
+// export includes, so compare every other full section exactly instead.
+const fullAfterBusiness=(await exportFull(token)).data.data;
+for(const key of Object.keys(fullBefore.data.data)){
+ if(key==="report_management_logs")continue;
+ assert.deepEqual(fullAfterBusiness[key],fullBefore.data.data[key],"Business restore changed unrelated exported data: "+key);
+}
+const priorLogIds=new Set(fullBefore.data.data.report_management_logs.map(row=>row.id));
+assert.deepEqual(fullAfterBusiness.report_management_logs.filter(row=>priorLogIds.has(row.id)),fullBefore.data.data.report_management_logs,"Business restore rewound management audit");
+assert.deepEqual(fullAfterBusiness.report_management_logs.filter(row=>!priorLogIds.has(row.id)).map(row=>row.operation),["business_restore"],"Business restore audit entry missing");
 assert.equal(bizHistoryCount(),1);
 const bizBeforeImage=JSON.parse(sql("select previous_backup from acf_private.business_restore_history"));
 assert.equal(bizBeforeImage.checksum,mutatedChecksum);
@@ -432,6 +451,110 @@ assert.equal(sql("select restored_checksum from acf_private.business_restore_his
 assert.equal((await restoreBusiness(token,backupData,mutatedToken)).status,400,"Business restore replay allowed");
 assert.equal(bizHistoryCount(),1);
 assert.equal((await exportBusiness(token)).data.checksum,backupData.checksum);
+
+// Full-system restore: business + configuration + employee identities +
+// preferences + extra grants as one batch, owner and Auth untouched.
+const restoreFull=(tok,backup,expected)=>request("/rest/v1/rpc/restore_full_backup",anon,tok,{backup,expected_current_checksum:expected});
+const fullHistoryCount=()=>Number(sql("select count(*) from acf_private.full_restore_history"));
+const fullBackup2=(await exportFull(token)).data;
+assert.deepEqual(fullBackup2.data.business,backupData.data);
+const fullPreview=await previewRestore(token,fullBackup2);
+assert.ok(fullPreview.ok,"Full backup preflight failed: "+JSON.stringify(fullPreview.data));
+assert.equal(fullPreview.data.restore_enabled,true);
+assert.equal(fullPreview.data.missing_current_employees,0);
+const fullToken=fullPreview.data.current_full_checksum;
+assert.match(fullToken,/^[a-f0-9]{64}$/);
+assert.equal(fullHistoryCount(),0);
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await restoreFull(actor,fullBackup2,fullToken)).status,403,"Non-owner full restore allowed");
+assert.equal((await restoreFull(token,backupData,fullToken)).status,400);
+assert.equal((await restoreFull(token,configurationBefore.data,fullToken)).status,400);
+assert.equal((await restoreFull(token,{...fullBackup2,checksum:"0".repeat(64)},fullToken)).status,400);
+assert.equal((await restoreFull(token,fullBackup2,"0".repeat(64))).status,400);
+const ghostFull=structuredClone(fullBackup2);
+ghostFull.data.employees.push({id:"99999999-9999-4999-8999-999999999999",display_name:"Ghost employee",active:true,is_leader:false,is_admin:false,retired_at:null,login_account:null});
+const ghostPreview=await previewRestore(token,rechecksum(ghostFull));
+assert.ok(ghostPreview.ok,"Missing-employee full preview failed: "+JSON.stringify(ghostPreview.data));
+assert.equal(ghostPreview.data.missing_current_employees,1);
+assert.equal(ghostPreview.data.restore_enabled,false);
+assert.equal((await restoreFull(token,rechecksum(ghostFull),fullToken)).status,400,"Missing-employee full restore allowed");
+assert.equal(fullHistoryCount(),0);
+assert.equal((await exportFull(token)).data.checksum,fullBackup2.checksum,"Rejected full restore changed data");
+// Dirty every in-scope section after the backup.
+sql(`begin;
+select set_config('request.jwt.claim.sub','${uid}',true);
+select set_config('request.jwt.claims',jsonb_build_object('sub','${uid}','session_id','${session}','role','authenticated')::text,true);
+select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,true);
+update public.work_drafts set job='mutated before full restore' where user_id='${uid}';
+commit;`);
+sql(`delete from public.plan_drafts where id=(select id from public.plan_drafts limit 1)`);
+sql(`insert into public.report_recycle_bin(user_id,work_date,deletion_revision,items,deleted_by,deleted_by_name) values('${uid}','2026-01-05',99,'[]','${uid}','sentinel')`);
+sql(`update public.system_settings set submission_deadline_days=case when submission_deadline_days=7 then 5 else 7 end,quick_words=array['dirty-word'] where id=1`);
+sql(`update public.profiles set display_name='Renamed employee',active=false where id='${employee.user.id}'`);
+sql(`update public.profiles set is_leader=false where id='${leader.user.id}'`);
+sql(`update public.user_preferences set default_shift='夜班',show_personal_functions=true where user_id='${employee.user.id}'`);
+sql(`insert into public.user_preferences(user_id,default_shift) values('${uid}','夜班') on conflict(user_id) do update set default_shift=excluded.default_shift`);
+sql(`delete from acf_private.operation_grants where holder='${employee.user.id}'`);
+sql(`insert into acf_private.operation_grants(holder,permission,granted_by) values('${leader.user.id}','can_export_reports','${uid}')`);
+const mutatedFull=(await exportFull(token)).data;
+const mutatedFullToken=(await previewRestore(token,fullBackup2)).data.current_full_checksum;
+assert.notEqual(mutatedFull.checksum,fullBackup2.checksum);
+assert.notEqual(mutatedFullToken,fullToken);
+assert.equal((await restoreFull(token,fullBackup2,fullToken)).status,400,"Stale full preview allowed");
+assert.equal((await exportFull(token)).data.checksum,mutatedFull.checksum);
+// Injected mid-restore failure must roll the whole batch back.
+sql(`create function public.acf_test_fail_restore() returns trigger language plpgsql as $$ begin raise exception 'injected restore failure'; end $$`);
+sql(`create trigger acf_test_fail_restore before insert on public.plan_versions for each row execute function public.acf_test_fail_restore()`);
+const failedFullRestore=await restoreFull(token,fullBackup2,mutatedFullToken);
+assert.ok(!failedFullRestore.ok,"Injected full restore failure was not surfaced");
+sql(`drop trigger acf_test_fail_restore on public.plan_versions`);
+sql(`drop function public.acf_test_fail_restore()`);
+assert.equal((await exportFull(token)).data.checksum,mutatedFull.checksum,"Failed full restore left partial data");
+assert.equal(sql(`select display_name from public.profiles where id='${employee.user.id}'`),"Renamed employee","Failed full restore changed identity");
+assert.equal(fullHistoryCount(),0);
+const fullRestored=await restoreFull(token,fullBackup2,mutatedFullToken);
+assert.ok(fullRestored.ok&&fullRestored.data.restored===true,"Full restore failed: "+JSON.stringify(fullRestored.data));
+assert.equal(fullRestored.data.kind,"full");
+assert.equal(fullRestored.data.restored_checksum,fullBackup2.checksum);
+assert.equal(fullRestored.data.previous_checksum,mutatedFull.checksum);
+assert.match(fullRestored.data.receipt_id,/^[0-9a-f-]{36}$/);
+assert.match(fullRestored.data.current_full_checksum,/^[a-f0-9]{64}$/);
+const fullAfterRestore=(await exportFull(token)).data.data;
+assert.deepEqual(fullAfterRestore.business,fullBackup2.data.business,"Full restore business mismatch");
+assert.deepEqual(fullAfterRestore.configuration,fullBackup2.data.configuration,"Full restore configuration mismatch");
+assert.deepEqual(fullAfterRestore.employees,fullBackup2.data.employees,"Full restore employees mismatch");
+assert.deepEqual(fullAfterRestore.user_preferences,fullBackup2.data.user_preferences,"Full restore preferences mismatch");
+assert.deepEqual(fullAfterRestore.operation_grants,fullBackup2.data.operation_grants,"Full restore grants mismatch");
+assert.deepEqual(businessSnapshot(),businessBefore);
+assert.equal((await exportConfig(token)).data.checksum,originalConfig.checksum);
+// Audit history is append-only: prior rows preserved, restore entries added.
+for(const key of ["operation_grant_audit","employee_identity_log","report_management_logs","owner_email_audit"]){
+ const priorIds=new Set(fullBackup2.data[key].map(row=>row.id));
+ assert.deepEqual(fullAfterRestore[key].filter(row=>priorIds.has(row.id)),fullBackup2.data[key],"Full restore rewound audit: "+key);
+}
+const appendedGrantAudit=fullAfterRestore.operation_grant_audit.filter(row=>!new Set(fullBackup2.data.operation_grant_audit.map(r=>r.id)).has(row.id));
+assert.deepEqual(appendedGrantAudit.map(row=>[row.actor,row.recipient,row.permission,row.enabled]).sort(),[
+ [uid,employee.user.id,"can_view_team_reports",true],
+ [uid,leader.user.id,"can_export_reports",false]
+].sort(),"Full restore grant audit mismatch");
+const appendedFullLogs=fullAfterRestore.report_management_logs.filter(row=>!new Set(fullBackup2.data.report_management_logs.map(r=>r.id)).has(row.id));
+assert.deepEqual(appendedFullLogs.map(row=>row.operation),["full_restore"],"Full restore management audit missing");
+// Owner identity, credentials and sole-admin state are untouched.
+assert.deepEqual((await profile(token)).data,before.data,"Full restore changed owner profile");
+assert.equal(sql(`select email from auth.users where id='${uid}'`),oldEmail,"Full restore changed owner login");
+assert.equal(sql("select count(*) from public.profiles where is_admin"),"1","Full restore changed administrator count");
+assert.equal(sql(`select count(*) from acf_private.operation_grants where holder='${uid}'`),"0","Full restore changed owner grants");
+const employeeAfterFull=await request("/auth/v1/user",anon,employee.access_token,undefined,"GET");
+assert.ok(employeeAfterFull.ok&&employeeAfterFull.data?.id===employee.user.id,"Employee session broken by full restore");
+const leaderAfterFull=await request("/rest/v1/profiles?select=is_leader,is_admin,active&id=eq."+leader.user.id,anon,leader.access_token,undefined,"GET");
+assert.deepEqual(leaderAfterFull.data,leaderProfile.data,"Leader identity not restored");
+assert.equal(fullHistoryCount(),1);
+const fullBeforeImage=JSON.parse(sql("select previous_backup from acf_private.full_restore_history"));
+assert.equal(fullBeforeImage.checksum,mutatedFull.checksum);
+assert.deepEqual(fullBeforeImage.data,mutatedFull.data);
+assert.equal(sql("select actor from acf_private.full_restore_history"),uid);
+assert.equal(sql("select restored_checksum from acf_private.full_restore_history"),fullBackup2.checksum);
+assert.equal((await restoreFull(token,fullBackup2,mutatedFullToken)).status,400,"Full restore replay allowed");
+assert.equal(fullHistoryCount(),1);
 
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.
@@ -491,7 +614,13 @@ assert.deepEqual(fullAfter.data.data.business,full.business);
 assert.deepEqual(fullAfter.data.data.configuration,full.configuration);
 assert.equal(fullAfter.data.data.employees.find(p=>p.id===uid).login_account,newEmail);
 assert.ok(fullAfter.data.data.owner_email_audit.length>full.owner_email_audit.length,"Email audit missing from full backup");
-for(const key of ["user_preferences","operation_grants","operation_grant_audit","report_management_logs"])assert.deepEqual(fullAfter.data.data[key],full[key]);
+for(const key of ["user_preferences","operation_grants"])assert.deepEqual(fullAfter.data.data[key],full[key]);
+// Business and full restores appended audit entries; history is never rewound.
+for(const key of ["operation_grant_audit","report_management_logs"]){
+ const priorIds=new Set(full[key].map(row=>row.id));
+ assert.deepEqual(fullAfter.data.data[key].filter(row=>priorIds.has(row.id)),full[key],"Audit history rewound: "+key);
+}
+assert.deepEqual(fullAfter.data.data.report_management_logs.filter(row=>!new Set(full.report_management_logs.map(r=>r.id)).has(row.id)).map(row=>row.operation).sort(),["business_restore","full_restore"],"Restore audit entries missing");
 // Changing the owner's email intentionally appends a login-account identity audit.
 // Verify all historical entries remain unchanged and exactly one expected entry is added.
 const priorIdentity=full.employee_identity_log;
@@ -499,11 +628,17 @@ const nextIdentity=fullAfter.data.data.employee_identity_log;
 const priorIds=new Set(priorIdentity.map(row=>row.id));
 assert.deepEqual(nextIdentity.filter(row=>priorIds.has(row.id)),priorIdentity,"Existing identity audit entries changed");
 const appendedIdentity=nextIdentity.filter(row=>!priorIds.has(row.id));
-assert.equal(appendedIdentity.length,1,"Unexpected identity audit additions");
-assert.equal(appendedIdentity[0].employee_id,uid);
-assert.equal(appendedIdentity[0].actor_id,uid);
-assert.equal(appendedIdentity[0].field,"login_account");
-assert.equal(appendedIdentity[0].old_value,oldEmail);
-assert.equal(appendedIdentity[0].new_value,newEmail);
+// The full-restore fixture renamed the employee and the restore renamed
+// them back; both are audited. Exactly one entry is the email change.
+const appendedLogin=appendedIdentity.filter(row=>row.field==="login_account");
+assert.equal(appendedLogin.length,1,"Unexpected login-account audit additions");
+assert.equal(appendedLogin[0].employee_id,uid);
+assert.equal(appendedLogin[0].actor_id,uid);
+assert.equal(appendedLogin[0].old_value,oldEmail);
+assert.equal(appendedLogin[0].new_value,newEmail);
+assert.deepEqual(appendedIdentity.filter(row=>row.field!=="login_account").map(row=>[row.employee_id,row.field,row.old_value,row.new_value]).sort(),[
+ [employee.user.id,"display_name","Integration employee","Renamed employee"],
+ [employee.user.id,"display_name","Renamed employee","Integration employee"]
+].sort(),"Unexpected identity audit additions");
 console.log("Report, plan, draft, approval and save receipt records preserved");
 console.log("Local owner email Auth and Edge Function integration passed");
