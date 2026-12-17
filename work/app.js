@@ -2109,8 +2109,14 @@ async function loadEmployeeManagementContent(){
       if(page.length<500)return accounts;
     }
   };
-  const [profiles,accounts]=await Promise.all([allById(()=>db.from("profiles").select("*"),"id"),readAccounts()]);
+  const [profiles,accounts,grants]=await Promise.all([allById(()=>db.from("profiles").select("*"),"id"),readAccounts(),
+    db.rpc("list_operation_grants").then(check)]);
   if(me?.id!==owner||!me.is_admin)return;
+  const grantsByUser=new Map();
+  for(const grant of grants){
+    if(!grantsByUser.has(grant.recipient))grantsByUser.set(grant.recipient,new Set());
+    grantsByUser.get(grant.recipient).add(grant.capability);
+  }
   const users=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
   $("users").replaceChildren();
   let visibleCount=0;
@@ -2132,9 +2138,17 @@ async function loadEmployeeManagementContent(){
         {variant:"plain"});
       details.append(permList.root);
       const fields = Object.fromEntries(permList.entries.map(e=>[e.item.value,e.field]));
+      const granted = new Set(grantsByUser.get(u.id) || []);
+      const grantList = createCheckboxList(
+        Object.entries(reportLabels).filter(([k])=>k!=="can_write")
+          .map(([k,t])=>({value:k,label:t,checked:granted.has(k)})),
+        {legend:uiText("额外授权")});
+      details.append(grantList.root);
+      const grantFields = Object.fromEntries(grantList.entries.map(e=>[e.item.value,e.field]));
       let saving = false;
       const resetFields = () => {
         for (const [key, field] of Object.entries(fields)) field.checked = !!u[key];
+        for (const [key, field] of Object.entries(grantFields)) field.checked = granted.has(key);
         b.disabled = false;
       };
       details.classList.add("employeePermissionEditor");
@@ -2147,8 +2161,9 @@ async function loadEmployeeManagementContent(){
         if (saving) return;
         saving = true;
         b.disabled = cancel.disabled = true;
-        const disabledBefore = Object.values(fields).map(c => c.disabled);
-        Object.values(fields).forEach(c => c.disabled = true);
+        const allFields = [...Object.values(fields), ...Object.values(grantFields)];
+        const disabledBefore = allFields.map(c => c.disabled);
+        allFields.forEach(c => c.disabled = true);
         try {
         check(
           await db
@@ -2163,13 +2178,19 @@ async function loadEmployeeManagementContent(){
             .single(),
         );
         for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
+        for (const [capability, field] of Object.entries(grantFields)) {
+          if (field.checked === granted.has(capability)) continue;
+          check(await db.rpc("set_operation_grant",
+            {recipient:u.id, capability, enabled:field.checked}));
+          if (field.checked) granted.add(capability); else granted.delete(capability);
+        }
         details.open = false;
         msg(uiText("权限已保存"));
         await loadAdmin();
         } finally {
           saving = false;
           b.disabled = cancel.disabled = false;
-          Object.values(fields).forEach((c,i) => c.disabled = disabledBefore[i]);
+          allFields.forEach((c,i) => c.disabled = disabledBefore[i]);
         }
       }, "primary");
       permissionActions.append(b);
@@ -2206,7 +2227,9 @@ async function loadEmployeeManagementContent(){
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));
       }
       details.dataset.employeeEditor="true";
-      details.hasUnsavedChanges=()=>saving || Object.entries(fields).some(([key,field])=>field.checked!==!!u[key]);
+      details.hasUnsavedChanges=()=>saving
+        || Object.entries(fields).some(([key,field])=>field.checked!==!!u[key])
+        || Object.entries(grantFields).some(([key,field])=>field.checked!==granted.has(key));
       details.isSaving=()=>saving;
       details.ontoggle=()=>{
         if(!details.open) { if(!saving) resetFields(); return; }
