@@ -25,7 +25,7 @@ begin
  ) into data;
  return jsonb_build_object('format','openaa-full-backup-v1','schema_version',1,
  'exported_at',statement_timestamp(),'authentication_included',false,
- 'data',data,'checksum',encode(sha256(convert_to(data::text,'UTF8')),'hex'));
+ 'data',data,'checksum',acf_private.backup_checksum(data));
 end $full$;
 revoke all on function public.export_full_backup() from public,anon,authenticated;
 grant execute on function public.export_full_backup() to authenticated;
