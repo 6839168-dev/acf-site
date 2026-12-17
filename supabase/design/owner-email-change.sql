@@ -100,3 +100,23 @@ returns void language sql security definer set search_path='' as $$
 $$;
 revoke all on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.acf_claim_owner_email_change(uuid,uuid,uuid),public.acf_release_owner_email_change(uuid,uuid) to service_role;
+
+-- GoTrue can write email and app metadata in separate statements. The legacy
+-- BEFORE email trigger may see the previous logical account. Enforce uniqueness
+-- on the final logical account, including metadata-only changes.
+-- Refuse cutover if historic duplicate names already exist.
+create unique index acf_unique_logical_login
+ on auth.users (lower(coalesce(raw_app_meta_data->>'acf_account',email)));
+-- Preflight both the physical Auth email and the logical employee login before
+-- dispatching a credential update. The index remains the race-safe backstop.
+create function public.acf_owner_email_available(p_owner uuid,p_session uuid,p_email text)
+returns boolean language sql stable security definer set search_path='' as $$
+ select public.acf_owner_session_valid(p_owner,p_session)
+ and p_email is not null
+ and not exists(
+  select 1 from auth.users u where u.id<>p_owner and
+   (lower(u.email)=lower(p_email) or lower(coalesce(u.raw_app_meta_data->>'acf_account',u.email))=lower(p_email))
+ )
+$$;
+revoke all on function public.acf_owner_email_available(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.acf_owner_email_available(uuid,uuid,text) to service_role;
