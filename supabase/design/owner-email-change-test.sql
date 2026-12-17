@@ -18,7 +18,7 @@ insert into acf_private.system_owner(user_id) select owner_id from owner_fixture
 update auth.users set email='owner-test@example.invalid' where id=(select owner_id from owner_fixture);
 -- The fixture's first email update is an audited maintenance update.
 do $$
-declare t owner_fixture; old_session uuid:=gen_random_uuid(); other_session uuid:=gen_random_uuid(); fresh_session uuid:=gen_random_uuid(); saved_profile jsonb; baseline bigint;
+declare t owner_fixture; old_session uuid:=gen_random_uuid(); other_session uuid:=gen_random_uuid(); fresh_session uuid:=gen_random_uuid(); saved_profile jsonb; baseline bigint; first_request uuid:=gen_random_uuid(); second_request uuid:=gen_random_uuid();
 begin
  select * into t from owner_fixture;
  select to_jsonb(p) into saved_profile from public.profiles p where id=t.owner_id;
@@ -30,8 +30,17 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',t.owner_id,'session_id',old_session,'role','authenticated')::text,true);
  if not acf_private.owner_session_current() or not public.is_system_owner() or not acf_private.operation_allowed('can_approve_reports') then raise exception 'valid owner JWT rejected';end if;
  if public.acf_owner_session_valid(t.staff_id,other_session) then raise exception 'staff accepted as owner';end if;
+ if public.acf_claim_owner_email_change(t.staff_id,other_session,second_request) then raise exception 'staff obtained owner change lock';end if;
+ if not public.acf_claim_owner_email_change(t.owner_id,old_session,first_request) then raise exception 'owner change lock rejected';end if;
+ if public.acf_claim_owner_email_change(t.owner_id,old_session,second_request) then raise exception 'parallel change accepted';end if;
+ perform public.acf_release_owner_email_change(t.owner_id,second_request);
+ if public.acf_claim_owner_email_change(t.owner_id,old_session,second_request) then raise exception 'wrong request released lock';end if;
+ perform public.acf_release_owner_email_change(t.owner_id,first_request);
+ if not public.acf_claim_owner_email_change(t.owner_id,old_session,second_request) then raise exception 'released lock still held';end if;
  update auth.users set email='new-owner-test@example.invalid' where id=t.owner_id;
  if public.acf_owner_session_valid(t.owner_id,old_session) then raise exception 'old session retained';end if;
+ perform public.acf_release_owner_email_change(t.owner_id,second_request);
+ if public.acf_claim_owner_email_change(t.owner_id,old_session,first_request) then raise exception 'revoked session obtained change lock';end if;
  if acf_private.owner_session_current() or public.is_system_owner() or acf_private.operation_allowed('can_approve_reports') then raise exception 'revoked owner JWT accepted';end if;
  execute 'set local role authenticated';
  if exists(select 1 from public.profiles where id=t.owner_id) then raise exception 'revoked owner can read own profile';end if;
@@ -45,6 +54,8 @@ begin
  if not exists(select 1 from acf_private.owner_email_audit where owner_id=t.owner_id and previous_email='owner-test@example.invalid' and new_email='new-owner-test@example.invalid') then raise exception 'audit addresses incorrect';end if;
  insert into auth.sessions(id,user_id,created_at,updated_at) values(fresh_session,t.owner_id,now(),now());
  if not public.acf_owner_session_valid(t.owner_id,fresh_session) then raise exception 'fresh session blocked';end if;
+ if not public.acf_claim_owner_email_change(t.owner_id,fresh_session,first_request) then raise exception 'fresh session cannot claim lock';end if;
+ perform public.acf_release_owner_email_change(t.owner_id,first_request);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',t.owner_id,'session_id',fresh_session,'role','authenticated')::text,true);
  if not public.is_system_owner() or not acf_private.operation_allowed('can_approve_reports') then raise exception 'fresh owner JWT rejected';end if;
 end $$;
