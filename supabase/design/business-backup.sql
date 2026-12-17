@@ -1,3 +1,22 @@
+-- Canonicalize numeric scale recursively: JSON transport may turn 1.50 into 1.5.
+-- Preserve array order, strings, booleans and exact numeric value.
+create function acf_private.backup_canonical(value jsonb)
+returns jsonb language plpgsql immutable strict set search_path='' as $canonical$
+begin
+ case jsonb_typeof(value)
+ when 'number' then return to_jsonb(trim_scale((value #>> '{}')::numeric));
+ when 'array' then return (select coalesce(jsonb_agg(acf_private.backup_canonical(x.item) order by x.ord),'[]'::jsonb) from jsonb_array_elements(value) with ordinality x(item,ord));
+ when 'object' then return (select coalesce(jsonb_object_agg(x.key,acf_private.backup_canonical(x.val)),'{}'::jsonb) from jsonb_each(value) x(key,val));
+ else return value;
+ end case;
+end $canonical$;
+revoke all on function acf_private.backup_canonical(jsonb) from public,anon,authenticated;
+create function acf_private.backup_checksum(value jsonb)
+returns text language sql immutable strict set search_path='' as $checksum$
+ select encode(sha256(convert_to(acf_private.backup_canonical(value)::text,'UTF8')),'hex')
+$checksum$;
+revoke all on function acf_private.backup_checksum(jsonb) from public,anon,authenticated;
+
 -- Candidate business backup. Apply after owner-email-change.sql.
 -- Explicit allowlist; no auth schema, password hashes, tokens, or credentials.
 create function public.export_business_backup()
@@ -26,7 +45,7 @@ begin
  select jsonb_object_agg(key,jsonb_array_length(value)) into counts from jsonb_each(data);
  return jsonb_build_object('format','openaa-business-backup-v1','schema_version',1,
  'exported_at',statement_timestamp(),'counts',counts,'data',data,
- 'checksum',encode(sha256(convert_to(data::text,'UTF8')),'hex'));
+ 'checksum',acf_private.backup_checksum(data));
 end $backup$;
 revoke all on function public.export_business_backup() from public,anon,authenticated;
 grant execute on function public.export_business_backup() to authenticated;
