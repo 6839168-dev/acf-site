@@ -1,13 +1,11 @@
-import { styleButton, confirmDialog, createEmpty } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createCheckbox, createReasonField, createCard, styleButton, confirmDialog, createEmpty } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 export function createReportManagement({
   db,
   profile,
   teamPermission,
   check,
-  action,
-  node,
-  reasonField,
+  safe,
   today,
   renderReport,
   renderPlan,
@@ -17,6 +15,7 @@ export function createReportManagement({
   onReset,
   onChanged,
 }) {
+  const action = bindAction(safe), reasonField = createReasonField;
   const panel = document.getElementById("managementPanel");
   const operations = {
     delete_item: uiText("删除明细"),
@@ -49,25 +48,9 @@ export function createReportManagement({
     panel.replaceChildren(node("h3", title), body);
     return body;
   }
-  function checkbox(label) {
-    const input = node("input");
-    input.type = "checkbox";
-    input.setAttribute("aria-label", label);
-    return input;
-  }
-  function input(type, label, value = "") {
-    const field = node("input");
-    field.type = type;
-    field.value = value;
-    field.setAttribute("aria-label", label);
-    return field;
-  }
-  function select(label, choices) {
-    const field = node("select");
-    field.setAttribute("aria-label", label);
-    for (const [value, text] of choices) field.add(new Option(text, value));
-    return field;
-  }
+  const checkbox = label => createCheckbox(label, {ariaOnly:true});
+  const input = (type, label, value = "") => createInput(type, label, {value, ariaOnly:true});
+  const select = (label, choices) => createSelect(label, choices, {ariaOnly:true});
   async function pages(query) {
     const rows = [];
     for (let start = 0; ; start += 500) {
@@ -161,8 +144,7 @@ export function createReportManagement({
       const field = checkbox(uiText("选择 ") + (row.work_date || planRangeLabel(row.period_start, row.period_end)));
       field.onchange = sync;
       checks.set(row, field);
-      const card = node("article");
-      card.className = "managementCard";
+      const card = createCard({variant:"management", tag:"article"});
       card.append(field);
       render(card, row);
       list.append(card);

@@ -40,10 +40,6 @@ button {
   cursor: pointer;
   margin: 4px;
 }
-button.secondary {
-  background: white;
-  color: var(--ui-blue);
-}
 label {
   display: block;
 }
@@ -169,14 +165,6 @@ nav button {
   margin: 0;
   padding: 8px;
   font-size: 14px;
-}
-nav button.current {
-  background: var(--ui-blue);
-  color: white;
-}
-nav button:not(.current) {
-  background: white;
-  color: var(--ui-blue);
 }
 #entry {
   padding: 10px;
@@ -333,9 +321,6 @@ nav button {
   font-size: 14px;
   border-color: var(--ui-border-soft);
   white-space: nowrap;
-}
-nav button:not(.current) {
-  color: #334155;
 }
 #entry {
   padding: 12px;
@@ -544,14 +529,6 @@ nav button:focus-visible,
   font-size: 12px;
   white-space: nowrap;
 }
-.dayCard {
-  padding: 10px;
-  margin: 0;
-  border-radius: 10px;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
 .recordItem + .recordItem {
   border-top: 1px solid #edf0f3;
   margin-top: 8px;
@@ -602,8 +579,7 @@ nav button:focus-visible,
   font-size: 14px;
   padding: 7px 10px;
 }
-.requestEditor,
-.workflowCard {
+.requestEditor {
   display: grid;
   gap: 8px;
   padding: 10px;
@@ -625,7 +601,7 @@ nav button:focus-visible,
   padding: 3px 8px;
   font-size: 12px;
 }
-.workflowCard textarea,
+.uiCard--workflow textarea,
 .dayGroup textarea {
   min-height: 3em;
   resize: vertical;
@@ -654,16 +630,14 @@ nav button:focus-visible,
   text-align: right;
 }
 .managementTools,
-.managementFilters,
-.managementCard {
+.managementFilters {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
   margin: 6px 0;
 }
-.managementTools button,
-.managementCard button {
+.managementTools button {
   margin: 0;
   padding: 6px 9px;
   font-size: 14px;
@@ -673,20 +647,13 @@ nav button:focus-visible,
   min-width: 0;
   margin: 0;
 }
-.managementCard {
-  padding: 9px;
-}
-.managementCard small {
-  margin-right: auto;
-}
 #managementPanel input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin: 0;
   vertical-align: middle;
 }
-.managementDetail,
-.managementCard > div {
+.managementDetail {
   flex-basis: 100%;
   min-width: 0;
 }
@@ -746,15 +713,12 @@ button {overflow-wrap:anywhere}
 .requestDateLabel input { font-size: 16px; }
 .requestNext { width: 100%; margin: 0; }
 #recordActionGroup.expanded .requestForm { border: 0; padding: 0; margin: 12px 0 0; }
-.managementCard:has(.managementDetail:not([hidden])) { border: 1px solid var(--ui-blue); border-radius: 12px; }
 
 #approvalNotice:not([hidden]) {display:flex;align-items:center;gap:10px;width:100%;background:white;color:var(--ui-red);border:1px solid var(--ui-danger);margin:8px 0;padding:10px 12px;text-align:left;}
 #navigationPreferences .navigationChoice {display:flex;align-items:center;gap:10px;}
 #navigationPreferences input[type=checkbox] {width:20px;height:20px;margin:0;}
 
 /* Shared action variants and employee permission layout */
-button.neutral { background:#fff; color:var(--ui-slate); border-color:var(--ui-border); }
-button.dangerOutline { background:#fff; color:var(--ui-red); border-color:var(--ui-danger); }
 #users .employeePermissionEditor[open] { padding:10px; }
 #users .permissionActions, #users .employeeAccountActions { display:grid; gap:6px; margin-top:12px; }
 #users .permissionActions { grid-template-columns:minmax(0,1.5fr) minmax(0,.75fr) minmax(0,1fr); }

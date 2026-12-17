@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange } from "./dates.js";
-import { createAction, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, attachDialogClose, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -9,6 +9,7 @@ const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,l
 
 import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
+const action = bindAction(safe);
 localizePage();
 // Configured system/unit name and default language also apply before login.
 fetchDisplayConfig().then(config=>{
@@ -101,7 +102,7 @@ function renderOptions() {
     const label = prefs.quick_words == null && presetWords.has(w) ? uiText(w) : w;
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "secondary";
+    styleButton(b);
     b.textContent = label;
     b.onclick = () => {
       $("job").value += ($("job").value ? " " : "") + label;
@@ -169,11 +170,11 @@ const planDays=document.createElement("small");
 planDays.setAttribute("aria-live","polite");
 planStart.onchange=syncPlanRange;
 planEnd.onchange=syncPlanRange;
-const planContent=document.createElement("textarea");
+const planContent=createTextarea(null,{ariaOnly:true});
 planContent.required=true;planContent.maxLength=10000;
 const planDateRow=document.createElement("div");planDateRow.className="pair";
 for(const [label,field] of [[planLabels[0],planStart],[planLabels[1],planEnd],[planLabels[2],planContent]]){
- const wrapper=document.createElement("label");wrapper.append(label,field);
+ const wrapper=createField(label,field);
  (field===planContent?planForm:planDateRow).append(wrapper);
 }
 planForm.prepend(planDateRow,planDays);
@@ -224,7 +225,7 @@ async function refreshPersonalPlans(){
  for(const v of versions){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
-  const modify=document.createElement("button");modify.type="button";modify.className="secondary";
+  const modify=document.createElement("button");modify.type="button";styleButton(modify);
   modify.textContent=planWord("申请修改","Request changes","Solicitar cambios");
   modify.onclick=safe(async()=>{
    if(modify.disabled)return;
@@ -239,10 +240,10 @@ async function refreshPersonalPlans(){
     const render=()=>{edited.replaceChildren();fields.forEach((field,i)=>{
      const row=document.createElement("div"),label=document.createElement("label");
      label.append(planWord("第","Item ","Elemento ")+(i+1),field);
-     const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent=planWord("删除此项","Remove item","Eliminar elemento");
+     const remove=document.createElement("button");remove.type="button";styleButton(remove);remove.textContent=planWord("删除此项","Remove item","Eliminar elemento");
      remove.onclick=()=>{fields.splice(fields.indexOf(field),1);render();};row.append(label,remove);edited.append(row);
     });};
-    const append=document.createElement("button");append.type="button";append.className="secondary";append.textContent=planWord("新增一项","Add item","Añadir elemento");
+    const append=document.createElement("button");append.type="button";styleButton(append);append.textContent=planWord("新增一项","Add item","Añadir elemento");
     append.onclick=()=>{const field=document.createElement("textarea");field.maxLength=10000;fields.push(field);render();field.focus();};
     editor.append(append);render();
     const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
@@ -286,7 +287,7 @@ async function refreshPlanDrafts(){
   const card=createRecordCard(planRangeLabel(group[0].period_start,group[0].period_end),planItemCount(group.length));
   for(const [i,d] of group.entries()){
    const row=planRecordItem(d.content,i);
-   const editButton=document.createElement("button");editButton.type="button";editButton.className="secondary";editButton.textContent=planWord("修改","Edit","Editar");
+   const editButton=document.createElement("button");editButton.type="button";styleButton(editButton);editButton.textContent=planWord("修改","Edit","Editar");
    editButton.onclick=safe(async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",planWord("修改计划内容","Edit plan content","Editar contenido del plan"));
@@ -296,7 +297,7 @@ async function refreshPlanDrafts(){
     check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:d.period_start,period_end:d.period_end,content:value.trim()}}));
     await refreshPlanDrafts();
    });
-   const remove=document.createElement("button");remove.type="button";remove.className="secondary";remove.textContent=planWord("删除","Delete","Eliminar");
+   const remove=document.createElement("button");remove.type="button";styleButton(remove);remove.textContent=planWord("删除","Delete","Eliminar");
    remove.onclick=safe(async()=>{
     if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),"danger"))return;
     check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
@@ -507,8 +508,8 @@ function recipientPicker(candidates,selected=null,extra=[]){
   if(!group.length)continue;
   const heading=node("div",roleLabel(role));heading.style.fontWeight="600";root.append(heading);
   for(const person of group){
-   const field=node("input"),label=node("label");
-   field.type="checkbox";field.value=person.employee_id;
+   const field=createCheckbox(null,{ariaOnly:true}),label=node("label");
+   field.value=person.employee_id;
    field.checked=selected?selected.includes(person.employee_id):Boolean(person.default_selected);
    field.addEventListener("change",sync);
    label.append(field,node("span",person.display_name
@@ -532,7 +533,7 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   start=node("input");end=node("input");
   for(const [label,field,value] of [[planLabels[0],start,range.start],[planLabels[1],end,range.end]]){
    field.type="date";field.required=true;field.value=value;
-   const wrapper=node("label");wrapper.className="inline";wrapper.append(node("span",label),field);row.append(wrapper);
+   row.append(createField(label,field,{span:true,className:"inline"}));
   }
   days=node("small");days.setAttribute("aria-live","polite");
   const syncRange=()=>{
@@ -548,17 +549,15 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  }else{
   title=node("input");title.required=true;title.maxLength=200;title.value=initial.title||"";
   title.setAttribute("aria-label",planWord("通知标题","Notice title","Título del aviso"));
-  const wrapper=node("label");wrapper.append(node("span",planWord("通知标题","Notice title","Título del aviso")),title);
-  form.append(wrapper);
+  form.append(createField(planWord("通知标题","Notice title","Título del aviso"),title,{span:true}));
  }
  const itemsBox=node("div");
  const fields=[];
  function addItem(value=""){
-  const field=node("textarea");field.required=true;field.maxLength=10000;field.value=value;
-  field.setAttribute("aria-label",publicationKinds[kind].itemLabel());
-  const wrapper=node("label");
-  wrapper.append(node("span",publicationKinds[kind].itemLabel()
-   +(kind==="arrangement"?" "+(fields.length+1):"")),field);
+  const field=createTextarea(publicationKinds[kind].itemLabel(),{ariaOnly:true});
+  field.required=true;field.maxLength=10000;field.value=value;
+  const wrapper=createField(publicationKinds[kind].itemLabel()
+   +(kind==="arrangement"?" "+(fields.length+1):""),field,{span:true});
   if(kind==="arrangement"){
    const remove=action(planWord("删除此项","Remove item","Eliminar elemento"),()=>{
     if(fields.length<=1)return;
@@ -1081,7 +1080,7 @@ function view(id, refresh = true) {
   teamSwitch.select(id==="teamPlans"?"plan":"work");
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
   for (const [k,v] of Object.entries({entryTab:"entry",recordsTab:"records",teamTab:"team",arrangementsTab:"arrangements",noticesTab:"notices",adminTab:"admin"}))
-    $(k).classList.toggle("current",v===active);
+    $(k).setAttribute("aria-pressed",String(v===active));
   if (id === "entry" && refresh) refreshDaily();
 }
 function syncEntryDate(preferred = $("date").value) {
@@ -1320,9 +1319,8 @@ async function openRecords(isTeam) {
   }
   let employeeFilter = $("teamEmployeeFilter");
   if (!employeeFilter) {
-    employeeFilter = node("select");
+    employeeFilter = createSelect(uiText("员工筛选"),[],{ariaOnly:true});
     employeeFilter.id = "teamEmployeeFilter";
-    employeeFilter.setAttribute("aria-label", uiText("员工筛选"));
     $("recordList").querySelector(".recordFilters").after(employeeFilter);
     employeeFilter.onchange = safe(load);
   }
@@ -1943,8 +1941,7 @@ function renderCatalog() {
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
     const inactive="inactive_"+key;
     const group=createFoldCard(title);
-    const list=node("div"),entry=node("input");
-    entry.setAttribute("aria-label",uiText("新增")+title);
+    const list=node("div"),entry=createInput("text",uiText("新增")+title,{ariaOnly:true});
     group.dataset.catalog=key; group.open=opened.has(key);
     group.append(list);
     const addRow=node("div"); addRow.className="catalogAdd"; addRow.append(entry);
@@ -1966,8 +1963,8 @@ function renderCatalog() {
     for(const [enabled,values] of [[true,active],[false,disabled]]){
       if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
-        const row=node("div");row.className="catalogRow"+(enabled?"":" catalogInactive");list.append(row);
-        const buttons=node("div"); buttons.className="uiActions uiActions--compact";
+        const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
+        const buttons=node("div"); buttons.className="uiRowActions";
         row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
@@ -2038,13 +2035,7 @@ function retireButton(id,name) {
     await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
   }, "danger");
 }
-function employeeCard(name) {
-  const card=node("article");
-  const heading=node("div",name);
-  heading.className="account-name";
-  card.append(heading);
-  return card;
-}
+function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
 function employeeDetails(card) {
   const details=createFoldCard(uiText("修改"),{name:"employee-management-editor"});
   card.append(details);
@@ -2214,14 +2205,12 @@ async function loadEmployeeManagementContent(){
         is_leader: uiText("领导"),
 
       })) {
-        const l = document.createElement("label"),
-          c = document.createElement("input");
-        c.type = "checkbox";
+        const c = createCheckbox(null,{ariaOnly:true});
         c.style.width = "auto";
+        const l = createField(t,c,{controlFirst:true});
         c.checked = u[k];
         c.disabled = u.id === me.id && k === "active";
         fields[k] = c;
-        l.append(c, t);
         perms.append(l);
       }
       let saving = false;
@@ -2286,7 +2275,7 @@ async function loadEmployeeManagementContent(){
             await loadAdmin();
             msg(uiText("已保存"));
           });
-          rename.className = "secondary";
+          styleButton(rename);
           accountActions.append(rename);
         }
         const reset = document.createElement("button");
@@ -2298,7 +2287,7 @@ async function loadEmployeeManagementContent(){
           msg(uiText("密码已重置"));
         });
         reset.type = "button";
-        reset.className = "secondary";
+        styleButton(reset);
         const retire = retireButton(u.id,u.display_name);
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
@@ -2389,14 +2378,14 @@ $("changePassword").onclick = safe(async () => {
     input.type="password"; input.autocomplete=autocomplete; input.required=true;
     if(autocomplete==="new-password") input.minLength=6;
     const toggle=node("button",uiText("显示密码"));
-    toggle.type="button"; toggle.className="secondary";
+    toggle.type="button"; styleButton(toggle);
     toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
     row.append(input,toggle);label.append(row);form.append(label);fields.push(input);
   }
   const error=node("p");error.className="uiError";error.setAttribute("role","alert");
   const buttons=node("div");buttons.className="uiActions uiActions--equal";
   const cancel=node("button",uiText("取消")), submit=node("button",uiText("修改密码"));
-  cancel.type="button";cancel.className="secondary";submit.type="submit";
+  cancel.type="button";styleButton(cancel);submit.type="submit";
   cancel.onclick=()=>dialog.close();
   buttons.append(cancel,submit);form.append(error,buttons);dialog.append(form);document.body.append(dialog);
   let busy=false;
@@ -2447,7 +2436,7 @@ for(const [name,title,type,autocomplete] of [
  else {
   if(autocomplete==="new-password")input.minLength=6;
   const row=node("div"),toggle=node("button",uiText("显示密码"));
-  row.className="passwordField";toggle.type="button";toggle.className="secondary";
+  row.className="passwordField";toggle.type="button";styleButton(toggle);
   toggle.onclick=()=>{const show=input.type==="password";input.type=show?"text":"password";toggle.textContent=uiText(show?"隐藏密码":"显示密码");};
   row.append(input,toggle);label.append(row);
  }
@@ -2503,21 +2492,7 @@ ownerEmailForm.onsubmit=async event=>{
 const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];
 let eligibleDrafts = [];
 
-function node(tag, text) {
-  const element = document.createElement(tag);
-  if (text) element.textContent = text;
-  return element;
-}
-function action(label, handler, variant = "secondary") {
-  return createAction(label, handler, safe, variant);
-}
-function reasonField(label) {
-  const field = node("textarea");
-  field.placeholder = label;
-  field.setAttribute("aria-label", label);
-  field.rows = 2;
-  return field;
-}
+const reasonField = createReasonField;
 function itemValues(read) {
   const item = Object.fromEntries(itemFields.map((key) => [key, read(key)]));
   item.hours = Number(item.hours);
@@ -2840,9 +2815,9 @@ async function requestEditor(date, previous) {
     closeRecordAction();
   });
   form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askConfirm(uiText("当前内容尚未提交，确定取消吗？")));
-  cancel.className = "secondary";
+  styleButton(cancel);
   const add = action(uiText("增加工作项"), () => editItem(items, {...blank, shift:items.lastElementChild?.readItem().shift || blank.shift}, baseIds));
-  add.className = "secondary requestAdd";
+  styleButton(add);add.classList.add("requestAdd");
   const actions = node("div"); actions.className = "uiActions uiActions--grid2";
   actions.append(submit, cancel);
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
@@ -2866,18 +2841,14 @@ async function requestEditor(date, previous) {
   });
 }
 function dateField() {
-  const input = node("input");
-  input.type = "date";
+  const input = createInput("date",uiText("报表日期"),{ariaOnly:true});
   input.value = input.max = today();
   input.required = true;
-  input.setAttribute("aria-label", uiText("报表日期"));
   return input;
 }
 function selectRequestDate() {
   const date = dateField();
-  const label = node("label", uiText("选择你要修改或补交的日期"));
-  label.className = "requestDateLabel";
-  label.append(date);
+  const label = createField(uiText("选择你要修改或补交的日期"),date,{className:"requestDateLabel"});
   const next = action(uiText("下一步"), () => {
     if (date.reportValidity()) return requestEditor(date.value);
   });
@@ -2945,9 +2916,7 @@ async function applications(review, filter = "", requestId = null, business = "w
   const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
   businessSwitch.select(business);panel.append(businessSwitch.root);
   if (!review) {
-    const status = node("select");
-    status.setAttribute("aria-label", uiText("申请状态"));
-    status.append(new Option(uiText("全部状态"), ""), ...Object.entries(requestStates).map(([key, label]) => new Option(label, key)));
+    const status = createSelect(uiText("申请状态"), [["",uiText("全部状态")], ...Object.entries(requestStates)], {ariaOnly:true});
     status.value = filter;
     status.onchange = safe(() => applications(false, status.value,null,business));
     panel.append(status);
@@ -2958,13 +2927,11 @@ async function applications(review, filter = "", requestId = null, business = "w
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
-    const card = node("div");
-    card.className = "workflowCard";
+    const card = createCard();
     const kind = application.base_revision ? uiText("修改") : uiText("补交");
     if (review) workPending.append(card);
     else {
-      const wrapper = node("div");
-      wrapper.className = "workflowCard";
+      const wrapper = createCard();
       const details = createFoldCard([fmtDate(application.work_date), kind, requestStates[application.status]].join(" · "), {open:Boolean(requestId)});
       details.append(card);
       wrapper.append(details);
@@ -3065,7 +3032,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       }));
     }
     for(const q of completed){
-      const card=node("div");card.className="workflowCard";
+      const card=createCard();
       const details=createFoldCard([names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]].join(" · "));
       if(q.request_reason)details.append(node("p",uiText("原因：")+q.request_reason));
       if(q.return_reason)details.append(node("p",uiText("退回原因：")+q.return_reason));
@@ -3112,7 +3079,7 @@ async function applications(review, filter = "", requestId = null, business = "w
     const pendingGroup=approvalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
     if(review)planQueue.append(pendingGroup);
     for(const q of plans){
-      const card=node("div");card.className="workflowCard";
+      const card=createCard();
       const details=createFoldCard([names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status].join(" · "));
       details.append(renderPlanComparison(q));
       if(q.reason)details.append(node("p",uiText("原因：")+q.reason));
@@ -3187,7 +3154,7 @@ async function sentTasks(business="work") {
     if(!visible())return;
     if(!offset&&!page.length)panel.append(createEmpty(uiText("暂无催办记录")));
     for(const task of page){
-      const card=node("div");card.className="workflowCard";
+      const card=createCard();
       const status=isPlan?(task.cancelled_at?"已取消":task.completed_at?"已完成":"待处理"):task.task_status;
       const date=isPlan?planRangeLabel(task.period_start,task.period_end):fmtDate(task.work_date);
       card.append(node("strong",[names[task.user_id]||uiText("员工"),date,
@@ -3220,10 +3187,8 @@ async function editDelegations(destination) {
   const names=new Map(people.map(p=>[p.id,p.display_name]));
   panel.replaceChildren(node("h3",uiText("授权员工")));
   function field(label,choices){
-    const container=node("label",label),select=node("select");
-    select.add(new Option("—",""));
-    for(const [id,name] of choices) select.add(new Option(name,id));
-    container.append(select);panel.append(container);return select;
+    const select=createSelect(null,[["","—"],...choices],{ariaOnly:true});
+    panel.append(createField(label,select));return select;
   }
   const recipient=field(uiText("获得权限的员工"),names);
   const permission=field(uiText("授权事项"),Object.entries(reportLabels).filter(([k])=>k!=="can_write"));
@@ -3234,8 +3199,10 @@ async function editDelegations(destination) {
   }));
   const grants=check(await db.rpc("list_operation_grants"));
   for(const grant of grants){
-    const line=node("div",[names.get(grant.recipient)||grant.display_name,reportLabels[grant.capability]||grant.capability].join(" · "));
-    line.append(action(uiText("收回"),async()=>{
+    const line=node("div");line.className="uiRow";
+    const grantActions=node("div");grantActions.className="uiRowActions";
+    line.append(node("span",[names.get(grant.recipient)||grant.display_name,reportLabels[grant.capability]||grant.capability].join(" · ")),grantActions);
+    grantActions.append(action(uiText("收回"),async()=>{
       check(await db.rpc("set_operation_grant",{recipient:grant.recipient,capability:grant.capability,enabled:false}));
       await editDelegations(panel);msg(uiText("权限已保存"));
     }));
@@ -3252,8 +3219,8 @@ async function assignTasks(business="work") {
   for(let start=0;;start+=500){
     const page=check(await db.rpc("task_recipients").order("display_name").order("employee_id").range(start,start+499));
     for(const person of page){
-      const field=node("input"),label=node("label");
-      field.type="checkbox";field.value=person.employee_id;
+      const field=createCheckbox(null,{ariaOnly:true}),label=node("label");
+      field.value=person.employee_id;
       label.append(field,node("span",person.display_name));
       employees.append(label);checks.push(field);
     }
@@ -3326,7 +3293,7 @@ async function assignTasks(business="work") {
     const start=node("input"),end=node("input");
     for(const [field,label] of [[start,planWord("开始日期","Start date","Fecha de inicio")],[end,planWord("结束日期","End date","Fecha de fin")]]){
       field.type="date";field.required=true;field.value=initialRange.start;
-      const wrapper=node("label",label);wrapper.append(field);dates.append(wrapper);
+      dates.append(createField(label,field));
     }
     function syncRange(){end.min=start.value;if(start.value&&(!end.value||end.value<start.value))end.value=start.value;sync();}
     start.onchange=end.onchange=syncRange;start.oninput=end.oninput=sync;
@@ -3368,7 +3335,7 @@ function setRecordAction(key) {
   else $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
   for (const button of $("recordActions").querySelectorAll("[data-record-action]")) {
     const selected = button.dataset.recordAction === key;
-    button.classList.toggle("secondary", !selected);
+    button.setAttribute("aria-pressed", String(selected));
     button.setAttribute("aria-expanded", String(selected));
   }
 }
@@ -3395,7 +3362,7 @@ function recordAction(key, label, handler) {
   });
   styleButton(button, "navigation");
   button.dataset.recordAction = key;
-  button.classList.toggle("secondary", activeRecordAction !== key);
+  button.setAttribute("aria-pressed", String(activeRecordAction === key));
   button.setAttribute("aria-expanded", String(activeRecordAction === key));
   return button;
 }
@@ -3630,9 +3597,7 @@ const management = createReportManagement({
   profile: () => me,
   teamPermission,
   check,
-  action,
-  node,
-  reasonField,
+  safe,
   today,
   notify: msg,
   renderReport: (container, report, name) => {
@@ -3779,7 +3744,7 @@ $("interfaceLanguage").onchange=safe(async()=>{
     if(me) check(await db.rpc("set_interface_language",{selected:picker.value}));
     else sessionStorage.setItem("acf.loginLanguage",picker.value);
     if (me) {
-      const tab = $("preferences").hidden ? document.querySelector("nav button.current")?.id : "preferencesTab";
+      const tab = $("preferences").hidden ? document.querySelector('nav button[aria-pressed="true"]')?.id : "preferencesTab";
       if (tab) sessionStorage.setItem("acf.languageReturnTab",tab);
     }
     rememberLanguage(picker.value);

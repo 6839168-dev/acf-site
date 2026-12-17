@@ -1,3 +1,58 @@
+export function node(tag, text) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  return element;
+}
+export function bindAction(safe) {
+  return (label, handler, variant = "secondary") => createAction(label, handler, safe, variant);
+}
+// Form factories: visible label wraps the control; ariaOnly keeps aria-label only.
+export function createField(label, control, {span=false, className, controlFirst=false}={}) {
+  const wrapper = node("label");
+  if (className) wrapper.className = className;
+  const text = span ? node("span", label) : label;
+  if (controlFirst) wrapper.append(control, text); else wrapper.append(text, control);
+  return wrapper;
+}
+export function createInput(type, label, {value="", ariaOnly=false}={}) {
+  const field = node("input");
+  field.type = type; field.value = value;
+  if (label) field.setAttribute("aria-label", label);
+  return ariaOnly || !label ? field : createField(label, field);
+}
+export function createSelect(label, choices, {ariaOnly=false}={}) {
+  const field = node("select");
+  if (label) field.setAttribute("aria-label", label);
+  for (const [value, text] of choices) field.add(new Option(text, value));
+  return ariaOnly || !label ? field : createField(label, field);
+}
+export function createCheckbox(label, {ariaOnly=false}={}) {
+  const field = node("input");
+  field.type = "checkbox";
+  if (label) field.setAttribute("aria-label", label);
+  return ariaOnly || !label ? field : createField(label, field);
+}
+export function createTextarea(label, {ariaOnly=false, placeholder=false, rows}={}) {
+  const field = node("textarea");
+  if (label) { field.setAttribute("aria-label", label); if (placeholder) field.placeholder = label; }
+  if (rows) field.rows = rows;
+  return ariaOnly || !label ? field : createField(label, field);
+}
+export function createReasonField(label) {
+  return createTextarea(label, {ariaOnly:true, placeholder:true, rows:2});
+}
+// Shared card: layout modifiers keep workflow/management/employee differences.
+export function createCard({variant="workflow", title, meta, tag="div"}={}) {
+  const card = node(tag);
+  card.className = "uiCard uiCard--" + variant;
+  if (title) {
+    const heading = node(variant === "employee" ? "div" : "strong", title);
+    if (variant === "employee") heading.className = "account-name";
+    card.append(heading);
+  }
+  if (meta) card.append(node("small", meta));
+  return card;
+}
 export function styleButton(button, variant = "secondary") {
   button.dataset.variant = variant;
   return button;
@@ -96,7 +151,7 @@ export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
 }
 export function createRecordCard(title,total){
   const card=document.createElement("article"),head=document.createElement("div");
-  card.className="dayCard";head.className="dailyHead";
+  card.className="uiCard uiCard--day dayCard";head.className="dailyHead";
   const heading=document.createElement("strong");heading.textContent=title;
   head.append(heading);
   if(total){const summary=document.createElement("small");summary.textContent=total;head.append(summary);}
