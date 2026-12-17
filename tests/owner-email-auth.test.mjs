@@ -205,7 +205,8 @@ for(const [kind,backup] of [["business",backupData],["configuration",configurati
  assert.ok(preview.ok,"Valid "+kind+" backup preflight failed: "+preview.status+" "+JSON.stringify(preview.data));
  assert.equal(preview.data.kind,kind);
  assert.equal(preview.data.checksum_valid,true);
- assert.equal(preview.data.restore_enabled,false);
+ assert.equal(preview.data.restore_enabled,kind!=="full");
+ if(kind!=="configuration")assert.match(preview.data.current_business_checksum,/^[a-f0-9]{64}$/);
  assert.equal(preview.data.missing_current_employees,0);
  if(kind!=="configuration"){
   assert.deepEqual(preview.data.counts,backupData.counts);
@@ -282,7 +283,7 @@ for(const days of [null,1,2,3,5,7,15,30]){
  const valid=structuredClone(configurationBefore.data);valid.data.submission_deadline_days=days;
  const result=await previewRestore(token,rechecksum(valid));
  assert.ok(result.ok,"Valid configuration deadline rejected: "+days+" "+JSON.stringify(result.data));
- assert.equal(result.data.restore_enabled,false);
+ assert.equal(result.data.restore_enabled,true);
 }
 
 // Plan row checks use genuine exported records and checksum-consistent corruption.
@@ -373,6 +374,64 @@ const reversed=await restoreConfig(token,originalConfig,desiredConfig.checksum);
 assert.ok(reversed.ok,"Restore original configuration failed: "+JSON.stringify(reversed.data));
 assert.equal(historyCount(),2);
 assert.equal((await exportFull(token)).data.checksum,fullBefore.data.checksum,"Configuration restore changed unrelated exported data");
+
+
+// Business restore: whole-batch overwrite with snapshot, concurrency and rollback guards.
+const restoreBusiness=(tok,backup,expected)=>request("/rest/v1/rpc/restore_business_backup",anon,tok,{backup,expected_current_checksum:expected});
+const bizHistoryCount=()=>Number(sql("select count(*) from acf_private.business_restore_history"));
+const bizToken=async()=>(await previewRestore(token,backupData)).data.current_business_checksum;
+const bizExpected=await bizToken();
+assert.equal(bizHistoryCount(),0);
+for(const actor of [employee.access_token,leader.access_token])assert.equal((await restoreBusiness(actor,backupData,bizExpected)).status,403,"Non-owner business restore allowed");
+assert.equal((await restoreBusiness(token,configurationBefore.data,bizExpected)).status,400);
+assert.equal((await restoreBusiness(token,fullBefore.data,bizExpected)).status,400);
+assert.equal((await restoreBusiness(token,{...backupData,checksum:"0".repeat(64)},bizExpected)).status,400);
+assert.equal((await restoreBusiness(token,rechecksum(orphan),bizExpected)).status,400,"Missing-employee business restore allowed");
+assert.equal(bizHistoryCount(),0);
+assert.equal((await exportBusiness(token)).data.checksum,backupData.checksum,"Rejected business restore changed data");
+// Dirty state after the backup: change, delete and add rows.
+sql(`select set_config('request.headers',jsonb_build_object('x-report-generation',public.report_generation())::text,false); update public.work_drafts set job='mutated after backup' where user_id='${uid}'`);
+sql(`delete from public.plan_drafts where id=(select id from public.plan_drafts limit 1)`);
+sql(`insert into public.report_recycle_bin(user_id,work_date,deletion_revision,items,deleted_by,deleted_by_name) values('${uid}','2026-01-05',99,'[]','${uid}','sentinel')`);
+const mutatedExport=(await exportBusiness(token)).data;
+const mutatedChecksum=mutatedExport.checksum;
+const mutatedToken=await bizToken();
+assert.notEqual(mutatedToken,bizExpected);
+assert.notEqual(mutatedChecksum,backupData.checksum);
+assert.equal((await restoreBusiness(token,backupData,"0".repeat(64))).status,400);
+assert.equal((await restoreBusiness(token,backupData,bizExpected)).status,400,"Stale business preview allowed");
+assert.equal((await exportBusiness(token)).data.checksum,mutatedChecksum);
+// Injected mid-restore failure must roll the whole batch back.
+sql(`create function public.acf_test_fail_restore() returns trigger language plpgsql as $$ begin raise exception 'injected restore failure'; end $$`);
+sql(`create trigger acf_test_fail_restore before insert on public.plan_versions for each row execute function public.acf_test_fail_restore()`);
+const failedRestore=await restoreBusiness(token,backupData,mutatedToken);
+assert.ok(!failedRestore.ok,"Injected restore failure was not surfaced");
+sql(`drop trigger acf_test_fail_restore on public.plan_versions`);
+sql(`drop function public.acf_test_fail_restore()`);
+assert.equal((await exportBusiness(token)).data.checksum,mutatedChecksum,"Failed business restore left partial data");
+assert.deepEqual((await exportBusiness(token)).data.data,mutatedExport.data);
+assert.equal(bizHistoryCount(),0);
+const bizRestored=await restoreBusiness(token,backupData,mutatedToken);
+assert.ok(bizRestored.ok&&bizRestored.data.restored===true,"Business restore failed: "+JSON.stringify(bizRestored.data));
+assert.equal(bizRestored.data.restored_checksum,backupData.checksum);
+assert.equal(bizRestored.data.previous_checksum,mutatedChecksum);
+assert.match(bizRestored.data.receipt_id,/^[0-9a-f-]{36}$/);
+const bizAfter=(await exportBusiness(token)).data;
+assert.equal(bizAfter.checksum,backupData.checksum);
+assert.deepEqual(bizAfter.data,backupData.data);
+assert.deepEqual(bizAfter.counts,backupData.counts);
+assert.deepEqual(businessSnapshot(),businessBefore);
+assert.equal((await exportConfig(token)).data.checksum,originalConfig.checksum,"Business restore changed configuration");
+assert.equal((await exportFull(token)).data.checksum,fullBefore.data.checksum,"Business restore changed unrelated exported data");
+assert.equal(bizHistoryCount(),1);
+const bizBeforeImage=JSON.parse(sql("select previous_backup from acf_private.business_restore_history"));
+assert.equal(bizBeforeImage.checksum,mutatedChecksum);
+assert.deepEqual(bizBeforeImage.data,mutatedExport.data);
+assert.equal(sql("select actor from acf_private.business_restore_history"),uid);
+assert.equal(sql("select restored_checksum from acf_private.business_restore_history"),backupData.checksum);
+assert.equal((await restoreBusiness(token,backupData,mutatedToken)).status,400,"Business restore replay allowed");
+assert.equal(bizHistoryCount(),1);
+assert.equal((await exportBusiness(token)).data.checksum,backupData.checksum);
 
 // Generate a real recovery token in the disposable Auth service, without
 // sending any mail or logging the token. It must not survive the change.

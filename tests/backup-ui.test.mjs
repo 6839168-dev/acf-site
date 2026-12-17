@@ -17,21 +17,23 @@ assert.match(section,/file\.size>10\*1024\*1024/);
 assert.match(section,/JSON\.parse\(await file\.text\(\)\)/);
 assert.match(section,/db\.rpc\("preview_backup_restore",\{backup\}\)/);
 assert.match(section,/db\.rpc\("is_system_owner"\)/);
-assert.match(section,/result\.restore_enabled!==false/);
+assert.match(section,/typeof result\.restore_enabled!=="boolean"/);
 assert.match(section,/dialog\.addEventListener\("close",\(\)=>dialog\.remove\(\)/);
 assert.doesNotMatch(section,/localStorage|sessionStorage|\.insert\(|\.update\(|\.delete\(/);
-assert.deepEqual([...section.matchAll(/db\.rpc\("([^"]+)"/g)].map(x=>x[1]),["is_system_owner","restore_configuration_backup","preview_backup_restore","is_system_owner"]);
+assert.match(section,/restoreKind==="business"\?"restore_business_backup":"restore_configuration_backup"/);
+assert.deepEqual([...section.matchAll(/db\.rpc\("([^"]+)"/g)].map(x=>x[1]),["is_system_owner","report_generation","preview_backup_restore","is_system_owner"]);
 assert.match(section,/result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"/);
-assert.match(section,/expected_current_checksum:result.current_configuration_checksum/);
+assert.match(section,/result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0/);
+assert.match(section,/expected_current_checksum:restoreKind==="business"\?result.current_business_checksum:result.current_configuration_checksum/);
 assert.match(section,/await askConfirm/);
 assert.match(section,/canClose:\(\)=>!restoring/);
 assert.match(section,/receipt\.restored_checksum!==backup\.checksum/);
 assert.match(section,/restore\.remove\(\)/);
-const labels=new Set(["恢复文件检查","选择备份文件","选择文件后自动检查，仅系统配置备份支持确认恢复。","备份校验失败","备份数据结构无效","备份管理员身份不匹配","备份记录数量不匹配","备份时区无效"]);
+const labels=new Set(["恢复文件检查","选择备份文件","选择文件后自动检查，业务与系统配置备份支持确认恢复。","备份校验失败","备份数据结构无效","备份管理员身份不匹配","备份记录数量不匹配","备份时区无效"]);
 for(const match of section.matchAll(/"([^"\n]*[\u4e00-\u9fff][^"\n]*)"/g))labels.add(match[1]);
 for(const key of labels){
  const value=messages[key];
  assert.ok(Array.isArray(value)&&value.length===2,"Missing translation: "+key);
  for(const item of value)assert.ok(typeof item==="string"&&item.trim()&&!/[\u4e00-\u9fff]/.test(item),"Invalid translation: "+key);
 }
-console.log("Backup preflight and configuration-only restore UI guards, close control and localization passed");
+console.log("Backup preflight and business/configuration restore UI guards, close control and localization passed");
