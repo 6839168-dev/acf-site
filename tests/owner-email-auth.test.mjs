@@ -66,6 +66,12 @@ const occupied=await change(token,{...body,newEmail:occupiedEmail,confirmEmail:o
 assert.equal(occupied.status,400,"Occupied employee login must be rejected without an ambiguous outcome");
 assert.ok((await login(oldEmail,oldPassword)).ok,"Occupied email failure damaged original login");
 assert.ok((await profile(secondDevice.data.access_token)).data?.length===1,"Failed change revoked another owner device");
+// Generate a real recovery token in the disposable Auth service, without
+// sending any mail or logging the token. It must not survive the change.
+const recovery=await request("/auth/v1/admin/generate_link",service,service,{type:"recovery",email:oldEmail});
+assert.ok(recovery.ok,"Local recovery fixture creation failed: "+recovery.status);
+const oldRecoveryHash=recovery.data?.hashed_token??recovery.data?.properties?.hashed_token;
+assert.ok(typeof oldRecoveryHash==="string"&&oldRecoveryHash.length>0,"Missing recovery token fixture");
 console.log("Checking successful credential change");
 const changed=await change(token,body);
 assert.ok(changed.ok&&changed.data?.ok===true,"Email change failed: "+changed.status+" "+JSON.stringify(changed.data));
@@ -80,6 +86,9 @@ const refreshed=await request("/auth/v1/token?grant_type=refresh_token",anon,ano
 assert.ok(!refreshed.ok,"Old device refresh token survived email change");
 const employeeStillValid=await request("/auth/v1/user",anon,employee.access_token,undefined,"GET");
 assert.ok(employeeStillValid.ok&&employeeStillValid.data?.id===employee.user.id,"Unrelated employee session was affected");
+const oldRecovery=await request("/auth/v1/verify",anon,anon,{type:"recovery",token_hash:oldRecoveryHash});
+assert.ok([400,401,403,422].includes(oldRecovery.status),"Old recovery token was not definitively rejected: "+oldRecovery.status);
+assert.ok(!oldRecovery.data?.access_token,"Old recovery token created a session");
 const fresh=await login(newEmail,newPassword);
 assert.ok(fresh.ok,"New login failed");
 assert.equal(fresh.data.user.id,uid,"Owner UUID changed");
