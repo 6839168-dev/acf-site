@@ -14,7 +14,7 @@ assert.match(app,/before_date:state\.nextBefore/);
 assert.match(app,/else if \(\$\("teamEmployeeFilter"\)\?\.value\) q = q\.eq\("user_id", \$\("teamEmployeeFilter"\)\.value\)/);
 assert.match(app,/if \(!isTeam\) q = q\.eq\("user_id", me\.id\)/);
 // 查看更多 appends without replacing existing cards or moving scroll.
-assert.match(html,/<button id="reportMore" type="button" class="secondary" hidden>查看更多<\/button>/);
+assert.match(html,/<button id="reportMore" type="button" data-variant="secondary" hidden>查看更多<\/button>/);
 const more=app.slice(app.indexOf("async function loadMoreTeamPage"),app.indexOf('$("reportMore").onclick'));
 assert.ok(more.includes('renderDays($("items"),more,true,()=>teamPage===state&&seq===loadSeq,true)'));
 assert.doesNotMatch(more,/replaceChildren|scrollTo|scrollIntoView/);
