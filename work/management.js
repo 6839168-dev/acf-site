@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createSegmentedNav, createCheckboxList } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 import { monthRange, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
@@ -223,7 +223,7 @@ export function createReportManagement({
         results = node("div");
       filters.className = "managementFilters";
       filters.append(employee, mode, month, start, end);
-      fill(body, toolbar(cfg.openKey), filters, results);
+      fill(body, filters, results);
       async function refresh() {
         const request = ++sequence;
         month.hidden = mode.value !== "month";
@@ -378,7 +378,7 @@ export function createReportManagement({
         cfg.renderPurgeCard(card, row);
       }, [[uiText("永久删除所选"), purge, "danger"]]);
       const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
-      fill(body, toolbar(cfg.purgeKey), selection.controls, selection.list, more);
+      fill(body, selection.controls, selection.list, more);
     }
     async function recycle() {
       const body = section(cfg.recycleTitle());
@@ -418,7 +418,7 @@ export function createReportManagement({
         commands,
       );
       const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
-      fill(body, toolbar(cfg.recycleKey), selection.controls, selection.list, more);
+      fill(body, selection.controls, selection.list, more);
       if (profile().is_admin && rows.length)
         body.append(action(uiText("清空回收站"), async () => {
           const all = await pages(makeQuery);
@@ -432,7 +432,6 @@ export function createReportManagement({
     openTitle: () => uiText("报表管理"),
     recycleTitle: () => uiText("报表回收站"),
     purgeTitle: () => uiText("永久删除回收记录"),
-    openKey: "reports", recycleKey: "recycle", purgeKey: "purge",
     dates: (row) => [row.work_date, row.work_date],
     summaryTail: (items) => uiText(" 份报表、") + items.length + uiText(" 项、") +
       Number(items.reduce((n, item) => n + Number(item.hours), 0).toFixed(2)) + uiText(" 小时。"),
@@ -476,7 +475,6 @@ export function createReportManagement({
     openTitle: () => uiText("计划管理"),
     recycleTitle: () => uiText("计划回收站"),
     purgeTitle: () => uiText("永久删除计划回收记录"),
-    openKey: "planReports", recycleKey: "planRecycle", purgeKey: "planPurge",
     dates: (row) => [row.period_start, row.period_end],
     summaryTail: (items) => uiText(" 份计划、") + items.length + uiText(" 项。"),
     deleteRpc: "delete_plan_reports",
@@ -521,25 +519,10 @@ export function createReportManagement({
   const open = reportFlow.open, recycle = reportFlow.recycle,
     purgePanel = reportFlow.purgePanel, openPlans = planFlow.open,
     planRecycle = planFlow.recycle, planPurgePanel = planFlow.purgePanel;
-  function toolbar(current) {
-    const items=[];
-    const add=(label,handler,key)=>items.push({key,title:uiText(label),
-      button:action(uiText(label),handler,"navigation")});
-    if (teamPermission("can_manage_reports")) add("正式报表",guard(open),"reports");
-    if (teamPermission("can_manage_reports")) add("计划管理",guard(openPlans),"planReports");
-    if (teamPermission("can_read_logs")) add("操作日志",guard(logs),"logs");
-    if (!profile().is_admin && teamPermission("can_purge_reports")) add("报表永久删除",guard(purgePanel),"purge");
-    if (!profile().is_admin && teamPermission("can_purge_reports")) add("计划永久删除",guard(planPurgePanel),"planPurge");
-    if (teamPermission("can_restore_reports")) add("报表回收站",guard(recycle),"recycle");
-    if (teamPermission("can_restore_reports")) add("计划回收站",guard(planRecycle),"planRecycle");
-    const nav=createSegmentedNav(items,{});
-    nav.select(current);
-    return nav.root;
-  }
   async function logs() {
     const body = section(uiText("报表管理操作日志"));
     const loading = createLoading(uiText("加载中…"));
-    fill(body, toolbar("logs"), loading);
+    fill(body, loading);
     const makeQuery = () => db
         .from("report_management_logs")
         .select("*")

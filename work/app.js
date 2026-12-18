@@ -448,6 +448,7 @@ async function refreshTeamPlans(append=false){
  if(!append)showLoading(teamPlanList,uiText("加载中…"));
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
  if(seq!==teamPlanSeq||me?.id!==owner)return;
+ if(!offset)teamPlanList.replaceChildren();
  if(!offset&&!versions.length)teamPlanList.textContent=uiText("暂无正式计划");
  for(const v of versions){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
@@ -491,7 +492,7 @@ function publicationTime(value){
  return usDateTime(value,factoryTimeZone());
 }
 function publicationSummary(kind,row){
- return kind==="arrangement"?planRangeLabel(row.period_start,row.period_end):row.title;
+ return kind==="arrangement"?planRangeLabel(row.period_start,row.period_end):(row.title?.trim()||uiText("（无标题通知）"));
 }
 function publicationUpdatedBanner(kind){
  const banner=node("p",publicationKinds[kind].updated());
@@ -3303,12 +3304,12 @@ async function editDelegations(destination) {
   const byId=new Map(people.map(p=>[p.id,p]));
   const names=new Map(people.map(p=>[p.id,p.display_name]));
   panel.replaceChildren();
-  function field(label,choices){
-    const select=createSelect(null,[[ "","—"],...choices],{ariaOnly:true});
+  function field(label,choices,placeholder){
+    const select=createSelect(null,[[ "",placeholder],...choices],{ariaOnly:true});
     panel.append(createField(label,select));return select;
   }
-  const recipient=field(uiText("获得权限的员工"),names);
-  const permission=field(uiText("授权事项"),grantGroups.map(group=>[group.id,uiText(group.label)]));
+  const recipient=field(uiText("获得权限的员工"),names,uiText("请选择员工"));
+  const permission=field(uiText("授权事项"),grantGroups.map(group=>[group.id,uiText(group.label)]),uiText("请选择授权事项"));
   // Same locking as the employee card: leader-fixed groups cannot be
   // re-granted to a leader, identity groups cannot go to ordinary
   // employees, and administrator-only capabilities are not offered at all.
@@ -3324,13 +3325,16 @@ async function editDelegations(destination) {
     }
     if(permission.selectedOptions[0]?.disabled) permission.value="";
   };
-  recipient.addEventListener("change",syncGrantOptions);
-  syncGrantOptions();
-  panel.append(action(uiText("授予权限"),async()=>{
+  const grantButton=action(uiText("授予权限"),async()=>{
     if(!recipient.value||!permission.value)return;
     check(await db.rpc("set_operation_grant_group",{recipient:recipient.value,grant_group:permission.value,enabled:true}));
     await editDelegations(panel);msg(uiText("权限已保存"));
-  }));
+  });
+  const syncGrantButton=()=>{grantButton.disabled=!recipient.value||!permission.value;};
+  recipient.addEventListener("change",()=>{syncGrantOptions();syncGrantButton();});
+  permission.addEventListener("change",syncGrantButton);
+  syncGrantOptions();syncGrantButton();
+  panel.append(grantButton);
   const grants=check(await db.rpc("list_operation_grants"));
   if(!current())return;
   // Group rows by recipient and merged group; legacy administrator-only
