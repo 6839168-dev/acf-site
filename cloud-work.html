@@ -84,8 +84,11 @@
         ><button id="teamTab" data-variant="navigation" aria-pressed="false" hidden>团队报表</button
         ><button id="arrangementsTab" data-variant="navigation" aria-pressed="false">工作安排</button
         ><button id="noticesTab" data-variant="navigation" aria-pressed="false">通知公告</button
-        ><button id="adminTab" data-variant="navigation" aria-pressed="false" hidden>后台管理</button>
+        ><button id="adminTab" data-variant="navigation" aria-pressed="false" hidden>系统管理</button>
       </nav>
+      <div id="recordActionGroup" hidden><div id="recordActions" class="recordFilters"></div>
+        <div id="workflowPanel"></div>
+        <div id="managementPanel" hidden></div></div>
       <div id="pendingNotice" hidden></div>
       <dialog id="submissionDialog" class="uiDialog" aria-labelledby="submissionTitle">
         <form method="dialog">
@@ -163,9 +166,6 @@
         </div>
       </section>
       <section id="records" hidden>
-        <div id="recordActionGroup"><button id="teamActionToggle" type="button" hidden aria-expanded="false" aria-controls="recordActions"><span>管理功能</span><span id="teamActionCount" class="uiBadge" hidden></span><span class="disclosureArrow" aria-hidden="true">⌄</span></button><div id="recordActions" class="recordFilters"></div>
-        <div id="workflowPanel"></div>
-        <div id="managementPanel" hidden></div></div>
         <div id="recordList">
           <div class="recordFilters">
             <button id="monthMode" type="button" data-variant="navigation">按月查看</button
