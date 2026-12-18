@@ -49,6 +49,15 @@ Deno.serve(async req => {
         {email:address,email_confirm:true,app_metadata:{acf_account:account,acf_account_actor:user.id,acf_auth_address:address}}:
         {password:b.password});
       if (result.error) throw result.error;
+      // The credential change is already committed in Auth; revoke every
+      // existing session of the target and write the audit row. If this
+      // step fails, say so plainly instead of reporting success: retrying
+      // the same reset/rename is safe and completes the revocation.
+      const finalized=await caller.rpc("finalize_employee_account_action",{
+        employee:target.employee_id,
+        action:b.action==="reset"?"reset_password":"rename_account",
+      });
+      if (finalized.error) return reply({error:"账号已修改，但旧登录会话撤销失败，请重试同一操作"},503);
     }
     return reply({ok:true});
   } catch (err) {
