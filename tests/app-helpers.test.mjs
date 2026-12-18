@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {compareEmployees, numberedItems, presetAreas, createAreaLabel, fmtHours, sumHours, expandReport}
+import {compareEmployees, numberedItems, presetAreas, createAreaLabel, fmtHours, sumHours, expandReport, isDraftConflict, withDraftConflictRefresh}
   from "../work/app-helpers.js";
 
 // compareEmployees: locale name order, numeric-aware, id breaks ties.
@@ -52,4 +52,30 @@ assert.ok(!/const presetAreas/.test(app),"presetAreas lives in app-helpers.js");
 const importLines=app.split("\n").filter((line)=>line.startsWith("import "));
 assert.deepEqual(importLines,app.split("\n").slice(0,importLines.length),
   "all imports consolidated at the top of app.js");
+// Draft conflict helper: plan/report conflict wording refreshes then
+// rethrows the refreshed-list message; other errors pass through
+// untouched and a failed refresh never masks the conflict message.
+assert.ok(isDraftConflict("草稿已变化，请刷新后重试"));
+assert.ok(isDraftConflict("草稿已变动，请刷新后重试"));
+assert.ok(!isDraftConflict("计划已超期，请申请补交或修改"));
+assert.equal(await withDraftConflictRefresh(async () => 7, async () => {}, "x"), 7);
+let refreshed = 0;
+await assert.rejects(
+  withDraftConflictRefresh(
+    async () => { throw Error("草稿已变化，请刷新后重试"); },
+    async () => { refreshed++; }, "列表已刷新"),
+  /列表已刷新/);
+assert.equal(refreshed, 1);
+await assert.rejects(
+  withDraftConflictRefresh(
+    async () => { throw Error("草稿已变动，请刷新后重试"); },
+    async () => { throw Error("offline"); }, "列表已刷新"),
+  /列表已刷新/);
+await assert.rejects(
+  withDraftConflictRefresh(
+    async () => { throw Error("没有权限"); },
+    async () => { refreshed++; }, "列表已刷新"),
+  /没有权限/);
+assert.equal(refreshed, 1, "non-conflict errors must not refresh");
+
 console.log("App helpers regression passed");

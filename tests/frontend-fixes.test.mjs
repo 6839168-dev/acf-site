@@ -92,4 +92,32 @@ for (const label of [...grantGroups.map((g) => g.label),
   "管理员", "领导", "员工"])
   assert.ok(Object.hasOwn(messages, label), "indirect uiText label missing: " + label);
 
-console.log("Frontend fixes (plan pagination, password error, factory time, trilingual keys) passed");
+// 5. Plan/report prompt batch: overdue plan badge+note, conflict
+// auto-refresh (shared helper, 4 plan sites), plan edit date range via
+// the shared createDateRange, overdue-save reminder, report next-step
+// error copy, pending-duplicate copy, report delete conflict refresh,
+// and the overdue date-lock explanation.
+assert.match(app, /该计划已超过提交期限，不能直接提交，须申请审批，审批通过后生效。/);
+assert.equal((app.match(/withDraftConflictRefresh\(/g) || []).length, 4,
+  "plan edit/delete/request/submit all refresh on draft conflict");
+assert.match(app, /createDateRange\(\{startLabel:planLabels\[0\],endLabel:planLabels\[1\],\s*startValue:d\.period_start,endValue:d\.period_end/);
+assert.match(app, /item:\{period_start:bounds\.start,period_end:bounds\.end,content:field\.value\.trim\(\)\}/);
+assert.match(app, /isWorkPlanOverdue\(item\.period_start,item\.period_end,today\(\)\)[\s\S]*?该计划已超期，保存后只能申请补交/);
+assert.match(app, /t === "草稿已变动，请刷新后重试"[\s\S]*?请核对后重新提交/);
+assert.match(app, /t === "日期已超出提交期限"[\s\S]*?请改用申请补交/);
+assert.match(app, /pending_employee_date\|plan_requests_one_pending/);
+assert.match(app, /已有待审批申请，请在“我的申请”查看，不要重复提交。/);
+assert.match(app, /\.eq\("change_token", draft\.change_token\)\s*\.select\("id"\)\s*\.maybeSingle\(\)/);
+assert.match(app, /dateLockHint/);
+assert.match(await read("cloud-work.html"), /id="dateLockHint"/);
+for (const key of ["该计划已超过提交期限，不能直接提交，须申请审批，审批通过后生效。",
+  "该计划已超期，保存后只能申请补交，审批通过后生效。确定保存吗？",
+  "草稿已在别处更新，列表已刷新，请核对后重试。",
+  "草稿已在别处更新，列表已刷新，请核对后重新提交。",
+  "该日期已超过提交期限，列表已刷新，请改用申请补交。",
+  "已有待审批申请，请在“我的申请”查看，不要重复提交。",
+  "该草稿已逾期，日期不能修改；保存内容后请申请补交。"])
+  assert.ok(Array.isArray(messages[key]) && messages[key].length === 2
+    && messages[key].every((v) => v.trim()), "missing trilingual entry: " + key);
+
+console.log("Frontend fixes (plan pagination, password error, factory time, trilingual keys, plan/report prompts) passed");
