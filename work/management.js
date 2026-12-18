@@ -51,6 +51,18 @@ export function createReportManagement({
     rename_account: uiText("修改登录账号"),
     reset_password: uiText("重置员工密码"),
     config_update: uiText("修改系统配置"),
+    report_approve: uiText("报表审批通过"),
+    report_return: uiText("报表审批退回"),
+    plan_approve: uiText("计划审批通过"),
+    plan_return: uiText("计划审批退回"),
+    report_remind: uiText("报表催办"),
+    report_remind_cancel: uiText("取消报表催办"),
+    plan_remind: uiText("计划催办"),
+    plan_remind_cancel: uiText("取消计划催办"),
+    arrangement_publish: uiText("发布工作安排"),
+    notice_publish: uiText("发布通知公告"),
+    arrangement_withdraw: uiText("撤销工作安排"),
+    notice_withdraw: uiText("撤销通知公告"),
   };
   const employees = new Map();
   let sequence = 0;
@@ -558,19 +570,29 @@ export function createReportManagement({
         [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? dateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
       ),
     );
-    if (row.employee_name)
+    if (row.employee_name || row.work_date)
       entry.append(
         node(
           "p",
           [row.employee_name, row.work_date && usDate(row.work_date)].filter(Boolean).join(" · "),
         ),
       );
-    if (row.report_count)
+    // Daily operations count differently: publish/withdraw item_count is
+    // the recipient count, report reminders count reminded dates, plan
+    // reminders have no items. Everything else keeps the report counts.
+    const operation = row.operation || "";
+    if (operation.endsWith("_publish") || operation.endsWith("_withdraw"))
+      entry.append(node("small", uiText("接收人：") + (row.item_count ?? 0)));
+    else if (operation === "report_remind" || operation === "report_remind_cancel")
+      entry.append(node("small", row.report_count + uiText("个日期")));
+    else if (row.report_count)
       entry.append(
         node(
           "small",
-          row.operation?.startsWith("plan_")
-            ? row.report_count + uiText("份计划，") + (row.item_count ?? "—") + uiText("项")
+          operation.startsWith("plan_")
+            ? row.item_count
+              ? row.report_count + uiText("份计划，") + row.item_count + uiText("项")
+              : row.report_count + uiText("份计划")
             : row.report_count +
               uiText("份，") +
               (row.item_count ?? "—") +
