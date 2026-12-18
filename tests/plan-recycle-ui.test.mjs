@@ -21,7 +21,7 @@ for (const rpc of ["manageable_plan_versions", "delete_plan_reports",
   "purgeable_plan_recycle_entries"])
   assert.match(management, new RegExp('"' + rpc + '"'), rpc);
 assert.match(management, /from\("plan_recycle_bin"\)/);
-assert.match(management, /add\("计划回收站",planRecycle,"planRecycle"\)/);
+assert.match(management, /add\("计划回收站",guard\(planRecycle\),"planRecycle"\)/);
 assert.match(management, /plan_delete_item: uiText\("删除计划明细"\)/);
 // Plan Excel export entry points fetch every page before building.
 assert.match(app, /db\.rpc\("exportable_plan_versions"/);

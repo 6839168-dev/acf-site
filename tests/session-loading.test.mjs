@@ -17,7 +17,10 @@ assert.ok(app.includes("登录账号已在其他窗口变化"),"User must be tol
 
 // Startup timeout + retry instead of hanging on 加载中.
 assert.ok(app.includes("withTimeout(db.auth.getSession()"),"getSession must time out");
-assert.ok(app.includes("withTimeout(init()"),"init must time out");
+assert.ok(app.includes("withTimeout(initOnce("),"init must time out");
+assert.ok(app.includes("function initOnce"),"init must be single-flight");
+assert.ok(app.includes('addEventListener("storage"'),"cross-tab session change must be watched via storage");
+assert.ok(app.includes("recheckSession"),"focus/visibility session recheck must exist");
 assert.ok(app.includes('retry.textContent=uiText("重试")'),"Startup failure must offer retry");
 assert.ok(ui.includes("export function withTimeout"),"Timeout helper lives in ui.js");
 assert.ok(ui.includes("export function createLoading")&&ui.includes("export function showLoading"),"Loading placeholder is a shared component");

@@ -60,4 +60,12 @@ assert.match(migration,/update acf_private\.operation_grants set granted_by=auth
 assert.doesNotMatch(migration,/备份含已注销登录账号的员工，无法恢复业务数据/);
 assert.match(migration,/kind='business' and missing_users=0/);
 assert.match(app,/将按历史身份恢复业务数据，不会恢复其登录账号/);
+// Management logs narrowed: destructive/grant records are admin-only,
+// daily operations stay visible to leaders and group-1 grantees.
+const logMigration=await read("supabase/migrations/20261218020000_narrow_management_logs.sql");
+assert.match(logMigration,/create or replace function acf_private\.management_log_visible\(operation text\)/);
+assert.match(logMigration,/acf_private\.allowed\('admin'\)/);
+assert.match(logMigration,/\(delete\|purge\|restore\|clear\|expire\|cleanup\|reset\|grant\|revoke\)/);
+assert.match(logMigration,/alter policy management_log_scope on public\.report_management_logs/);
+assert.match(logMigration,/and acf_private\.management_log_visible\(operation\)/);
 console.log("Permission groups, atomic save, purge drafts and retired business restore passed");
