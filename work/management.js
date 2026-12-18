@@ -47,7 +47,7 @@ export function createReportManagement({
     ++sequence;
     const body = node("div");
     showLoading(body,uiText("加载中…"));
-    panel.replaceChildren(node("h3", title), body);
+    panel.replaceChildren(body);
     return body;
   }
   const input = (type, label, value = "") => createInput(type, label, {value, ariaOnly:true});

@@ -204,15 +204,13 @@ const planDraftNotice=document.createElement("p");
 planDraftNotice.className="uiWarning";
 planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
-const personalPlansTitle=document.createElement("h3");
-personalPlansTitle.textContent=({"zh-CN":"我的正式计划",en:"My submitted plans",es:"Mis planes enviados"})[language]||"我的正式计划";
 const queryLabels=({"zh-CN":{month:"按月查看",day:"指定日期",range:"日期范围",start:"开始日期",end:"结束日期",invalid:"请选择有效日期范围（计划查询最多367天）"},en:{month:"By month",day:"Specific date",range:"Date range",start:"Start date",end:"End date",invalid:"Select a valid date range (plans: up to 367 days)"},es:{month:"Por mes",day:"Fecha específica",range:"Intervalo",start:"Fecha de inicio",end:"Fecha de fin",invalid:"Seleccione fechas válidas (planes: hasta 367 días)"}})[language];
 function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
 const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
 const personalPlanList=document.createElement("div");
 const personalPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
 const personalPlanExport=personalPlanActions.download,personalPlanShare=personalPlanActions.share;
-personalPlans.append(personalPlansTitle,personalPlanQuery.root,personalPlanActions.root,personalPlanList);
+personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
@@ -831,7 +829,7 @@ for(const kind of Object.keys(publicationKinds)){
  const state=publicationState[kind]={seq:0,dirty:false,editor:null,candidates:[],
   unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
   managedBox:node("div"),readBox:node("div")};
- section.append(node("h3",config.title()),state.unreadBox,state.editorBox,
+ section.append(state.unreadBox,state.editorBox,
   state.draftBox,state.managedBox,state.readBox);
  $("preferences").before(section);
  $(config.tab).onclick=safe(async()=>{
@@ -2959,7 +2957,7 @@ async function applications(review, filter = "", requestId = null, business = "w
   const current = () => seq === applicationRenderSeq && me?.id === owner && activeRecordAction === (review ? "approval" : "applications");
   if (!current()) return;
   for (const p of people) names[p.id] = p.display_name;
-  panel.replaceChildren(node("h3", review ? uiText("报表审批") : uiText("我的申请")));
+  panel.replaceChildren();
   const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
   businessSwitch.select(business);panel.append(businessSwitch.root);
   if (!review) {
@@ -3187,7 +3185,7 @@ async function sentTasks(business="work") {
     onSelect:safe(async key=>{if(key!==business)await sentTasks(key);})
   });
   businessSwitch.select(business);
-  panel.replaceChildren(node("h3",uiText("催办记录")),businessSwitch.root);
+  panel.replaceChildren(businessSwitch.root);
   for(const p of await loadEmployeeNames())names[p.id]=p.display_name;
   if(!visible())return;
 
@@ -3242,7 +3240,7 @@ async function editDelegations(destination) {
   const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
   const byId=new Map(people.map(p=>[p.id,p]));
   const names=new Map(people.map(p=>[p.id,p.display_name]));
-  panel.replaceChildren(node("h3",uiText("授权员工")));
+  panel.replaceChildren();
   function field(label,choices){
     const select=createSelect(null,[[ "","—"],...choices],{ariaOnly:true});
     panel.append(createField(label,select));return select;
