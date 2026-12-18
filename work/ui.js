@@ -178,8 +178,9 @@ export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
 }
 // Shared one-row action dropdown: collapsed it shows the first item (or the
 // selected one) without expanding any content; choosing an item reports it
-// through onSelect and the caller opens that content. A positive count is
-// rendered after the title in red, which a native <select> cannot do.
+// through onSelect and the caller opens that content. A count is always
+// rendered after the title (red when positive, plain at zero), which a
+// native <select> cannot do.
 export function createActionDropdown(items,{label,onSelect,formatCount=count=>"（"+count+"）"}={}){
   const root=document.createElement("div");root.className="uiActionDropdown";
   const button=styleButton(document.createElement("button"),"secondary");
@@ -195,7 +196,7 @@ export function createActionDropdown(items,{label,onSelect,formatCount=count=>"�
   const entries=new Map();let selectedKey="",displayedKey=items[0]?.key??"";
   const renderCaption=(target,item)=>{
     target.replaceChildren(node("span",item?.title??""));
-    if(item?.count>0){const count=node("span",formatCount(item.count));count.className="uiActionCount";target.append(count);}
+    if(item&&"count" in item){const count=node("span",formatCount(item.count));if(item.count>0)count.className="uiActionCount";target.append(count);}
   };
   const renderButton=()=>renderCaption(caption,entries.get(displayedKey)?.item);
   const close=()=>{menu.hidden=true;button.setAttribute("aria-expanded","false");};

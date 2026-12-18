@@ -1001,7 +1001,7 @@ function check(r) {
 }
 function safe(fn) {
   return async (e) => {
-    e?.preventDefault();
+    if (typeof e?.preventDefault === "function") e.preventDefault();
     try {
       await fn(e);
     } catch (err) {
