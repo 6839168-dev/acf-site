@@ -161,23 +161,19 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
     await tick();
     return text;
   };
-  const assertCleanPage=(pressed)=>{
+  const assertCleanPage=()=>{
     assert.equal(walk(panel).filter(el=>el.tagName==="H3").length,0,
       "management panel must not render a section h3");
     assert.equal(panel.querySelectorAll(".uiLoading").length,0,
       "loading placeholder must clear on a finished page");
-    const nav=buttons("正式报表")[0].parentElement;
-    assert.deepEqual([...nav.children].map(b=>b.textContent),
-      ["正式报表","计划管理","操作日志","报表回收站","计划回收站"],
-      "admin toolbar labels/order");
-    assert.deepEqual([...nav.children]
-      .filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>b.textContent),
-      [pressed],"toolbar selected key");
+    for(const label of ["正式报表","计划管理","操作日志","报表回收站","计划回收站"])
+      assert.equal(buttons(label).length,0,
+        "inner toolbar entry must be gone: "+label);
   };
 
   // Report list -> delete one row (summary copy + RPC params).
   await mgmt.open();
-  assertCleanPage("正式报表");
+  assertCleanPage();
   assert.ok(panel.textContent.includes("小李 · 12/10/2026"));
   assert.ok(panel.textContent.includes("2项，3.5小时"));
   assert.deepEqual(calls.find(c=>c[0]==="manageable_work_reports").slice(2),
@@ -197,7 +193,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
 
   // Plan list -> delete one row.
   await mgmt.openPlans();
-  assertCleanPage("计划管理");
+  assertCleanPage();
   assert.ok(panel.textContent.includes("小李 · 2026-12-07~2026-12-13"));
   assert.ok(panel.textContent.includes("2项"));
   assert.deepEqual(calls.find(c=>c[0]==="manageable_plan_versions")[5].slice(-2),
@@ -216,7 +212,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
 
   // Report bin -> reconcile (existing item disabled) -> restore -> purge.
   await mgmt.recycle();
-  assertCleanPage("报表回收站");
+  assertCleanPage();
   assert.ok(panel.textContent.includes("Boss 删除于 "));
   assert.ok(panel.textContent.includes("删除原因：误报"));
   await buttons("核对冲突")[0].onclick();await tick();
@@ -240,7 +236,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
 
   // Plan bin -> reconcile -> restore; plan purge panel renders its card.
   await mgmt.planRecycle();
-  assertCleanPage("计划回收站");
+  assertCleanPage();
   assert.ok(panel.textContent.includes("已删除员工 删除于 "));
   await buttons("核对冲突")[0].onclick();await tick();
   assert.deepEqual(calls.find(c=>c[0]==="restore_current_plan"),
@@ -271,7 +267,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
   assert.equal(calls.filter(c=>c[0]==="delete_work_reports").at(-1)[1].scope_action,
     "scope");
 
-  // Non-admin with purge permission: purge panels join the toolbar, the
+  // Non-admin with purge permission: purge panels open directly, the
   // own row is excluded from list queries, and purging returns to the
   // purge panel instead of the recycle bin.
   const leader=createReportManagement({
@@ -286,17 +282,10 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
     notify:m=>notices.push(m),onReset:()=>{},onChanged:async()=>{changed++;},
   });
   await leader.open();
-  const leaderNav=buttons("正式报表")[0].parentElement;
-  assert.deepEqual([...leaderNav.children].map(b=>b.textContent),
-    ["正式报表","计划管理","操作日志","报表永久删除","计划永久删除","报表回收站","计划回收站"],
-    "non-admin purge toolbar entries");
   assert.ok(calls.filter(c=>c[0]==="manageable_work_reports").at(-1)[5]
     .some(([m,col,val])=>m==="neq"&&col==="user_id"&&val==="u9"),
     "non-admin list excludes own rows");
   await leader.purgePanel();
-  assert.deepEqual([...buttons("正式报表")[0].parentElement.children]
-    .filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>b.textContent),
-    ["报表永久删除"],"purge toolbar key");
   const purgeFetches=()=>calls.filter(
     c=>c[0]==="purgeable_recycle_entries"&&c[2]==="range").length;
   const before=purgeFetches();
@@ -310,4 +299,4 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
     "non-admin purge returns to the purge panel");
   assert.ok(changed>=5,"onChanged after each mutation");
 }
-console.log("Management toolbar mount, repeat-select, loading clear, report/plan flows and batch guards passed");
+console.log("Segmented mount, no inner toolbar,, repeat-select, loading clear, report/plan flows and batch guards passed");

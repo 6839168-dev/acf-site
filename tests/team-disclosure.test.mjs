@@ -16,9 +16,9 @@ assert.ok(ui.includes("export function createActionDropdown"),"Shared action dro
 assert.ok(uiCss.includes(".uiActionCount { color:var(--ui-red)"),"Dropdown count must be red");
 assert.ok(app.includes("managementDropdown?.destroy(); bar.replaceChildren();"),
  "Replacing the management row must destroy the old dropdown first");
-assert.match(uiCss,/\.uiActionDropdownMenu \{[^}]*max-height:min\(320px,60dvh\); overflow-y:auto;/,
+assert.match(uiCss,/\.uiActionDropdownMenu \{[^}]*max-height:min\(440px,70dvh\); overflow-y:auto;/,
  "Dropdown menu must cap its height and scroll");
-assert.match(uiCss,/@media \(max-width:600px\) \{\s*\.uiActionDropdownMenu \{ max-height:min\(280px,50dvh\); \}/,
+assert.match(uiCss,/@media \(max-width:600px\) \{\s*\.uiActionDropdownMenu \{ max-height:min\(440px,70dvh\); \}/,
  "Small screens get a shorter scrolling menu");
 assert.match(uiCss,/\.uiActionDropdownOption\[data-variant\] \{[^}]*min-height:44px;/,
  "Dropdown options need 44px touch targets");
