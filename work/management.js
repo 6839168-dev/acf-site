@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createSegmentedNav, createCheckboxList } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, createSegmentedNav, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 import { usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
@@ -46,6 +46,7 @@ export function createReportManagement({
   function section(title) {
     ++sequence;
     const body = node("div");
+    showLoading(body,uiText("加载中…"));
     panel.replaceChildren(node("h3", title), body);
     return body;
   }
@@ -186,7 +187,7 @@ export function createReportManagement({
       month.hidden = mode.value !== "month";
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
-      results.replaceChildren(createEmpty(uiText("加载中…")));
+      showLoading(results,uiText("加载中…"));
       let query = db
         .rpc("manageable_work_reports")
         .select("*")
@@ -468,7 +469,7 @@ export function createReportManagement({
       month.hidden = mode.value !== "month";
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
-      results.replaceChildren(createEmpty(uiText("加载中…")));
+      showLoading(results,uiText("加载中…"));
       let query = db
         .rpc("manageable_plan_versions")
         .select("*")

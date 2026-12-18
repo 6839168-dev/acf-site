@@ -224,6 +224,21 @@ export function createEmpty(text){
   p.className="uiEmpty";p.textContent=text;
   return p;
 }
+// Shared loading placeholder: every async panel shows this instead of a
+// blank area while its first request is in flight.
+export function createLoading(text){
+  const p=createEmpty(text);
+  p.classList.add("uiLoading");p.setAttribute("role","status");p.setAttribute("aria-busy","true");
+  return p;
+}
+export function showLoading(container,text){container.replaceChildren(createLoading(text));}
+// Reject instead of hanging forever when a request never settles.
+export function withTimeout(promise,ms,message){
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error(message)),ms);
+  })]).finally(()=>clearTimeout(timer));
+}
 // Download/share Excel button pair; callers own the export handlers.
 export function createExportActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
   const root=document.createElement("div");

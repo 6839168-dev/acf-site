@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -219,7 +219,7 @@ const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Repo
 $("recordsTab").textContent=personalWords[0];
 const personalSwitch=createBusinessSwitch({workLabel:personalWords[1],planLabel:personalWords[2],label:personalWords[0],onSelect:key=>{if(key==="work")$("recordsTab").click();}});
 personalSwitch.root.hidden=true;
-$("records").before(personalSwitch.root);
+$("entry").before(personalSwitch.root);
 personalSwitch.buttons.get("work").id="workRecordsSwitch";
 const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
@@ -228,6 +228,7 @@ async function refreshPersonalPlans(){
  const seq=++personalPlanSeq,owner=me?.id;
  const bounds=personalPlanQuery.read();if(!bounds){personalPlanList.replaceChildren();return;}
  const {start:from,end:to}=bounds;
+ showLoading(personalPlanList,uiText("加载中…"));
  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to}));
  if(seq!==personalPlanSeq||me?.id!==owner)return;
  personalPlanList.replaceChildren();
@@ -406,7 +407,7 @@ function renderPlanComparison(request){
 }
 const teamSwitch=createBusinessSwitch({workLabel:planWord("工作报表","Work reports","Informes de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:planWord("团队报表","Team reports","Informes del equipo"),onSelect:key=>{if(key==="work")$("teamTab").click();}});
 teamSwitch.root.hidden=true;
-$("records").before(teamSwitch.root);
+$("entry").before(teamSwitch.root);
 teamSwitch.buttons.get("work").id="teamWorkSwitch";
 const teamPlanTab=teamSwitch.buttons.get("plan");
 teamPlanTab.id="teamPlanTab";teamPlanTab.hidden=true;
@@ -432,7 +433,7 @@ async function refreshTeamPlans(append=false){
  const {start:from,end:to}=bounds;
  const offset=append?teamPlanOffset:0;
  teamPlanMore.hidden=true;
- if(!append)teamPlanList.replaceChildren();
+ if(!append)showLoading(teamPlanList,uiText("加载中…"));
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
  if(seq!==teamPlanSeq||me?.id!==owner)return;
  if(!offset&&!versions.length)teamPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");
@@ -625,6 +626,7 @@ async function refreshPublications(kind){
  const state=publicationState[kind],owner=me?.id;
  if(!owner||$(publicationKinds[kind].tab).hidden)return;
  const seq=++state.seq;
+ if(!state.unreadBox.children.length)showLoading(state.unreadBox,uiText("加载中…"));
  const canPublish=teamPermission(publicationKinds[kind].capability);
  const [mine,drafts,managed,candidates]=await Promise.all([
   db.rpc("my_publications",{kind}).then(check),
@@ -1085,6 +1087,7 @@ function view(id, refresh = true) {
   personalSwitch.select(id==="personalPlans"?"plan":"work");
   teamSwitch.root.hidden = !(id==="teamPlans" || (id==="records"&&team)) || teamPlanTab.hidden;
   teamSwitch.select(id==="teamPlans"?"plan":"work");
+  $("recordActionGroup").hidden = id!=="records";
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
   mainNav.select(active);
   if (id === "entry" && refresh) refreshDaily();
@@ -1371,7 +1374,7 @@ async function loadTeamPage(seq,from,to,employeeNames) {
   const owner=me.id;
   const current=()=>seq===loadSeq&&me?.id===owner&&team&&!$("records").hidden&&!$("recordList").hidden;
   $("export").disabled=$("shareReport").disabled=true;
-  $("items").textContent=uiText("加载中…");
+  showLoading($("items"),uiText("加载中…"));
   $("total").textContent="";
   rows=[];teamPage=null;syncReportMore();
   const [people,page]=await Promise.all([
@@ -1439,7 +1442,7 @@ async function load(employeeNames=null) {
   if (!isTeam) q = q.eq("user_id", me.id);
   else if ($("teamEmployeeFilter")?.value) q = q.eq("user_id", $("teamEmployeeFilter").value);
   $("export").disabled = $("shareReport").disabled = true;
-  $("items").textContent = uiText("加载中…");
+  showLoading($("items"),uiText("加载中…"));
   $("total").textContent = "";
   rows = [];
   try {
@@ -2093,7 +2096,7 @@ async function loadEmployeesOnDemand(){
   const owner=me.id;
   if(employeeLoadPromise&&employeeLoadOwner===owner)return employeeLoadPromise;
   const panel=$(me.is_admin?"users":"scopedEmployees");
-  panel.textContent=uiText("加载中…");panel.setAttribute("aria-busy","true");
+  showLoading(panel,uiText("加载中…"));panel.setAttribute("aria-busy","true");
   employeeLoadOwner=owner;
   const task=loadEmployeeManagementContent();
   employeeLoadPromise=task;
@@ -2600,7 +2603,7 @@ async function refreshDaily() {
   const seq = ++dailySeq;
   eligibleDrafts = [];
   $("submitReports").disabled = true;
-  $("dailyItems").textContent = uiText("加载中…");
+  showLoading($("dailyItems"),uiText("加载中…"));
   try {
     const list = await fetchDrafts();
     if (seq !== dailySeq) return;
@@ -2929,6 +2932,7 @@ async function applications(review, filter = "", requestId = null, business = "w
   const owner = me.id;
   setRecordAction(review ? "approval" : "applications");
   const panel = $("workflowPanel");
+  showLoading(panel,uiText("加载中…"));
   let query = db
     .from("report_requests")
     .select("*")
@@ -3168,6 +3172,7 @@ async function sentTasks(business="work") {
   const seq=++sentTaskSeq,owner=me.id,isPlan=business==="plan";
   // This can also be reached as the only available management entry.
   const panel=$("workflowPanel");
+  showLoading(panel,uiText("加载中…"));
   const actionAtOpen=activeRecordAction;
   const visible=()=>seq===sentTaskSeq&&me?.id===owner&&activeRecordAction===actionAtOpen&&!panel.hidden;
   const businessSwitch=createBusinessSwitch({
@@ -3228,6 +3233,7 @@ async function sentTasks(business="work") {
 async function editDelegations(destination) {
   const panel=destination instanceof HTMLElement?destination:$("workflowPanel");
   if(!me.is_admin) return;
+  showLoading(panel,uiText("加载中…"));
   const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
   const byId=new Map(people.map(p=>[p.id,p]));
   const names=new Map(people.map(p=>[p.id,p.display_name]));
@@ -3284,6 +3290,7 @@ async function editDelegations(destination) {
 }
 async function assignTasks(business="work") {
   if(!me||!teamPermission("can_assign_tasks"))return;
+  showLoading($("workflowPanel"),uiText("加载中…"));
   const owner=me.id;
   const people=[];
   for(let start=0;;start+=500){
@@ -3374,39 +3381,24 @@ async function assignTasks(business="work") {
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
 let activeRecordAction = "", recordNav = null;
-// The disclosure is only useful when it holds an action other than the team
-// reports button, which just points at the page already being shown.
+// Management actions live in a second navigation row under the main nav,
+// never inside the report list. The row hides when it would hold only the
+// team-reports button, which just points at the page already being shown.
 function hasTeamDisclosureActions(actionKeys) {
   return actionKeys.some(key => key !== "team");
 }
-function setTeamDisclosure(expanded) {
-  const toggle = $("teamActionToggle"), group = $("recordActionGroup"), bar = $("recordActions");
-  const useful = team && hasTeamDisclosureActions([...bar.querySelectorAll("[data-record-action]")].map(button => button.dataset.recordAction));
-  // Hiding the toggle also hides its approval badge, so only hide it when no
-  // other action (approval included) exists; never touch the badge itself.
-  toggle.hidden = !useful;
-  group.classList.toggle("uiDisclosure", team);
-  if (!team) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); bar.hidden = false; return; }
-  if (!useful) { group.classList.remove("expanded"); toggle.setAttribute("aria-expanded","false"); bar.hidden = true; return; }
-  setDisclosure(toggle, bar, expanded);
+function syncRecordActionBar() {
+  const bar = $("recordActions");
+  const keys = [...bar.querySelectorAll("[data-record-action]")].map(button => button.dataset.recordAction);
+  bar.hidden = team ? !hasTeamDisclosureActions(keys) : !keys.length;
 }
-$("teamActionToggle").onclick = safe(async () => {
-  const expanded = $("teamActionToggle").getAttribute("aria-expanded") === "true";
-  if (!expanded) { setTeamDisclosure(true); return; }
-  const form = $("workflowPanel").querySelector(".requestForm");
-  if (form?.canLeave && !(await form.canLeave())) return;
-  if (!teamPermission("can_view_team_reports")) return;
-  if (activeRecordAction) await openRecords(true);
-  else setTeamDisclosure(false);
-});
 function setRecordAction(key) {
   activeRecordAction = key;
   recordNav=createSegmentedNav(
     [...$("recordActions").querySelectorAll("[data-record-action]")]
      .map(button=>({key:button.dataset.recordAction,button})),
     {root:$("recordActions"),className:""});
-  if (team) { if (key) setTeamDisclosure(true); }
-  else $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
+  $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
   recordNav?.select(key);
   for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
     button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
@@ -3441,13 +3433,12 @@ function recordAction(key, label, handler) {
 async function showRecordActions() {
   const bar = $("recordActions");
   bar.replaceChildren();
-  $("teamActionCount").hidden = true;
-  // Sync the disclosure only after the actions exist, on every exit below, so
-  // a view-only employee does not get an empty "管理功能" disclosure.
+  // Sync the action row only after the actions exist, on every exit below, so
+  // a view-only employee does not get an empty management row.
   if (!team) {
     if (me.active) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
     bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
-    setTeamDisclosure(false);
+    syncRecordActionBar();
     return;
   }
   if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
@@ -3462,17 +3453,16 @@ async function showRecordActions() {
   if (!teamPermission("can_approve_reports")) {
     if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
     if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
-    setTeamDisclosure(!teamPermission("can_view_team_reports"));
+    syncRecordActionBar();
     return;
   }
   bar.append(recordAction("approval", uiText("报表审批（") + (approvalOwner === me.id ? approvalCount : 0) + "）", () => {
     showApprovalPanel();
     return applications(true);
   }));
-  $("teamActionCount").hidden = !(approvalOwner === me.id && approvalCount);
   if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
   if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
-  setTeamDisclosure(!teamPermission("can_view_team_reports"));
+  syncRecordActionBar();
   await refreshApprovalNotice();
 }
 function showApprovalPanel() {
@@ -3494,7 +3484,7 @@ let approvalRefresh = 0, approvalCount = 0, approvalOwner = null;
 async function refreshApprovalNotice() {
   const serial = ++approvalRefresh;
   const panel = $("approvalNotice");
-  if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; $("teamActionCount").hidden = true; return; }
+  if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; return; }
   const owner = me.id;
   let query = db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
   if (!(systemOwner || me.is_admin)) query=query.neq("user_id",me.id);
@@ -3510,8 +3500,6 @@ async function refreshApprovalNotice() {
   approvalOwner = owner; approvalCount = total;
   panel.hidden = !total;
   $("approvalCount").textContent = total || "";
-  $("teamActionCount").textContent = total || "";
-  $("teamActionCount").hidden = !team || !total;
   const approval = $("recordActions").querySelector('[data-record-action="approval"]');
   if (team && approval) approval.textContent = uiText("报表审批（") + total + "）";
 }
@@ -3790,12 +3778,38 @@ setInterval(() => {
   entryCalendarDay = day;
   refreshVisibleReports().catch((error) => msg(translateError(error.message)));
 }, 30000);
-db.auth.getSession().then(async result => {
-  if(result.error)throw result.error;
-  if(result.data.session)await init();
-  if($("app").hidden)$("login").hidden=false;
-}).catch(error=>{$("login").hidden=false;msg(translateError(error.message));})
-.finally(()=>{$("startupStatus").hidden=true;});
+// Same-browser windows share one session: if another window signs in as a
+// different account, this page must not keep acting under the new identity
+// while showing the old one. Prompt, then refresh into the current account.
+let sessionChangePrompted=false;
+db.auth.onAuthStateChange((event,session)=>{
+  if(!me||sessionChangePrompted)return;
+  const changed=session?.user?.id&&session.user.id!==me.id;
+  const signedOut=event==="SIGNED_OUT"&&!session;
+  if(!changed&&!signedOut)return;
+  sessionChangePrompted=true;
+  messageDialog(uiText("登录账号已变化"),uiText("登录账号已在其他窗口变化，页面将刷新以显示当前账号。"),
+    {confirmLabel:uiText("确认"),closeLabel:uiText("关闭")}).then(()=>location.reload());
+});
+async function startup(){
+  const status=$("startupStatus");
+  status.hidden=false;status.textContent=uiText("加载中…");
+  try{
+    const result=await withTimeout(db.auth.getSession(),15000,uiText("加载超时，请检查网络后重试"));
+    if(result.error)throw result.error;
+    if(result.data.session)await withTimeout(init(),20000,uiText("加载超时，请检查网络后重试"));
+    if($("app").hidden)$("login").hidden=false;
+    status.hidden=true;
+  }catch(error){
+    if(!$("app").hidden){status.hidden=true;return;}
+    $("login").hidden=false;
+    status.replaceChildren(document.createTextNode(translateError(error.message)+" "));
+    const retry=document.createElement("button");
+    retry.type="button";retry.textContent=uiText("重试");retry.onclick=()=>startup();
+    status.append(retry);status.hidden=false;
+  }
+}
+startup();
 
 let hasTypedInput = false;
 document.addEventListener("input", event => {

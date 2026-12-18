@@ -170,6 +170,7 @@ function sheetMaker(sheets) {
           merges.map((x) => '<mergeCell ref="' + x + '"/>').join("") +
           "</mergeCells>"
         : "") +
+      '<printOptions horizontalCentered="1"/>' +
       '<pageMargins left="' + m.left + '" right="' + m.right + '" top="' + m.top +
       '" bottom="' + m.bottom + '" header="0.1" footer="0.1"/>' +
       '<pageSetup paperSize="1" orientation="' + setup.orientation + '"' +
