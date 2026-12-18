@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -1077,7 +1077,7 @@ window.addEventListener("beforeunload",event=>{
 const mainNav=createSegmentedNav(
   [["entry","entryTab"],["records","recordsTab"],["team","teamTab"],["arrangements","arrangementsTab"],["notices","noticesTab"],["admin","adminTab"]]
    .map(([key,id])=>({key,button:$(id)})),
-  {root:document.querySelector("nav"),className:""});
+  {root:document.querySelector("nav"),className:"",level:"primary"});
 function view(id, refresh = true) {
   for (const k of ["entry", "records", "planEntry", "personalPlans", "teamPlans", "arrangements", "notices", "admin", "preferences"])
     $(k).hidden = k !== id;
@@ -2311,7 +2311,12 @@ async function loadEmployeeManagementContent(){
   }
   showNextEmployees();
 }
-$("adminTab").onclick = safe(loadAdmin);
+$("adminTab").onclick = safe(async () => {
+  const form = $("workflowPanel").querySelector(".requestForm");
+  if (form?.canLeave && !(await form.canLeave())) return;
+  closeRecordAction();
+  await loadAdmin();
+});
 async function renameLogin(id, initial, refresh) {
   const entered = await askInput(uiText("修改登录账号"), initial);
   if (entered === null) return;
@@ -3380,30 +3385,33 @@ async function assignTasks(business="work") {
   }
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
-let activeRecordAction = "", recordNav = null;
-// Personal actions (修改与补交/我的申请) sit under the main nav on 我的记录;
-// management actions (催办/审批/回收站/日志/报表管理…) live at the top of
-// the 管理 area. The report page itself keeps only the work/plan switch,
-// filters and export — no duplicate 团队报表 button.
+let activeRecordAction = "", recordNav = null, managementDropdown = null, recordActionItems = [];
+// Personal actions (修改与补交/我的申请) sit under the main nav on 我的记录
+// as buttons. Management actions live at the top of the 管理 area in one
+// dropdown row: collapsed it shows the first item （报表审批， with its pending
+// count in red) and no content; choosing an item opens that content below.
+// The report page itself keeps only the work/plan switch, filters and export.
 function placeRecordActions(management) {
   const group = $("recordActionGroup");
   if (management) $("admin").prepend(group);
   else document.querySelector("nav").after(group);
 }
 function syncRecordActionBar() {
-  const bar = $("recordActions");
-  bar.hidden = !bar.querySelectorAll("[data-record-action]").length;
+  $("recordActions").hidden = !recordActionItems.length;
 }
 function setRecordAction(key) {
   activeRecordAction = key;
-  recordNav=createSegmentedNav(
-    [...$("recordActions").querySelectorAll("[data-record-action]")]
-     .map(button=>({key:button.dataset.recordAction,button})),
-    {root:$("recordActions"),className:""});
   $("recordActionGroup").classList.toggle("expanded", Boolean(key));
-  recordNav?.select(key);
-  for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
-    button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
+  managementDropdown?.select(key);
+  if (!managementDropdown) {
+    recordNav=createSegmentedNav(
+      [...$("recordActions").querySelectorAll("[data-record-action]")]
+       .map(button=>({key:button.dataset.recordAction,button})),
+      {root:$("recordActions"),className:""});
+    recordNav.select(key);
+    for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
+      button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
+  }
 }
 function closeRecordAction() {
   applicationRenderSeq++;
@@ -3413,56 +3421,72 @@ function closeRecordAction() {
   $("recordList").hidden = false;
   setRecordAction("");
 }
-function recordAction(key, label, handler) {
-  const button = action(label, async () => {
-    const form = $("workflowPanel").querySelector(".requestForm");
-    if (form?.canLeave && !(await form.canLeave())) return;
-    if (activeRecordAction === key) { closeRecordAction(); return; }
-    closeRecordAction();
-    setRecordAction(key);
-    try { await handler(); }
-    catch (error) { closeRecordAction(); throw error; }
-  });
+async function runRecordAction(item) {
+  const form = $("workflowPanel").querySelector(".requestForm");
+  if (form?.canLeave && !(await form.canLeave())) return;
+  if (activeRecordAction === item.key) { closeRecordAction(); return; }
+  closeRecordAction();
+  setRecordAction(item.key);
+  try { await item.handler(); }
+  catch (error) { closeRecordAction(); throw error; }
+}
+function recordAction(item) {
+  const button = action(item.title, () => runRecordAction(item));
   styleButton(button, "navigation");
-  button.dataset.recordAction = key;
-  button.setAttribute("aria-pressed", String(activeRecordAction === key));
-  button.setAttribute("aria-expanded", String(activeRecordAction === key));
+  button.dataset.recordAction = item.key;
+  button.setAttribute("aria-pressed", String(activeRecordAction === item.key));
+  button.setAttribute("aria-expanded", String(activeRecordAction === item.key));
   return button;
 }
 async function showRecordActions() {
   const bar = $("recordActions");
   bar.replaceChildren();
+  managementDropdown = null;
+  recordActionItems = [];
   // Sync the action row only after the actions exist, on every exit below, so
   // a view-only employee does not get an empty management row.
   placeRecordActions(team);
   if (!team) {
-    if (me.active) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
-    bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
+    if (me.active) recordActionItems.push({key:"revision",title:uiText("修改与补交"),handler:selectRequestDate});
+    recordActionItems.push({key:"applications",title:uiText("我的申请"),handler:() => applications(false)});
+    bar.append(...recordActionItems.map(recordAction));
     syncRecordActionBar();
+    setRecordAction(recordActionItems.some(item=>item.key===activeRecordAction) ? activeRecordAction : "");
     return;
   }
-  if (me.is_admin) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
-  if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
-  if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("报表回收站"),()=>openManagement("recycle")));
-  if (teamPermission("can_restore_reports")) bar.append(recordAction("planRecycle", uiText("计划回收站"),()=>openManagement("planRecycle")));
-  if (teamPermission("can_read_logs")) bar.append(recordAction("logs", uiText("操作日志"),()=>openManagement("logs")));
-  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("purgePanel", uiText("报表永久删除"),()=>openManagement("purgePanel")));
-  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) bar.append(recordAction("planPurgePanel", uiText("计划永久删除"),()=>openManagement("planPurgePanel")));
-  const manage = teamPermission("can_manage_reports");
-  if (!teamPermission("can_approve_reports")) {
-    if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
-    if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
-    syncRecordActionBar();
-    return;
+  // 报表审批 first: it is the collapsed dropdown's displayed item.
+  if (teamPermission("can_approve_reports")) recordActionItems.push({
+    key:"approval", title:uiText("报表审批"),
+    count:approvalOwner === me.id ? approvalCount : 0,
+    handler:() => { showApprovalPanel(); return applications(true); }});
+  if (teamPermission("can_assign_tasks")) recordActionItems.push(
+    {key:"assign",title:uiText("报表催办"),handler:assignTasks},
+    {key:"sent",title:uiText("催办记录"),handler:sentTasks});
+  if (me.is_admin) recordActionItems.push({key:"delegations",title:uiText("授权员工"),handler:editDelegations});
+  if (teamPermission("can_restore_reports")) recordActionItems.push(
+    {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
+    {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")});
+  if (teamPermission("can_read_logs")) recordActionItems.push(
+    {key:"logs",title:uiText("操作日志"),handler:()=>openManagement("logs")});
+  if (teamPermission("can_manage_reports")) recordActionItems.push(
+    {key:"open",title:uiText("报表管理"),handler:() => openManagement("open")},
+    {key:"openPlans",title:uiText("计划管理"),handler:() => openManagement("openPlans")});
+  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) recordActionItems.push(
+    {key:"purgePanel",title:uiText("报表永久删除"),handler:()=>openManagement("purgePanel")},
+    {key:"planPurgePanel",title:uiText("计划永久删除"),handler:()=>openManagement("planPurgePanel")});
+  if (recordActionItems.length) {
+    managementDropdown = createActionDropdown(recordActionItems, {
+      label:uiText("选择管理功能"),
+      formatCount:count => uiText("（") + count + uiText("）"),
+      onSelect:safe(key => {
+        const item = recordActionItems.find(entry=>entry.key===key);
+        if (item) return runRecordAction(item);
+      })});
+    bar.append(managementDropdown.root);
   }
-  bar.append(recordAction("approval", uiText("报表审批（") + (approvalOwner === me.id ? approvalCount : 0) + "）", () => {
-    showApprovalPanel();
-    return applications(true);
-  }));
-  if (manage) bar.append(recordAction("open", uiText("报表管理"), () => openManagement("open")));
-  if (manage) bar.append(recordAction("openPlans", uiText("计划管理"), () => openManagement("openPlans")));
   syncRecordActionBar();
-  await refreshApprovalNotice();
+  setRecordAction(recordActionItems.some(item=>item.key===activeRecordAction) ? activeRecordAction : "");
+  if (teamPermission("can_approve_reports")) await refreshApprovalNotice();
 }
 function showApprovalPanel() {
   $("managementPanel").hidden = true;
@@ -3499,8 +3523,7 @@ async function refreshApprovalNotice() {
   approvalOwner = owner; approvalCount = total;
   panel.hidden = !total;
   $("approvalCount").textContent = total || "";
-  const approval = $("recordActions").querySelector('[data-record-action="approval"]');
-  if (team && approval) approval.textContent = uiText("报表审批（") + total + "）";
+  if (team) managementDropdown?.update("approval",{count:total});
 }
 $("approvalNotice").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");

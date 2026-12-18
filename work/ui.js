@@ -151,9 +151,13 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
 }
 
 // Shared segmented navigation: aria-pressed selection, caller owns guards.
-export function createSegmentedNav(items,{label,onSelect,root,className="managementNav"}={}){
+// Level "primary" is the top navigation (blue selected fill); every
+// second-level switch uses the light segmented track so the two rows never
+// read as one block of blue. Default is secondary: only the main nav opts in.
+export function createSegmentedNav(items,{label,onSelect,root,className="managementNav",level="secondary"}={}){
   root=root||document.createElement("div");
   if(className)root.classList.add(...className.split(" "));
+  root.classList.add(level==="primary"?"uiNavPrimary":"uiSegmented");
   if(label){root.setAttribute("role","group");root.setAttribute("aria-label",label);}
   const buttons=new Map();
   for(const {key,title,button:existing,hidden=false} of items){
@@ -172,6 +176,67 @@ export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
   nav.select("work");
   return nav;
 }
+// Shared one-row action dropdown: collapsed it shows the first item (or the
+// selected one) without expanding any content; choosing an item reports it
+// through onSelect and the caller opens that content. A positive count is
+// rendered after the title in red, which a native <select> cannot do.
+export function createActionDropdown(items,{label,onSelect,formatCount=count=>"（"+count+"）"}={}){
+  const root=document.createElement("div");root.className="uiActionDropdown";
+  const button=styleButton(document.createElement("button"),"secondary");
+  button.type="button";button.className="uiActionDropdownButton";
+  button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
+  if(label)button.setAttribute("aria-label",label);
+  const caption=document.createElement("span");caption.className="uiActionDropdownCaption";
+  const chevron=document.createElement("span");chevron.className="uiActionDropdownChevron";
+  chevron.setAttribute("aria-hidden","true");chevron.textContent="▾";
+  button.append(caption,chevron);
+  const menu=document.createElement("div");menu.className="uiActionDropdownMenu";
+  menu.setAttribute("role","listbox");if(label)menu.setAttribute("aria-label",label);menu.hidden=true;
+  const entries=new Map();let selectedKey="",displayedKey=items[0]?.key??"";
+  const renderCaption=(target,item)=>{
+    target.replaceChildren(node("span",item?.title??""));
+    if(item?.count>0){const count=node("span",formatCount(item.count));count.className="uiActionCount";target.append(count);}
+  };
+  const renderButton=()=>renderCaption(caption,entries.get(displayedKey)?.item);
+  const close=()=>{menu.hidden=true;button.setAttribute("aria-expanded","false");};
+  const open=()=>{menu.hidden=false;button.setAttribute("aria-expanded","true");};
+  for(const item of items){
+    const option=styleButton(document.createElement("button"),"secondary");
+    option.type="button";option.className="uiActionDropdownOption";
+    option.setAttribute("role","option");option.setAttribute("aria-selected","false");
+    option.dataset.actionKey=item.key;renderCaption(option,item);
+    option.onclick=()=>{close();onSelect?.(item.key);};
+    entries.set(item.key,{item,option});menu.append(option);
+  }
+  const select=key=>{
+    selectedKey=entries.has(key)?key:"";
+    displayedKey=selectedKey||items[0]?.key||"";
+    for(const [value,{option}] of entries)option.setAttribute("aria-selected",String(value===selectedKey));
+    renderButton();
+  };
+  const update=(key,patch)=>{
+    const entry=entries.get(key);if(!entry)return;
+    Object.assign(entry.item,patch);renderCaption(entry.option,entry.item);
+    if(displayedKey===key)renderButton();
+  };
+  button.onclick=()=>{if(menu.hidden)open();else close();};
+  button.addEventListener("keydown",event=>{
+    if(event.key!=="ArrowDown")return;
+    event.preventDefault();open();
+    (entries.get(selectedKey)?.option||menu.firstElementChild)?.focus();
+  });
+  root.addEventListener("keydown",event=>{
+    if(event.key!=="Escape"||menu.hidden)return;
+    event.preventDefault();close();button.focus();
+  });
+  const outside=event=>{
+    if(!root.isConnected){document.removeEventListener("click",outside);return;}
+    if(!root.contains(event.target))close();
+  };
+  document.addEventListener("click",outside);
+  root.append(button,menu);renderButton();
+  return {root,select,update,close,get selectedKey(){return selectedKey;}};
+}
 export function createRecordCard(title,total){
   const card=document.createElement("article"),head=document.createElement("div");
   card.className="uiCard uiCard--day dayCard";head.className="dailyHead";
@@ -189,11 +254,13 @@ export function styleClearAction(button){
 // Shared date-query controls; callers retain their own permission and loading logic.
 export function createDateQuery({labels,onChange,monthRange,validateRange,existing={}}){
  const root=existing.root||document.createElement("div");root.classList.add("recordFilters","dateQuery");
+ const track=document.createElement("div");track.className="uiSegmented uiSegmented--date";
  const buttons=new Map(),fields={};let mode="month";
  for(const key of ["month","day","range"]){
-  const b=existing[key+"Button"]||document.createElement("button");b.type="button";b.textContent=labels[key];styleButton(b,"navigation");buttons.set(key,b);root.append(b);
+  const b=existing[key+"Button"]||document.createElement("button");b.type="button";b.textContent=labels[key];styleButton(b,"navigation");buttons.set(key,b);track.append(b);
   b.onclick=()=>{select(key);onChange();};
  }
+ root.append(track);
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
  month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day);
  const monthField=existing.monthField||month;root.append(monthField,day);
