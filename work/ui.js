@@ -349,13 +349,22 @@ export function createWarning(text){
   return p;
 }
 // Shared loading placeholder: every async panel shows this instead of a
-// blank area while its first request is in flight.
+// blank area while its first request is in flight. Refresh callers pass
+// preserveExisting so already-rendered content stays on screen until the
+// fresh data replaces it in one step (silent refresh, no flicker); the
+// placeholder only appears when there is nothing real to preserve yet.
 export function createLoading(text){
   const p=createEmpty(text);
   p.classList.add("uiLoading");p.setAttribute("role","status");p.setAttribute("aria-busy","true");
   return p;
 }
-export function showLoading(container,text){const el=createLoading(text);container.replaceChildren(el);return el;}
+export function showLoading(container,text,{preserveExisting=false}={}){
+  const children=[...(container.children||[])];
+  const hasContent=children.some(el=>!el.classList?.contains("uiLoading"))
+    ||(!children.length&&Boolean(container.textContent?.trim()));
+  if(preserveExisting&&hasContent)return null;
+  const el=createLoading(text);container.replaceChildren(el);return el;
+}
 export function clearLoading(container,text){container?.querySelectorAll?.(".uiLoading").forEach(el=>text?el.replaceWith(createEmpty(text)):el.remove());}
 // Reject instead of hanging forever when a request never settles.
 export function withTimeout(promise,ms,message){

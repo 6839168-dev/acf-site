@@ -229,7 +229,7 @@ export function createReportManagement({
         month.hidden = mode.value !== "month";
         start.hidden = !["range", "day"].includes(mode.value);
         end.hidden = mode.value !== "range";
-        showLoading(results,uiText("加载中…"));
+        showLoading(results,uiText("加载中…"),{preserveExisting:true});
         const employeeValue = employee.value;
         let bounds = null;
         if (["current", "month"].includes(mode.value)) {

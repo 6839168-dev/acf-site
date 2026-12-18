@@ -225,10 +225,10 @@ async function refreshPersonalPlans(append=false){
  const {start:from,end:to}=bounds;
  const offset=append?personalPlanOffset:0;
  personalPlanMore.hidden=true;
- if(!append){showLoading(personalPlanList,uiText("加载中…"));personalPlanLoaded.clear();}
+ if(!append)showLoading(personalPlanList,uiText("加载中…"),{preserveExisting:true});
  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to,page_size:100,page_offset:offset}));
  if(seq!==personalPlanSeq||me?.id!==owner)return;
- if(!append)personalPlanList.replaceChildren();
+ if(!append){personalPlanLoaded.clear();personalPlanList.replaceChildren();}
  if(!offset&&!versions.length){personalPlanList.textContent=uiText("暂无正式计划");personalPlanOffset=0;return;}
  for(const v of versions){
   // Appended pages deduplicate by period: an insert shifting offsets
@@ -290,6 +290,7 @@ function planRecordItem(content,index){
 }
 async function refreshPlanDrafts(){
  const seq=++planDraftSeq,owner=me?.id;
+ showLoading(planDraftList,uiText("加载中…"),{preserveExisting:true});
  const [drafts,tasks]=await Promise.all([db.rpc("my_plan_drafts").then(check),db.rpc("my_plan_tasks").then(check)]);
  if(seq!==planDraftSeq||me?.id!==owner)return;
  planDraftList.replaceChildren();
@@ -445,7 +446,7 @@ async function refreshTeamPlans(append=false){
  const {start:from,end:to}=bounds;
  const offset=append?teamPlanOffset:0;
  teamPlanMore.hidden=true;
- if(!append)showLoading(teamPlanList,uiText("加载中…"));
+ if(!append)showLoading(teamPlanList,uiText("加载中…"),{preserveExisting:true});
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
  if(seq!==teamPlanSeq||me?.id!==owner)return;
  if(!offset)teamPlanList.replaceChildren();
@@ -648,7 +649,7 @@ async function refreshPublications(kind){
  const state=publicationState[kind],owner=me?.id;
  if(!owner||$(publicationKinds[kind].tab).hidden)return;
  const seq=++state.seq;
- if(!state.unreadBox.children.length)showLoading(state.unreadBox,uiText("加载中…"));
+ showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
  const canPublish=teamPermission(publicationKinds[kind].capability);
  const [mine,drafts,managed,candidates]=await Promise.all([
   db.rpc("my_publications",{kind}).then(check),
@@ -1332,6 +1333,10 @@ function teamPermission(permission) {
   return hasCapability(me, reportCapabilities, permission);
 }
 async function openRecords(isTeam) {
+  // Switching personal/team is navigation, not a refresh: drop the other
+  // context's list so its cards never sit under the new heading. Reopening
+  // the same context keeps the list and refreshes silently via load().
+  if (team !== isTeam) { $("items").replaceChildren(); $("total").textContent = ""; }
   team = isTeam;
   $("managementPanel").hidden = true;
   $("managementPanel").replaceChildren();
@@ -1409,8 +1414,7 @@ async function loadTeamPage(seq,from,to,employeeNames) {
   const owner=me.id;
   const current=()=>seq===loadSeq&&me?.id===owner&&team&&!$("records").hidden&&!$("recordList").hidden;
   $("export").disabled=$("shareReport").disabled=true;
-  showLoading($("items"),uiText("加载中…"));
-  $("total").textContent="";
+  showLoading($("items"),uiText("加载中…"),{preserveExisting:true});
   rows=[];teamPage=null;syncReportMore();
   const [people,page]=await Promise.all([
     employeeNames&&typeof employeeNames.then==="function"?employeeNames:loadEmployeeNames(),
@@ -1423,10 +1427,11 @@ async function loadTeamPage(seq,from,to,employeeNames) {
   names=Object.fromEntries(people.map(p=>[p.id,p.display_name]));
   rows=page.reports.flatMap(expandReport);
   teamPage={from,to,nextBefore:page.next_before,hasMore:page.has_more,loading:false};
+  await renderDays($("items"),rows,true,current);
+  if(!current())return;
   $("export").disabled=$("shareReport").disabled=!page.summary.items;
   renderTeamSummary(page.summary);
-  await renderDays($("items"),rows,true,current);
-  if(current())syncReportMore();
+  syncReportMore();
 }
 async function loadMoreTeamPage() {
   if(!teamPage?.hasMore||teamPage.loading||!team)return;
@@ -1477,8 +1482,7 @@ async function load(employeeNames=null) {
   if (!isTeam) q = q.eq("user_id", me.id);
   else if ($("teamEmployeeFilter")?.value) q = q.eq("user_id", $("teamEmployeeFilter").value);
   $("export").disabled = $("shareReport").disabled = true;
-  showLoading($("items"),uiText("加载中…"));
-  $("total").textContent = "";
+  showLoading($("items"),uiText("加载中…"),{preserveExisting:true});
   rows = [];
   try {
   const owner=me.id;
@@ -1509,6 +1513,8 @@ async function load(employeeNames=null) {
   }
   names=Object.fromEntries(people.map(p=>[p.id,p.display_name]));
   rows = list.sort((a,b)=>b.work_date.localeCompare(a.work_date)||Date.parse(a.effective_submitted_at ?? a.submitted_at)-Date.parse(b.effective_submitted_at ?? b.submitted_at)||a.user_id.localeCompare(b.user_id)).flatMap(expandReport);
+  await renderDays($("items"), rows, isTeam, current);
+  if(!current())return;
   $("export").disabled = $("shareReport").disabled = !rows.length;
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
@@ -1528,7 +1534,6 @@ async function load(employeeNames=null) {
     details.append(...$("total").children);
     $("total").replaceChildren(details);
   }
-  await renderDays($("items"), rows, isTeam, current);
   } catch (error) {
     if(seq!==loadSeq||$("records").hidden||$("recordList").hidden||team!==isTeam)return;
     rows=[];
@@ -1567,7 +1572,10 @@ function reportText(list, name) {
   ].join("\n");
 }
 function renderDays(target, list, showTeam = false, current = null, append = false) {
-  if (!append) target.replaceChildren();
+  // Build replacements off-screen and swap once complete: a silent refresh
+  // keeps the previous cards visible instead of blanking the list while
+  // batched rendering yields between frames. Appends render in place.
+  const output = append ? target : document.createElement("div");
   if (!list.length) {
     if (!append) target.textContent = uiText("暂无记录");
     return;
@@ -1586,7 +1594,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
       const section=node("section"); section.className="teamDateSection";
       const heading=node("div"); heading.className="dailyHead teamDateHead";
       heading.append(node("strong",fmtDate(date)),node("small",uiText("共")+new Set(items.map(r=>r.user_id)).size+uiText("人，共")+items.length+uiText("项，共")+sumHours(items)+uiText("小时")));
-      section.append(heading); target.append(section); daySections.set(date,section);
+      section.append(heading); output.append(section); daySections.set(date,section);
     }
   }
   const renderGroup = (group) => {
@@ -1614,11 +1622,13 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
     );
     copyCard(card, reportText(group, name), uiText("长按或按回车复制当天记录"));
     wrap.append(card);
-    (showTeam ? daySections.get(group[0].work_date) : target).append(wrap);
+    (showTeam ? daySections.get(group[0].work_date) : output).append(wrap);
   };
   // Only the large report listing uses asynchronous rendering. Draft and review callers remain synchronous.
-  if (current) return renderInBatches(groups.values(), renderGroup, current, {weight: group => group.length});
+  if (current) return renderInBatches(groups.values(), renderGroup, current, {weight: group => group.length})
+    .then(done => { if (done && !append) target.replaceChildren(...output.childNodes); return done; });
   for (const group of groups.values()) renderGroup(group);
+  if (!append) target.replaceChildren(...output.childNodes);
 }
 function recordItem(r, i, showTeam, mixed) {
   const a = document.createElement("div");
@@ -2063,8 +2073,6 @@ $("admin").addEventListener("click",async event=>{
 });
 async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
-  panel.replaceChildren();
-  if(me.is_admin) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
   const people=new Map();
   async function collect(rpc,kind) {
     for(let start=0;;start+=500){
@@ -2080,6 +2088,9 @@ async function loadScopedEmployees() {
   if(teamPermission("can_retire_accounts")) await collect("retirable_accounts","retire");
   if(teamPermission("can_set_employee_status")) await collect("employee_status_targets","status");
   await collect("employee_admin_targets","account");
+  // Replace only once the fresh list is complete (silent refresh).
+  panel.replaceChildren();
+  if(me.is_admin) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
   for(const [id,item] of people){
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
@@ -2132,7 +2143,7 @@ async function loadEmployeesOnDemand(){
   const owner=me.id;
   if(employeeLoadPromise&&employeeLoadOwner===owner)return employeeLoadPromise;
   const panel=$(me.is_admin?"users":"scopedEmployees");
-  showLoading(panel,uiText("加载中…"));panel.setAttribute("aria-busy","true");
+  showLoading(panel,uiText("加载中…"),{preserveExisting:true});panel.setAttribute("aria-busy","true");
   employeeLoadOwner=owner;
   const task=loadEmployeeManagementContent();
   employeeLoadPromise=task;
@@ -2649,7 +2660,7 @@ async function refreshDaily() {
   const seq = ++dailySeq;
   eligibleDrafts = [];
   $("submitReports").disabled = true;
-  showLoading($("dailyItems"),uiText("加载中…"));
+  showLoading($("dailyItems"),uiText("加载中…"),{preserveExisting:true});
   try {
     const list = await fetchDrafts();
     if (seq !== dailySeq) return;
@@ -3663,12 +3674,12 @@ async function pendingOnce() {
   // Retain the previous reminder panel if a query fails; never represent failure as zero reminders.
   if(failure)throw failure.reason;
   const list=workTasks.value;
-  const panel = $("pendingNotice");
-  panel.replaceChildren();
-  panel.hidden = !list.length;
+  const panel = $("pendingNotice"), next = document.createElement("div");
+  // Assemble off-screen and swap once: the previous reminders stay visible
+  // while fresh ones are built, and any failure above leaves them intact.
   for (const task of list) {
 
-    panel.append(
+    next.append(
       action(
         (task.task_type === "revision" ? uiText("要求修改：") : uiText("要求补交：")) +
           fmtDate(task.work_date) +
@@ -3685,8 +3696,7 @@ async function pendingOnce() {
     const reason = result.return_reason || uiText(result.cancellation_reason);
     const label = [fmtDate(result.work_date), result.request_type === "revision" ? uiText("修改") : uiText("补交"),
       requestStates[result.status], reason].filter(Boolean).join(" · ");
-    panel.hidden = false;
-    panel.append(action(label, async () => {
+    next.append(action(label, async () => {
       const owner=me.id;
       const report=check(await db.from("report_requests").select("*").eq("id",result.id).eq("user_id",owner).single());
       if(me?.id!==owner)return;
@@ -3702,9 +3712,8 @@ async function pendingOnce() {
   if(includePlans&&!planTab.hidden){
     const tasks=planTasks.value;
     for(const task of tasks){
-      panel.hidden=false;
       const label=uiText("工作计划","plural")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
-      panel.append(action(label,async()=>{
+      next.append(action(label,async()=>{
         if(!me?.active||planTab.hidden||planSave.disabled||ownerEmailBusy)return;
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
@@ -3722,14 +3731,12 @@ async function pendingOnce() {
     }
     const drafts=planDrafts.value;
     if(drafts.length){
-      panel.hidden=false;
-      panel.append(action(uiText("未提交计划")+"："+drafts.length,()=>planTab.click()));
+      next.append(action(uiText("未提交计划")+"："+drafts.length,()=>planTab.click()));
     }
     const results=unreadPlans.value;
     for(const result of results){
-      panel.hidden=false;
       const label=[uiText("工作计划审批结果"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
-      panel.append(action(label,async()=>{
+      next.append(action(label,async()=>{
         const owner=me?.id;
         if(!owner)return;
         const body=renderPlanComparison(result);
@@ -3743,16 +3750,17 @@ async function pendingOnce() {
   }
 
   for(const item of unreadPublications.value){
-    panel.hidden=false;
     const label=[publicationKinds[item.kind].title(),publicationSummary(item.kind,item),
       item.is_updated?uiText("已更新，请重新阅读")
                      :uiText("未读")].join(" · ");
-    panel.append(action(label,async()=>{
+    next.append(action(label,async()=>{
       if(!me?.active||ownerEmailBusy)return;
       await openPublication(item.kind,item.id,item.version);
     }));
   }
   if(approval.status==="rejected")throw approval.reason;
+  panel.replaceChildren(...next.childNodes);
+  panel.hidden = !panel.children.length;
 }
 const management = createReportManagement({
   db,
