@@ -1,14 +1,14 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, clearLoading, withTimeout, coalesceAsync, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
-// Keep sorting lightweight; the Excel writer is loaded only on demand.
-const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,locale,{numeric:true})||String(idA).localeCompare(String(idB));
-
 import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
+import { projectUrl, publishableKey } from "./config.js";
+import { brand } from "./brand.js";
+import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport } from "./app-helpers.js";
 const action = bindAction(safe);
 localizePage();
 // Configured system/unit name and default language also apply before login.
@@ -56,8 +56,6 @@ async function askInput(message, initial="", type="text", options={}){
     variant:options.variant||"primary"});
   return ok?field.value:null;
 }
-import { projectUrl, publishableKey } from "./config.js";
-import { brand } from "./brand.js";
 let generation = null;
 const requestOptions = {
   fetch: (url, options = {}) => {
@@ -79,13 +77,7 @@ const $ = (id) => document.getElementById(id),
     }, duration);
   },
   factoryTimeZone = () => settings?.factory_timezone || "America/New_York",
-  today = () => factoryDate(factoryTimeZone()),
-  localDate = (d) =>
-    [
-      d.getFullYear(),
-      String(d.getMonth() + 1).padStart(2, "0"),
-      String(d.getDate()).padStart(2, "0"),
-    ].join("-");
+  today = () => factoryDate(factoryTimeZone());
 let systemOwner = false;
 let me = null,
   edit = null,
@@ -94,8 +86,7 @@ let me = null,
   names = {};
 let prefs = { default_shift: "日班", quick_words: null },
   settings = null;
-const presetAreas = new Set(["混料","磨粉","挤出","挤出养生区","贴合下基材","贴合上基材","贴合码垛","贴合冷压","贴合养生区","开槽","包装","空压机","其它"]);
-function areaLabel(v) { return presetAreas.has(v) ? uiText(v) : v; }
+const areaLabel = createAreaLabel(uiText);
 function options(id, values) {
   $(id).replaceChildren();
   for (const v of values) {
@@ -161,7 +152,6 @@ const copyCard=(card,text,label)=>bindCopy(card,text,{
  ariaLabel:label||uiText("长按或按回车复制"),
  onSuccess:()=>msg(uiText("已复制，可直接粘贴到微信")),
  onError:()=>msg(uiText("复制失败，请重试"))});
-const numberedItems=items=>items.map((item,i)=>(i+1)+"、"+(typeof item==="string"?item:item.content));
 function planCopyText(name,start,end,items,what){
  return [name+" · "+(what||uiText("工作计划")),
   planRangeLabel(start,end),"",...numberedItems(items)].join("\n");
@@ -1320,9 +1310,7 @@ function editRecord(r) {
   $("cancelEdit").hidden = false;
   view("entry");
 }
-const fmtDate = usDate,
-  fmtHours = (n) => String(Math.round(Number(n) * 100) / 100),
-  sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
+const fmtDate = usDate;
 let filterMode = "month",
   loadSeq = 0;
 const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
@@ -2582,14 +2570,6 @@ function itemValues(read) {
   item.hours = Number(item.hours);
   item.job = item.job.trim();
   return item;
-}
-function expandReport(report) {
-  return report.items.map((item) => ({
-    ...item,
-    work_date: report.work_date,
-    effective_submitted_at: report.effective_submitted_at ?? report.submitted_at,
-    user_id: report.user_id,
-  }));
 }
 function overdue(date) {
   return isOverdue(date, today(), settings.submission_deadline_days);
