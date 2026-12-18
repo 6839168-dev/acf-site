@@ -44,19 +44,23 @@ grant select on public.plan_recycle_bin to authenticated;
 
 -- The effective plan of a period is its latest version, and an empty latest
 -- version means the plan was deleted (same convention as work_reports).
-create or replace function public.my_plan_versions(from_date date, to_date date)
+create or replace function public.my_plan_versions(from_date date, to_date date, page_size integer default 1000, page_offset integer default 0)
 returns setof public.plan_versions
 language plpgsql stable security definer set search_path='' as $personal_plan$
 begin
  if auth.uid() is null or not coalesce(acf_private.operation_allowed('can_write'),false) then raise exception '没有查看权限';end if;
- if from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 then raise exception '查询日期范围无效';end if;
+ if from_date is null or to_date is null or from_date>to_date or to_date-from_date>366 or page_size is null or page_size not between 1 and 1000 or page_offset is null or page_offset<0 then raise exception '查询日期范围无效';end if;
  return query select latest.* from (
   select distinct on (v.period_start,v.period_end) v.*
   from public.plan_versions v
   where v.user_id=auth.uid() and v.period_start<=to_date and v.period_end>=from_date
   order by v.period_start desc,v.period_end desc,v.revision desc
- ) latest where latest.items<>'[]'::jsonb;
+ ) latest where latest.items<>'[]'::jsonb
+ order by latest.period_start desc,latest.period_end desc
+ limit page_size offset page_offset;
 end $personal_plan$;
+revoke all on function public.my_plan_versions(date,date,integer,integer) from public,anon;
+grant execute on function public.my_plan_versions(date,date,integer,integer) to authenticated;
 
 create or replace function public.team_plan_versions(from_date date, to_date date, employee_filter uuid default null, page_size integer default 100, page_offset integer default 0)
 returns setof public.plan_versions
