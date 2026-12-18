@@ -9,9 +9,11 @@ export function hasCapability(profile, capabilities, permission) {
 export function hasAnyCapability(profile, capabilities, permissions) {
   return permissions.some(permission => hasCapability(profile,capabilities,permission));
 }
-// Team tab entry: view OR export (merged group 1 grants both; a legacy
+// Team tab entry: view OR export only (merged group 1 grants both; a legacy
 // export-only grant must still reach the team page instead of no entry).
-export const teamPermissions = Object.freeze(["can_view_team_reports","can_export_reports","can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"]);
+// Report-management actions live in the 管理 area, not on the report page.
+export const teamPermissions = Object.freeze(["can_view_team_reports","can_export_reports"]);
+export const managementPermissions = Object.freeze(["can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"]);
 // can_retire_accounts / can_clean_test_data are administrator-only and are
 // deliberately absent: they are not grantable and must not open the admin
 // tab for a non-administrator holding a legacy grant row.

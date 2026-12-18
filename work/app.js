@@ -1,5 +1,5 @@
 import { renderInBatches } from "./render-batches.js";
-import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
+import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
 import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
@@ -1087,7 +1087,7 @@ function view(id, refresh = true) {
   personalSwitch.select(id==="personalPlans"?"plan":"work");
   teamSwitch.root.hidden = !(id==="teamPlans" || (id==="records"&&team)) || teamPlanTab.hidden;
   teamSwitch.select(id==="teamPlans"?"plan":"work");
-  $("recordActionGroup").hidden = id!=="records";
+  $("recordActionGroup").hidden = !(id==="admin" || (id==="records"&&!team));
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
   mainNav.select(active);
   if (id === "entry" && refresh) refreshDaily();
@@ -1179,7 +1179,7 @@ async function init() {
   const identityRole = $("personalIdentity").children[1];
   identityRole.textContent = uiText("账号角色")+"："+uiText(accountRole(me,owner));
   $("teamTab").hidden = !hasAnyCapability(me,reportCapabilities,teamPermissions);
-  $("adminTab").hidden = !hasAnyCapability(me,reportCapabilities,administrationPermissions);
+  $("adminTab").hidden = !(me.is_admin || hasAnyCapability(me,reportCapabilities,[...administrationPermissions,...managementPermissions]));
   applyPersonalNavigation();
   reset();
   const previous=sessionStorage.getItem("acf.languageReturnTab");
@@ -1305,14 +1305,12 @@ async function openRecords(isTeam) {
   if (team && !teamPermission("can_view_team_reports")) {
     rows = [];
     $("items").replaceChildren();
-    view("records");
-    showApprovalPanel();
-    if (teamPermission("can_approve_reports")) return applications(true);
+    if (teamPermission("can_approve_reports")) { view("admin"); setRecordAction("approval"); showApprovalPanel(); return applications(true); }
     if (teamPermission("can_manage_reports")) return openManagement("open");
     if (teamPermission("can_restore_reports")) return openManagement("recycle");
     if (teamPermission("can_read_logs")) return openManagement("logs");
     if (teamPermission("can_purge_reports")) return openManagement("purgePanel");
-    if (teamPermission("can_assign_tasks")) return sentTasks();
+    if (teamPermission("can_assign_tasks")) { view("admin"); setRecordAction("sent"); return sentTasks(); }
     if (teamPermission("can_export_reports")) {
       // Legacy export-only grant: the team tab is reachable, but export
       // itself also requires team view, which the merged group now grants
@@ -2106,7 +2104,9 @@ async function loadEmployeesOnDemand(){
 }
 employeeManagement.addEventListener("toggle",()=>{if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));});
 async function loadAdmin(){
+  team=true;
   view("admin");
+  void showRecordActions().catch(error=>msg(translateError(error.message)));
   if(adminLoadPromise)return adminLoadPromise;
   adminLoadPromise=loadAdminContent();
   try{await adminLoadPromise;}
@@ -3381,16 +3381,18 @@ async function assignTasks(business="work") {
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
 let activeRecordAction = "", recordNav = null;
-// Management actions live in a second navigation row under the main nav,
-// never inside the report list. The row hides when it would hold only the
-// team-reports button, which just points at the page already being shown.
-function hasTeamDisclosureActions(actionKeys) {
-  return actionKeys.some(key => key !== "team");
+// Personal actions (修改与补交/我的申请) sit under the main nav on 我的记录;
+// management actions (催办/审批/回收站/日志/报表管理…) live at the top of
+// the 管理 area. The report page itself keeps only the work/plan switch,
+// filters and export — no duplicate 团队报表 button.
+function placeRecordActions(management) {
+  const group = $("recordActionGroup");
+  if (management) $("admin").prepend(group);
+  else document.querySelector("nav").after(group);
 }
 function syncRecordActionBar() {
   const bar = $("recordActions");
-  const keys = [...bar.querySelectorAll("[data-record-action]")].map(button => button.dataset.recordAction);
-  bar.hidden = team ? !hasTeamDisclosureActions(keys) : !keys.length;
+  bar.hidden = !bar.querySelectorAll("[data-record-action]").length;
 }
 function setRecordAction(key) {
   activeRecordAction = key;
@@ -3398,7 +3400,7 @@ function setRecordAction(key) {
     [...$("recordActions").querySelectorAll("[data-record-action]")]
      .map(button=>({key:button.dataset.recordAction,button})),
     {root:$("recordActions"),className:""});
-  $("recordActionGroup").classList.toggle("expanded", Boolean(key && key !== "team"));
+  $("recordActionGroup").classList.toggle("expanded", Boolean(key));
   recordNav?.select(key);
   for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
     button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
@@ -3415,10 +3417,7 @@ function recordAction(key, label, handler) {
   const button = action(label, async () => {
     const form = $("workflowPanel").querySelector(".requestForm");
     if (form?.canLeave && !(await form.canLeave())) return;
-    if (activeRecordAction === key) {
-      if (team) return openRecords(true);
-      closeRecordAction(); return;
-    }
+    if (activeRecordAction === key) { closeRecordAction(); return; }
     closeRecordAction();
     setRecordAction(key);
     try { await handler(); }
@@ -3435,13 +3434,13 @@ async function showRecordActions() {
   bar.replaceChildren();
   // Sync the action row only after the actions exist, on every exit below, so
   // a view-only employee does not get an empty management row.
+  placeRecordActions(team);
   if (!team) {
     if (me.active) bar.append(recordAction("revision", uiText("修改与补交"), selectRequestDate));
     bar.append(recordAction("applications", uiText("我的申请"), () => applications(false)));
     syncRecordActionBar();
     return;
   }
-  if (teamPermission("can_view_team_reports")) bar.append(recordAction("team", uiText("团队报表"), () => openRecords(true)));
   if (me.is_admin) bar.append(recordAction("delegations", uiText("授权员工"), editDelegations));
   if (teamPermission("can_assign_tasks")) bar.append(recordAction("assign", uiText("报表催办"), assignTasks),recordAction("sent", uiText("催办记录"), sentTasks));
   if (teamPermission("can_restore_reports")) bar.append(recordAction("recycle", uiText("报表回收站"),()=>openManagement("recycle")));
@@ -3472,7 +3471,7 @@ function showApprovalPanel() {
 }
 async function openManagement(section) {
   team = true;
-  view("records");
+  view("admin");
   $("recordList").hidden = true;
   $("workflowPanel").replaceChildren();
   $("managementPanel").hidden = false;
@@ -3506,7 +3505,10 @@ async function refreshApprovalNotice() {
 $("approvalNotice").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");
   if (form?.canLeave && !(await form.canLeave())) return;
-  await openRecords(true);
+  team = true;
+  view("admin");
+  await showRecordActions();
+  setRecordAction("approval");
   showApprovalPanel();
   await applications(true);
 });
