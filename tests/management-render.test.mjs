@@ -72,6 +72,31 @@ clearLoading(body,"加载失败，请重试");
 assert.equal(body.querySelectorAll(".uiLoading").length,0,"error path must clear loading");
 assert.equal(body.children[0].textContent,"加载失败，请重试");
 
+// Silent refresh: existing content is preserved (no loading placeholder, no
+// clearing) until fresh data replaces it; first load still shows loading.
+const refreshBody=new El("div"),oldCard=new El("div");
+oldCard.textContent="旧内容";refreshBody.append(oldCard);
+assert.equal(showLoading(refreshBody,"加载中…",{preserveExisting:true}),null,
+  "silent refresh must not insert a loading placeholder over existing content");
+assert.deepEqual(refreshBody.children,[oldCard],"silent refresh must keep existing content");
+assert.equal(refreshBody.querySelectorAll(".uiLoading").length,0);
+const textOnly=new El("div");textOnly.textContent="暂无记录";
+assert.equal(showLoading(textOnly,"加载中…",{preserveExisting:true}),null,
+  "text-only empty state counts as existing content");
+assert.equal(textOnly.textContent,"暂无记录");
+const firstLoad=new El("div");
+assert.ok(showLoading(firstLoad,"加载中…",{preserveExisting:true}),
+  "first load must still show the loading placeholder");
+assert.equal(firstLoad.querySelectorAll(".uiLoading").length,1);
+assert.ok(showLoading(firstLoad,"加载中…",{preserveExisting:true}),
+  "a lone loading placeholder is not content worth preserving");
+assert.equal(firstLoad.querySelectorAll(".uiLoading").length,1,
+  "repeated first-load calls keep a single placeholder");
+// Default (navigation) loading still replaces the previous panel.
+showLoading(refreshBody,"加载中…");
+assert.equal(refreshBody.querySelectorAll(".uiLoading").length,1);
+assert.ok(!refreshBody.children.includes(oldCard));
+
 // Source-level guards for the rest of the batch.
 const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
 const management=await readFile(new URL("../work/management.js",import.meta.url),"utf8");

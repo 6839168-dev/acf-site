@@ -28,4 +28,10 @@ const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
 assert.ok(app.includes('await renderDays($("items"), rows, isTeam, current)'));
 assert.ok(app.includes('renderDays(target, list);'));
 assert.ok(app.includes('for (const group of groups.values()) renderGroup(group);'));
+// Silent refresh: batched rendering builds off-screen and swaps once done,
+// so the previous list stays visible while frames yield.
+assert.ok(app.includes('const output = append ? target : document.createElement("div")'));
+assert.ok(app.includes('.then(done => { if (done && !append) target.replaceChildren(...output.childNodes); return done; })'));
+assert.ok(!app.includes('if (!append) target.replaceChildren();'),
+  "renderDays must not blank the previous list before rendering");
 console.log("Report batch rendering: order, completeness, cancellation and synchronous callers passed.");

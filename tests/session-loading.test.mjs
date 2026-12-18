@@ -5,6 +5,7 @@ const ui=await readFile(new URL("../work/ui.js",import.meta.url),"utf8");
 const html=await readFile(new URL("../cloud-work.html",import.meta.url),"utf8");
 const messages=await readFile(new URL("../work/messages.js",import.meta.url),"utf8");
 const exporter=await readFile(new URL("../work/export.js",import.meta.url),"utf8");
+const management=await readFile(new URL("../work/management.js",import.meta.url),"utf8");
 
 // Print: horizontal centering, 1-inch top binding margin retained.
 assert.ok(exporter.includes('horizontalCentered="1"'),"Print output must be horizontally centered");
@@ -28,6 +29,34 @@ assert.ok(ui.includes("export function createLoading")&&ui.includes("export func
 // Loading placeholders on async panels (no blank areas).
 for(const marker of ['showLoading(panel,uiText("加载中…"))','showLoading($("items")','showLoading(teamPlanList','showLoading(personalPlanList','showLoading(state.unreadBox'])
   assert.ok(app.includes(marker),"Missing loading placeholder: "+marker);
+
+// Silent refresh: refresh paths preserve existing content instead of
+// clearing to 加载中…; only first load (empty container) shows it.
+for(const marker of [
+  'showLoading(personalPlanList,uiText("加载中…"),{preserveExisting:true})',
+  'showLoading(planDraftList,uiText("加载中…"),{preserveExisting:true})',
+  'showLoading(teamPlanList,uiText("加载中…"),{preserveExisting:true})',
+  'showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true})',
+  'showLoading($("dailyItems"),uiText("加载中…"),{preserveExisting:true})',
+])
+  assert.ok(app.includes(marker),"Missing silent-refresh loading: "+marker);
+assert.equal(app.split('showLoading($("items"),uiText("加载中…"),{preserveExisting:true})').length-1,2,
+  "both report load paths must refresh silently");
+assert.ok(management.includes('showLoading(results,uiText("加载中…"),{preserveExisting:true})'),
+  "management list refresh must be silent");
+assert.ok(ui.includes("preserveExisting"),"silent refresh lives in the shared loading component");
+// Replacements are assembled off-screen and swapped once complete.
+assert.ok(app.includes("const output = append ? target : document.createElement(\"div\")"),
+  "report lists must render off-screen before swapping");
+assert.ok(app.includes("if (done && !append) target.replaceChildren(...output.childNodes)"),
+  "batched report rendering must swap only when complete");
+assert.ok(app.includes('const panel = $("pendingNotice"), next = document.createElement("div")'),
+  "pending reminders must assemble off-screen");
+assert.ok(app.includes("panel.replaceChildren(...next.childNodes)"),
+  "pending reminders must swap in one step");
+// Account-change auto-refresh is a safety mechanism and stays untouched.
+assert.ok(app.includes("promptSessionChange")&&app.includes("location.reload()"),
+  "account change must still prompt and refresh");
 
 // Business switches sit at the top of the content area, same place in both views.
 assert.ok(app.includes('$("entry").before(teamSwitch.root)'),"Team switch must precede all sections");
