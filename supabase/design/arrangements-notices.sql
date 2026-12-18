@@ -218,11 +218,16 @@ begin
  returning id into existing.id;
  return existing.id;
 end $$;
+-- NOTE: qualify the kind parameter with the function name. Unqualified,
+-- it resolves to the table's kind column, so the filter matches every row
+-- and arrangements/notices leak into each other's lists (editing one from
+-- the wrong list then fails validation with 发布内容无效).
 create function public.my_publication_drafts(kind text)
 returns setof public.publication_drafts
 language sql stable security definer set search_path='' as $$
  select d.* from public.publication_drafts d
- where d.author_id=auth.uid() and d.kind=kind and acf_private.can_publish(kind)
+ where d.author_id=auth.uid() and d.kind=my_publication_drafts.kind
+   and acf_private.can_publish(my_publication_drafts.kind)
  order by d.updated_at desc,d.id
 $$;
 create function public.update_publication_draft(draft_id uuid, expected_token uuid, payload jsonb, recipients uuid[])
@@ -378,7 +383,7 @@ language sql stable security definer set search_path='' as $$
    on rd.publication_id=pub.id and rd.recipient_id=auth.uid() and rd.version=pub.current_version
  left join public.publication_hides hd
    on hd.publication_id=pub.id and hd.recipient_id=auth.uid() and hd.version=pub.current_version
- where pub.kind=kind and pub.status='published' and acf_private.allowed('active')
+ where pub.kind=my_publications.kind and pub.status='published' and acf_private.allowed('active')
  order by (rd.read_at is null) desc,v.recorded_at desc,pub.id
 $$;
 -- Unread count for the home reminder area; management actions never create
@@ -477,7 +482,8 @@ language sql stable security definer set search_path='' as $$
  join public.publication_versions v
    on v.publication_id=pub.id and v.version=pub.current_version
  left join public.profiles pp on pp.id=pub.original_publisher
- where pub.kind=kind and acf_private.can_publish(kind)
+ where pub.kind=managed_publications.kind
+   and acf_private.can_publish(managed_publications.kind)
  order by (pub.status='published') desc,v.recorded_at desc,pub.id
 $$;
 -- Audit history: original publisher, actual actor, time and version for
