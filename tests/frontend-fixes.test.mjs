@@ -8,16 +8,19 @@ const [app, management, ui] = await Promise.all([
   read("work/app.js"), read("work/management.js"), read("work/ui.js"),
 ]);
 
-// 1. Unpaginated my_plan_versions: warn at the PostgREST row cap in the
-// personal list and before export, and never submit a revision against a
-// truncated lookup that missed the exact period.
-assert.match(app, /const PLAN_VERSION_ROW_LIMIT=1000;/);
-assert.match(app, /versions\.length>=PLAN_VERSION_ROW_LIMIT\)personalPlanList\.append\(createWarning\(planTruncationWarning\(\)\)\)/);
-assert.match(app, /versions\.length >= PLAN_VERSION_ROW_LIMIT && !await askConfirm\(planWord\(/);
-assert.match(app, /if\(!exact&&versions\.length>=PLAN_VERSION_ROW_LIMIT\)throw Error\(planTruncationWarning\(\)\);/);
-for (const text of ["计划已达1000条上限", "1,000-row limit", "límite de 1.000 filas",
-  "导出文件可能不完整", "export may be incomplete", "exportación puede estar incompleta"])
-  assert.ok(app.includes(text), "truncation warning missing: " + text);
+// 1. my_plan_versions is paginated server-side: the personal list pages
+// at 100 with load-more, export loops at 200, and the exact-period lookup
+// loops at 100 until found. Nothing is silently capped anymore, so the
+// old 1,000-row truncation warning (copy and translations) is gone.
+assert.match(app, /db\.rpc\("my_plan_versions",\{from_date:from,to_date:to,page_size:100,page_offset:offset\}\)/);
+assert.match(app, /personalPlanMore\.hidden=versions\.length<100;/);
+assert.match(app, /for \(let offset = 0; ; offset \+= 200\) \{[\s\S]*?db\.rpc\("my_plan_versions", \{[\s\S]*?page_size: 200, page_offset: offset,/);
+assert.match(app, /for\(let offset=0;!exact;offset\+=100\)\{[\s\S]*?page_size:100,page_offset:offset/);
+assert.ok(!app.includes("PLAN_VERSION_ROW_LIMIT") && !app.includes("planTruncationWarning"),
+  "truncation warning must be deleted, not bypassed");
+for (const text of ["计划已达1000条上限", "导出文件可能不完整", "继续导出"])
+  assert.ok(!app.includes(text) && !Object.hasOwn(messages, text),
+    "dead truncation copy left behind: " + text);
 
 // Shared warning component behaviour.
 globalThis.document = {createElement: (tag) => ({
@@ -29,7 +32,7 @@ const warning = createWarning("⚠ test");
 assert.equal(warning.className, "uiWarning");
 assert.equal(warning.attributes.role, "alert");
 assert.equal(warning.textContent, "⚠ test");
-assert.ok(app.includes("createWarning"), "app must reuse the shared warning component");
+assert.ok(!app.includes("createWarning"), "app no longer renders the truncation warning");
 assert.match(ui, /export function createWarning\(text\)/);
 
 // 2. Password change errors are never blank: the catch goes through the
@@ -87,4 +90,4 @@ for (const label of [...grantGroups.map((g) => g.label),
   "管理员", "领导", "员工"])
   assert.ok(Object.hasOwn(messages, label), "indirect uiText label missing: " + label);
 
-console.log("Frontend fixes (plan cap warning, password error, factory time, trilingual keys) passed");
+console.log("Frontend fixes (plan pagination, password error, factory time, trilingual keys) passed");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {planXlsx, reportXlsx} from "../work/export.js";
+import {excelDate, planXlsx, reportXlsx} from "../work/export.js";
 
 // Stored (uncompressed) zip entries can be read back directly.
 async function unzip(file) {
@@ -72,4 +72,27 @@ const report = await unzip(reportXlsx(
   "2026-12-01", "2026-12-07"));
 assert.match(report.get("xl/workbook.xml"), /汇总 · Summary · Resumen/);
 assert.match(report.get("xl/worksheets/sheet3.xml"), /机电工工作日报表/);
+// Period detail dates are real Excel dates: serial value in the cell plus
+// custom numFmt 164 (mm/dd/yyyy) via style index 7, so the column sorts and
+// filters as dates instead of text.
+assert.equal(excelDate("2024-01-01"), 45292);
+assert.equal(excelDate("2026-12-01"), 46357);
+assert.equal(excelDate("2024-02-29"), 45351);
+assert.equal(excelDate("2026-02-30"), null);
+assert.equal(excelDate("12/01/2026"), null);
+assert.equal(excelDate(""), null);
+const styles = report.get("xl/styles.xml");
+assert.match(styles, /<numFmts count="1"><numFmt numFmtId="164" formatCode="mm\/dd\/yyyy"\/><\/numFmts>/);
+assert.match(styles, /<cellXfs count="8">/);
+const cellXfs = [...styles.matchAll(/<xf [^>]*?(?:\/>|>)/g)].map(match => match[0]);
+// cellStyleXfs contributes the first xf; style index 7 is the ninth overall.
+assert.match(cellXfs[8], /numFmtId="164"/);
+assert.match(cellXfs[8], /applyNumberFormat="1"/);
+const details = report.get("xl/worksheets/sheet2.xml");
+assert.match(details, /<c r="A2" s="7"><v>46357<\/v><\/c>/);
+assert.doesNotMatch(details, /12\/01\/2026/, "detail date must not be inline text");
+// The daily-sheet header/footer date stays formatted text (with weekday),
+// and the plan date range above stays text too.
+assert.match(report.get("xl/worksheets/sheet3.xml"), /12\/01\/2026 · 周二/);
+assert.match(sheet1, /11\/30\/2026 – 12\/06\/2026/);
 console.log("Plan Excel three-column multi-period print layout passed");

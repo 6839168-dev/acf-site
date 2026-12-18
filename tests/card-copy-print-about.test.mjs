@@ -13,8 +13,8 @@ Object.defineProperty(globalThis, "navigator", {
   value: {clipboard: {writeText: async value => { copied.push(value); }}},
   configurable: true,
 });
-const {bindCopy, copyText} = await import(
-  "data:text/javascript;base64," + Buffer.from(ui).toString("base64"));
+// ui.js imports uiText from i18n.js, so import it by path (Node-safe).
+const {bindCopy, copyText} = await import("../work/ui.js");
 assert.equal(await copyText("x"), true);
 assert.deepEqual(copied, ["x"]);
 
@@ -75,7 +75,8 @@ assert.match(ui, /export function messageDialog/);
 assert.match(app, /await messageDialog\(uiText\("确认"\),uiText\("邮箱及密码已更换，请重新登录。"\)/);
 
 // Publication print reuses the export text; print CSS isolates the area.
-assert.match(app, /planWord\("打印","Print","Imprimir"\)/);
+assert.match(app, /uiText\("打印"\)/);
+assert.deepEqual(messages["打印"], ["Print", "Imprimir"]);
 assert.match(app, /printText\(publicationExportText\(kind,row\)\)/);
 assert.match(uiCss, /@media print/);
 assert.match(uiCss, /body > \*:not\(\.printArea\)/);
@@ -95,7 +96,13 @@ assert.match(management, /expiredWarning/);
 // US dates everywhere display-facing; no locale-dependent short dates left.
 assert.doesNotMatch(app + management, /toLocaleString\(language\)|dateStyle: ?"short"/);
 assert.match(management, /usDate\(row\.work_date\)/);
-assert.match(exportSource, /usDate\(r\.date\)/);
+// Period detail dates are real Excel serials shown as mm/dd/yyyy (numFmt
+// 164, style index 7); daily headers and plan ranges stay usDate text.
+assert.match(exportSource, /excelDate\(r\.date\) \?\? usDate\(r\.date\)/);
+assert.match(exportSource, /\[7, 4, 1, 1, 1, 4, 1, 1, 4\]/);
+assert.match(exportSource, /numFmtId="164" formatCode="mm\/dd\/yyyy"/);
+assert.match(exportSource, /const formatted = usDate\(date\)/);
+assert.match(exportSource, /const formatDate = usDate;/);
 for (const key of ["状态：", "催办", "催办人"])
   assert.ok(Array.isArray(messages[key]) && messages[key].length === 2,
     "missing translation: " + key);

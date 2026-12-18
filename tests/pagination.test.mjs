@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+
+// Pagination + request coalescing regression: real ui.js render behaviour
+// (checkbox-list append/dedupe, coalesceAsync trailing rerun) plus source
+// guards for the personal-plan and management paging wiring.
+class El {
+  constructor(tag="div"){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};
+    this.attributes={};this.classes=new Set();this.hidden=false;this.parentElement=null;
+    this.listeners={};
+    this.classList={add:(...c)=>c.forEach(x=>this.classes.add(x)),
+      toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c),
+      contains:c=>this.classes.has(c)};}
+  set className(v){this.classes=new Set(String(v).split(" ").filter(Boolean));}
+  get className(){return [...this.classes].join(" ");}
+  set textContent(v){this._text=v;this.children=[];}
+  get textContent(){return this._text??this.children.map(c=>c.textContent).join("");}
+  setAttribute(k,v){this.attributes[k]=String(v);}
+  getAttribute(k){return this.attributes[k];}
+  addEventListener(type,fn){(this.listeners[type]??=[]).push(fn);}
+  append(...nodes){for(const n of nodes){n.parentElement=this;this.children.push(n);}}
+  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+  insertBefore(node,ref){const i=this.children.indexOf(ref);
+    node.parentElement=this;
+    if(i<0)this.children.push(node);else this.children.splice(i,0,node);}
+  remove(){if(this.parentElement)this.parentElement.children=
+    this.parentElement.children.filter(c=>c!==this);this.parentElement=null;}
+  querySelectorAll(sel){const cls=sel.startsWith(".")?sel.slice(1):null;const out=[];
+    const walk=el=>{for(const c of el.children){if(cls&&c.classes.has(cls))out.push(c);walk(c);}};
+    walk(this);return out;}
+}
+globalThis.document={createElement:tag=>new El(tag),documentElement:{lang:"zh-CN"},body:new El("body")};
+const {createCheckboxList,coalesceAsync}=await import("../work/ui.js");
+const safe=fn=>fn;
+
+// --- Checkbox list append: dedupe, checked state kept, count/select-all
+// cover loaded rows only. ---
+const rows=[{id:"a"},{id:"b"}];
+const selection=createCheckboxList(rows,{
+  variant:"cards",safe,
+  selectAll:{mode:"checkbox",label:"全选已加载",
+    commands:[["批量删除",()=>{},"danger"]]},
+  count:(n,total)=>"已选 "+n+" / "+total,
+  renderItem:(card,row)=>card.append(Object.assign(new El("strong"),{_text:row.id})),
+  emptyText:"暂无记录",
+});
+assert.equal(selection.total,2);
+assert.equal(selection.list.children.length,2);
+selection.checks[0].checked=true;selection.sync();
+assert.ok(selection.toolbar.textContent.includes("全选已加载"),
+  "select-all must say it covers loaded rows only");
+assert.ok(selection.toolbar.textContent.includes("已选 1 / 2"));
+// Overlapping page (b again, c twice) adds only c, keeps a checked.
+const added=selection.append([{id:"b"},{id:"c"},{id:"c"}]);
+assert.deepEqual(added.map(r=>r.id),["c"],"append must deduplicate by id");
+assert.equal(selection.total,3);
+assert.equal(selection.list.children.length,3);
+assert.equal(selection.checks[0].checked,true,"append must not reset checked rows");
+assert.ok(selection.toolbar.textContent.includes("已选 1 / 3"));
+// Select-all now covers all three loaded rows, appended one included.
+const allField=selection.toolbar.children[0].children[0];
+allField.checked=true;allField.onchange();
+assert.deepEqual(selection.selectedItems().map(r=>r.id),["a","b","c"]);
+assert.ok(selection.toolbar.textContent.includes("已选 3 / 3"));
+// Custom keyOf (management report rows have no id).
+const reports=createCheckboxList(
+  [{user_id:"u1",work_date:"2026-12-01",revision:1}],{variant:"cards",safe,
+   renderItem:()=>{},emptyText:"暂无记录"});
+const keyOf=row=>[row.user_id,row.work_date,row.revision].join("|");
+assert.equal(reports.append(
+  [{user_id:"u1",work_date:"2026-12-01",revision:1},
+   {user_id:"u1",work_date:"2026-12-02",revision:1}],keyOf).length,1,
+  "append must deduplicate by the caller's keyOf");
+// Empty placeholder is removed by the first appended page.
+const empty=createCheckboxList([],{variant:"cards",safe,renderItem:()=>{},
+  emptyText:"暂无记录"});
+assert.equal(empty.list.children.length,1);
+empty.append([{id:"x"}]);
+assert.equal(empty.list.children.length,1);
+assert.equal(empty.list.querySelectorAll(".uiEmpty").length,0,
+  "first append must drop the empty placeholder");
+// Grouped append lands under its own heading, new groups get a heading.
+const grouped=createCheckboxList(
+  [{label:"甲",group:"领导"},{label:"乙",group:"员工"}],
+  {legend:"接收人",grouped:true,
+   groups:[{key:"领导",label:"领导"},{key:"员工",label:"员工"}]});
+grouped.append([{label:"丙",group:"领导"},{label:"丁",group:"访客"}]);
+const order=grouped.list.children.map(el=>el.textContent);
+assert.deepEqual(order,["接收人","领导","甲","丙","员工","乙","访客","丁"],
+  "grouped append must keep rows under their heading");
+
+// --- coalesceAsync: in-flight merge + one trailing rerun. ---
+{
+  let runs=0;const gates=[];
+  const run=coalesceAsync(async()=>{runs++;await new Promise(r=>gates.push(r));return runs;});
+  const first=run(),second=run(),third=run();
+  assert.equal(runs,1,"concurrent calls must merge into one flight");
+  gates.shift()(); // first run settles -> trailing rerun starts
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(runs,2,"calls during the flight must queue one trailing rerun");
+  const fourth=run(); // during trailing run -> queues one more
+  gates.shift()();
+  await new Promise(r=>setTimeout(r,0));
+  assert.equal(runs,3);
+  gates.shift()();
+  await Promise.all([first,second,third,fourth]);
+  // Idle again: a fresh call runs immediately, no stale queue.
+  const fifth=run();assert.equal(runs,4);
+  gates.shift()();await fifth;
+}
+{
+  // A superseded run's error is dropped when the trailing run succeeds;
+  // the trailing run's own error still throws to every awaiter.
+  let attempt=0;
+  const flaky=coalesceAsync(async()=>{
+    attempt++;
+    if(attempt===1)throw Error("stale failure");
+  });
+  const a=flaky(),b=flaky();
+  await Promise.all([a,b]);
+  assert.equal(attempt,2);
+  const failing=coalesceAsync(async()=>{throw Error("still failing");});
+  await assert.rejects(failing(),/still failing/);
+}
+
+// --- Source guards: wiring that render tests cannot reach. ---
+const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
+const [app,management,ui,migration,storage,recycle,workflow]=await Promise.all([
+  read("work/app.js"),read("work/management.js"),read("work/ui.js"),
+  read("supabase/migrations/20261218040000_my_plan_versions_pagination.sql"),
+  read("supabase/design/plan-storage.sql"),
+  read("supabase/design/plan-recycle.sql"),
+  read(".github/workflows/report-regression.yml"),
+]);
+// Migration: four-parameter replacement, outer order + limit/offset,
+// revoke/grant, DB-first deployment note. Design sources stay in sync.
+assert.match(migration,/drop function public\.my_plan_versions\(date,date\);/);
+assert.match(migration,/create function public\.my_plan_versions\(from_date date, to_date date, page_size integer default 1000, page_offset integer default 0\)/);
+assert.match(migration,/order by latest\.period_start desc,latest\.period_end desc\s+limit page_size offset page_offset;/);
+assert.match(migration,/revoke all on function public\.my_plan_versions\(date,date,integer,integer\) from public,anon;/);
+assert.match(migration,/grant execute on function public\.my_plan_versions\(date,date,integer,integer\) to authenticated;/);
+assert.ok(migration.includes("DB 先行"),"migration must state the DB-first deployment order");
+for(const [name,source] of [["plan-storage",storage],["plan-recycle",recycle]]){
+  assert.match(source,/my_plan_versions\(from_date date, to_date date, page_size integer default 1000, page_offset integer default 0\)/,
+    name+" design source out of sync");
+  assert.match(source,/limit page_size offset page_offset;/,name+" missing outer paging");
+  assert.ok(!/my_plan_versions\(date,date\)/.test(source),
+    name+" still grants the two-parameter signature");
+}
+assert.ok(workflow.includes("20261218040000_my_plan_versions_pagination.sql")
+  &&workflow.includes("plan-pagination-test.sql"),
+  "CI must apply the pagination migration and run its SQL cases");
+// Personal plans: 100-row list with dedupe, 200-row export loop,
+// exact-period loop (asserted in frontend-fixes too).
+assert.match(app,/personalPlanLoaded\.has\(key\)\)continue;/);
+assert.ok(!app.includes('db.rpc("my_plan_versions",{from_date:from,to_date:to})'),
+  "unpaginated personal plan call left behind");
+// Management: every list pages at 100 through moreButton; scope actions
+// fetch the full set at click time; select-all says loaded-only; names
+// are injected, profiles is never queried here.
+assert.match(management,/const PAGE_SIZE = 100;/);
+assert.equal((management.match(/moreButton\(makeQuery, rows,/g)||[]).length,7,
+  "logs/recycle/purge/report/plan lists must all load more at 100");
+assert.equal((management.match(/const all = await pages\(makeQuery\);/g)||[]).length,4,
+  "both scope clears and both bin empties must fetch full at click time");
+assert.ok(management.includes('label: uiText("全选已加载")'));
+assert.ok(!management.includes('from("profiles")'),
+  "management must not query profiles itself");
+assert.match(management,/for \(const person of await loadEmployeeNames\(\)\)/);
+assert.match(app,/createReportManagement\(\{[\s\S]*?loadEmployeeNames,/,
+  "app must inject the coalesced name loader into management");
+assert.ok(!/await pages\(db/.test(management)&&!/await pages\(query\)/.test(management),
+  "management lists must not fetch the whole table on open");
+// Request coalescing wiring.
+assert.match(app,/const pending = coalesceAsync\(pendingOnce\);/);
+assert.match(app,/const refreshApprovalNotice = coalesceAsync\(refreshApprovalNoticeOnce\);/);
+assert.match(app,/const key = owner \+ ":" \+ \(activeEmployeesOnly \? "active" : "all"\);/,
+  "employee-name flights must be keyed by owner");
+assert.match(ui,/export function coalesceAsync\(run\)/);
+assert.match(ui,/function append\(newItems, keyOf/);
+console.log("Pagination (checkbox append/dedupe, coalescing, personal + management paging) passed");

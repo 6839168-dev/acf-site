@@ -44,7 +44,9 @@ for (const key of ["工作安排","通知公告","发布工作安排","发布通
   "请选择接收人","接收人包含停用或不存在的账号","未读内容不能清除","内容已更新，请查看最新内容"]) {
   assert.ok(messages.includes(`"${key}"`), `messages.js missing ${key}`);
 }
-assert.ok((app.match(/planWord\(/g) || []).length > 60, "module strings must be trilingual");
+assert.ok(!app.includes("planWord"), "module strings use the single uiText/messages track");
+for (const key of ["未读", "已读", "已阅读", "已阅读|done", "发布|published", "撤销|revoked"])
+  assert.ok(messages.includes(`"${key}"`), `messages.js missing ${key}`);
 
 // Server-side enforcement, not hidden buttons.
 assert.ok(sql.includes("enable row level security"), "publication tables need RLS");
