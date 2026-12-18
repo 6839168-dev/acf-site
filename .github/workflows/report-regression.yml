@@ -4,16 +4,34 @@ on:
     branches: [main]
   push:
     branches: [main, work-management-permissions]
+    # Documentation-only pushes cannot change behaviour (no test reads a
+    # real .md file), so skip the full regression for them. Pull requests
+    # are deliberately not ignored: if this check is ever made required,
+    # a docs-only PR would otherwise wait forever for a run that the
+    # paths filter suppressed.
+    paths-ignore:
+      - '**.md'
   workflow_dispatch:
 permissions:
   contents: read
+# One run per ref at a time. A newer PR push cancels the superseded PR
+# run; pushes to main / the work branch are never cancelled mid-run
+# (they queue instead), so every landed state still gets a full verdict.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   reports:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      # Actions are pinned to full commit SHAs (verified against the
+      # upstream tags on 2026-12-18; both are exactly what the floating
+      # @v4 / @v1 refs resolved to that day, so this changes nothing
+      # today and only stops silent drift). Bump the SHA and the version
+      # comment together.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Pin a release after supabase/cli#4721 (hybrid JWT verification).
           version: 2.90.0
@@ -26,21 +44,40 @@ jobs:
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
-      - name: Calendar regression
+      - name: Node regressions (21 files, parallel)
+        # The 21 files are independent: none shares state, a port or a
+        # fixed path (the only writer, static-cache, works in its own
+        # mkdtemp fixture), so they run four at a time. xargs exits
+        # non-zero if any file fails, so coverage is unchanged. Entries
+        # stay literal "node tests/..." commands because static tests
+        # assert those exact strings appear in this workflow. The two
+        # Chrome steps above stay sequential on purpose: the performance
+        # measurement must not compete with another browser.
         run: |
-          node tests/dates.test.mjs
-          node tests/brand.test.mjs
-          node tests/permissions.test.mjs
-          node tests/owner-email-ui.test.mjs
-          node tests/backup-ui.test.mjs
-          node tests/static-cache.test.mjs
-          node tests/render-batches.test.mjs
-          node tests/team-disclosure.test.mjs
-          node tests/install-recovery.test.mjs
-          node tests/arrangements-notices.test.mjs
-          node tests/plan-export.test.mjs
-          node tests/plan-recycle-ui.test.mjs
-          node tests/report-pagination-config.test.mjs
+          printf '%s\n' \
+            'node tests/dates.test.mjs' \
+            'node tests/brand.test.mjs' \
+            'node tests/permissions.test.mjs' \
+            'node tests/permission-groups.test.mjs' \
+            'node tests/card-copy-print-about.test.mjs' \
+            'node tests/owner-email-ui.test.mjs' \
+            'node tests/backup-ui.test.mjs' \
+            'node tests/static-cache.test.mjs' \
+            'node tests/render-batches.test.mjs' \
+            'node tests/team-disclosure.test.mjs' \
+            'node tests/session-loading.test.mjs' \
+            'node tests/management-render.test.mjs' \
+            'node tests/session-audit.test.mjs' \
+            'node tests/install-recovery.test.mjs' \
+            'node tests/arrangements-notices.test.mjs' \
+            'node tests/plan-export.test.mjs' \
+            'node tests/plan-recycle-ui.test.mjs' \
+            'node tests/report-pagination-config.test.mjs' \
+            'node tests/frontend-fixes.test.mjs' \
+            'node tests/pagination.test.mjs' \
+            'node tests/i18n-messages.test.mjs' \
+            'node tests/app-helpers.test.mjs' \
+            | xargs -P 4 -I{} sh -c 'echo "Running {}"; {}'
       - name: Start isolated database
         # The 20261217 migrations replace the old system wholesale (batch 0
         # clears legacy accounts/data). supabase db start would apply them
@@ -52,7 +89,7 @@ jobs:
         # supabase start applies old + new migrations automatically.
         run: |
           mkdir -p /tmp/acf-new-migrations
-          for f in supabase/migrations/20261217*.sql; do
+          for f in supabase/migrations/20261217*.sql supabase/migrations/20261218*.sql; do
             if [ -e "$f" ]; then mv "$f" /tmp/acf-new-migrations/; fi
           done
           ls /tmp/acf-new-migrations
@@ -69,8 +106,16 @@ jobs:
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217010000_clear_legacy_data.sql -f /tmp/acf-new-migrations/20261217020000_operation_permission_cutover.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql -f supabase/design/operation-actors-test.sql
 
       - name: Apply migration batch 2 (work and plan system)
+        # Each test file runs once. draft_save_retry / plan-submit /
+        # plan-approval used to repeat after plan-tasks and plan-recycle,
+        # but every file here is begin..rollback with random-UUID
+        # fixtures and no schema change happens between the repeats, so
+        # the extra runs re-verified identical state (the idempotency
+        # checks live inside draft_save_retry itself). Verified
+        # 2026-12-18; do not re-add repeats without a state change
+        # between them.
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-employee-data-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-employee-data-test.sql
 
       - name: Apply migration batch 3 (sole owner, owner email, publications)
         run: |
@@ -79,6 +124,14 @@ jobs:
       - name: Apply migration batch 4 (configuration and backup)
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217050000_configuration_and_backup.sql -f supabase/design/report-pagination-config-test.sql -f supabase/design/backup-publications-test.sql
+
+      - name: Apply migration batch 5 (permission groups and audit fixes)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217060000_permission_groups_and_audit_fixes.sql -f supabase/design/permission-groups-test.sql
+
+      - name: Apply migration batch 6 (leader logs, locked grants, log narrowing, session revocation and audit, plan pagination)
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/design/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/design/plan-pagination-test.sql
 
       - name: Restore migration files for fresh-start verification
         run: |
