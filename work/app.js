@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, clearLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createWarning, createLoading, showLoading, clearLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -78,7 +78,8 @@ const $ = (id) => document.getElementById(id),
       toast.textContent = "";
     }, duration);
   },
-  today = () => factoryDate(settings?.factory_timezone || "America/New_York"),
+  factoryTimeZone = () => settings?.factory_timezone || "America/New_York",
+  today = () => factoryDate(factoryTimeZone()),
   localDate = (d) =>
     [
       d.getFullYear(),
@@ -152,6 +153,13 @@ function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
 const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
+// my_plan_versions is not paginated, so PostgREST silently caps it at its
+// default 1,000-row limit; at the cap the result may be incomplete.
+const PLAN_VERSION_ROW_LIMIT=1000;
+const planTruncationWarning=()=>planWord(
+ "⚠ 计划已达1000条上限，结果可能不完整。请缩小日期范围后重试。",
+ "⚠ Plans hit the 1,000-row limit and may be incomplete. Narrow the date range and try again.",
+ "⚠ Los planes alcanzaron el límite de 1.000 filas y pueden estar incompletos. Reduzca el intervalo de fechas e inténtelo de nuevo.");
 // Every card copies through the shared bindCopy with the same feedback.
 const copyCard=(card,text,label)=>bindCopy(card,text,{
  ariaLabel:label||planWord("长按或按回车复制","Hold or press Enter to copy","Mantenga pulsado o presione Enter para copiar"),
@@ -231,6 +239,7 @@ async function refreshPersonalPlans(){
  if(seq!==personalPlanSeq||me?.id!==owner)return;
  personalPlanList.replaceChildren();
  if(!versions.length){personalPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");return;}
+ if(versions.length>=PLAN_VERSION_ROW_LIMIT)personalPlanList.append(createWarning(planTruncationWarning()));
  for(const v of versions){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
@@ -338,7 +347,11 @@ async function refreshPlanDrafts(){
     if(needsReview){
      // A one-day intersection query also finds the exact range, without exceeding the query window limit.
      const versions=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start}));
-     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:versions.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end)?.revision||0,reason:reason.value.trim()||null}));
+     const exact=versions.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end);
+     // A truncated lookup that missed the exact period must not submit
+     // against revision 0 as if no formal plan existed.
+     if(!exact&&versions.length>=PLAN_VERSION_ROW_LIMIT)throw Error(planTruncationWarning());
+     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null}));
     }else{
      check(await db.rpc("submit_plan_drafts",{tokens}));
     }
@@ -474,7 +487,7 @@ const publicationKinds={
 };
 const publicationState={};
 function publicationTime(value){
- return usDateTime(value,settings?.factory_timezone||"America/New_York");
+ return usDateTime(value,factoryTimeZone());
 }
 function publicationSummary(kind,row){
  return kind==="arrangement"?planRangeLabel(row.period_start,row.period_end):row.title;
@@ -1905,6 +1918,12 @@ async function runPlanExport(isTeam, share) {
       const versions = check(await db.rpc("my_plan_versions", {
         from_date: bounds.start, to_date: bounds.end,
       }));
+      if (me?.id !== owner) return;
+      if (versions.length >= PLAN_VERSION_ROW_LIMIT && !await askConfirm(planWord(
+        "⚠ 计划已达1000条上限，导出文件可能不完整。请缩小日期范围后重试，或继续导出。",
+        "⚠ Plans hit the 1,000-row limit; the export may be incomplete. Narrow the date range and try again, or export anyway.",
+        "⚠ Los planes alcanzaron el límite de 1.000 filas; la exportación puede estar incompleta. Reduzca el intervalo de fechas e inténtelo de nuevo, o exporte de todos modos."),
+        {cancelLabel:uiText("取消"),confirmLabel:planWord("继续导出","Export anyway","Exportar de todos modos")})) return;
       records.push(...versions.map(v=>({...v, person: me.display_name})));
     }
     if (me?.id !== owner) return;
@@ -2458,7 +2477,10 @@ $("changePassword").onclick = safe(async () => {
       if(result.data.user?.id!==user.id)throw Error(uiText("暂时无法验证原密码，请稍后重试"));
       check(await verifier.auth.updateUser({password}));
       dialog.close();msg(uiText("密码已修改"));
-    }catch(e){error.textContent=errorText(e.message);}
+    // translateError always yields localized text (weak-password, network
+    // and empty/unknown errors included); errorText alone can return null
+    // and leave this line blank.
+    }catch(e){error.textContent=translateError(e?.message);}
     finally{
       if(signedIn)try{await verifier.auth.signOut({scope:"local"});}catch{}
       busy=false;close.disabled=submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
@@ -3738,6 +3760,7 @@ const management = createReportManagement({
   check,
   safe,
   today,
+  factoryTimeZone,
   notify: msg,
   renderReport: (container, report, name) => {
     names[report.user_id] = name;

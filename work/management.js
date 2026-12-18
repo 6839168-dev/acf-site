@@ -1,6 +1,6 @@
 import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createSegmentedNav, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
-import { usDate, usDateTime } from "./dates.js";
+import { monthRange, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
   db,
   profile,
@@ -8,6 +8,7 @@ export function createReportManagement({
   check,
   safe,
   today,
+  factoryTimeZone,
   renderReport,
   renderPlan,
   planRangeLabel,
@@ -17,6 +18,9 @@ export function createReportManagement({
   onChanged,
 }) {
   const action = bindAction(safe), reasonField = createReasonField;
+  // Recycle-bin and log timestamps read in factory time, like every other
+  // page, never the device time zone.
+  const dateTime = (value) => usDateTime(value, factoryTimeZone?.() || "America/New_York");
   const panel = document.getElementById("managementPanel");
   const operations = {
     delete_item: uiText("删除明细"),
@@ -40,6 +44,12 @@ export function createReportManagement({
     plan_purge: uiText("永久删除计划"),
     plan_clear_bin: uiText("清空计划回收站"),
     plan_expire: uiText("计划到期清理"),
+    employee_create: uiText("创建员工"),
+    employee_enable: uiText("启用员工"),
+    employee_disable: uiText("停用员工"),
+    rename_account: uiText("修改登录账号"),
+    reset_password: uiText("重置员工密码"),
+    config_update: uiText("修改系统配置"),
   };
   const employees = new Map();
   let sequence = 0;
@@ -212,10 +222,10 @@ export function createReportManagement({
           results.textContent = uiText("请选择月份");
           return;
         }
-        const [year, m] = value.split("-").map(Number);
+        const bounds = monthRange(value);
         query = query
-          .gte("work_date", value + "-01")
-          .lte("work_date", value + "-" + new Date(year, m, 0).getDate());
+          .gte("work_date", bounds.start)
+          .lte("work_date", bounds.end);
       } else if (["day", "range"].includes(mode.value)) {
         const last = mode.value === "day" ? start.value : end.value;
         if (!start.value || !last || start.value > last) {
@@ -379,7 +389,7 @@ export function createReportManagement({
             "small",
             (row.deleted_by_name === "已删除员工" || !row.deleted_by_name ? uiText("已删除员工") : row.deleted_by_name) +
               uiText(" 删除于 ") +
-              usDateTime(row.deleted_at),
+              dateTime(row.deleted_at),
           ),
         );
         if (row.deletion_reason)
@@ -496,9 +506,7 @@ export function createReportManagement({
           results.textContent = uiText("请选择月份");
           return;
         }
-        const [year, m] = value.split("-").map(Number);
-        from = value + "-01";
-        to = value + "-" + new Date(year, m, 0).getDate();
+        ({start: from, end: to} = monthRange(value));
       } else if (["day", "range"].includes(mode.value)) {
         from = start.value;
         to = mode.value === "day" ? start.value : end.value;
@@ -654,7 +662,7 @@ export function createReportManagement({
             "small",
             (row.deleted_by_name === "已删除员工" || !row.deleted_by_name ? uiText("已删除员工") : row.deleted_by_name) +
               uiText(" 删除于 ") +
-              usDateTime(row.deleted_at),
+              dateTime(row.deleted_at),
           ),
         );
         if (row.deletion_reason)
@@ -697,7 +705,7 @@ export function createReportManagement({
         node("strong", operations[row.operation] || row.operation || "—"),
         node(
           "p",
-          [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? usDateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
+          [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? dateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
         ),
       );
       if (row.employee_name)
