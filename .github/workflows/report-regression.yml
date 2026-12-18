@@ -44,8 +44,8 @@ jobs:
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
-      - name: Node regressions (21 files, parallel)
-        # The 21 files are independent: none shares state, a port or a
+      - name: Node regressions (23 files, parallel)
+        # The 23 files are independent: none shares state, a port or a
         # fixed path (the only writer, static-cache, works in its own
         # mkdtemp fixture), so they run four at a time. xargs exits
         # non-zero if any file fails, so coverage is unchanged. Entries
@@ -75,6 +75,7 @@ jobs:
             'node tests/report-pagination-config.test.mjs' \
             'node tests/frontend-fixes.test.mjs' \
             'node tests/pagination.test.mjs' \
+            'node tests/daily-operation-logs.test.mjs' \
             'node tests/i18n-messages.test.mjs' \
             'node tests/app-helpers.test.mjs' \
             | xargs -P 4 -I{} sh -c 'echo "Running {}"; {}'
@@ -129,9 +130,9 @@ jobs:
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217060000_permission_groups_and_audit_fixes.sql -f supabase/design/permission-groups-test.sql
 
-      - name: Apply migration batch 6 (leader logs, locked grants, log narrowing, session revocation and audit, plan pagination)
+      - name: Apply migration batch 6 (leader logs, locked grants, log narrowing, session revocation and audit, plan pagination, administrator report guard, daily operation logs, publication kind filter)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/design/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/design/plan-pagination-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/design/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/design/plan-pagination-test.sql -f /tmp/acf-new-migrations/20261218050000_admin_report_delete_guard.sql -f supabase/design/admin-report-guard-test.sql -f /tmp/acf-new-migrations/20261218060000_daily_operation_logs.sql -f supabase/design/daily-operation-logs-test.sql -f /tmp/acf-new-migrations/20261218070000_fix_publication_kind_filter.sql -f supabase/design/publication-kind-filter-test.sql
 
       - name: Restore migration files for fresh-start verification
         run: |
