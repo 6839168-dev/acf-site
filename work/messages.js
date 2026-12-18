@@ -910,4 +910,11 @@ export const messages = {
   "总管理员不能加入员工上下级关系": ["The system owner cannot join employee reporting lines.", "El administrador principal no puede formar parte de las relaciones jerárquicas de empleados."],
   "该账号已存在": ["This account already exists.", "Esta cuenta ya existe."],
   "请填写退回原因": ["Enter a reason for return.", "Introduzca el motivo de devolución."],
+  "该计划已超过提交期限，不能直接提交，须申请审批，审批通过后生效。": ["This plan is past its submission deadline and cannot be submitted directly. Request approval; it takes effect once approved.", "Este plan superó su plazo y no puede enviarse directamente. Solicite aprobación; entrará en vigor al aprobarse."],
+  "该计划已超期，保存后只能申请补交，审批通过后生效。确定保存吗？": ["This plan is overdue. After saving, it can only be sent as a late-submission request and takes effect once approved. Save anyway?", "Este plan está vencido. Al guardarlo, solo podrá enviarse como solicitud tardía y entrará en vigor al aprobarse. ¿Guardarlo?"],
+  "草稿已在别处更新，列表已刷新，请核对后重试。": ["The draft was updated elsewhere. The list has been refreshed; check it and try again.", "El borrador se actualizó en otro lugar. La lista se actualizó; revísela e inténtelo de nuevo."],
+  "草稿已在别处更新，列表已刷新，请核对后重新提交。": ["The draft was updated elsewhere. The list has been refreshed; check it and submit again.", "El borrador se actualizó en otro lugar. La lista se actualizó; revísela y vuelva a enviar."],
+  "该日期已超过提交期限，列表已刷新，请改用申请补交。": ["That date is past the submission deadline. The list has been refreshed; use a late-submission request instead.", "Esa fecha superó el plazo de envío. La lista se actualizó; use una solicitud de envío tardío."],
+  "已有待审批申请，请在“我的申请”查看，不要重复提交。": ["A request is already pending approval. Check \u201cMy requests\u201d instead of submitting again.", "Ya hay una solicitud pendiente de aprobación. Revise \u201cMis solicitudes\u201d en lugar de enviarla otra vez."],
+  "该草稿已逾期，日期不能修改；保存内容后请申请补交。": ["This draft is overdue, so its date cannot be changed. Save the content, then request a late submission.", "Este borrador está vencido y su fecha no puede cambiarse. Guarde el contenido y solicite un envío tardío."],
 };

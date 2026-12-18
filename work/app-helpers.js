@@ -31,3 +31,17 @@ export function expandReport(report) {
     user_id: report.user_id,
   }));
 }
+
+// Draft version conflicts (plan 草稿已变化 / report 草稿已变动) mean the
+// card on screen is stale: refresh the list first, then surface the
+// caller's refreshed-list message instead of leaving the old card to
+// fail the same way on every retry. Other errors pass through.
+export const isDraftConflict=(message)=>/草稿已(变化|变动)/.test(String(message??""));
+export async function withDraftConflictRefresh(run,refresh,conflictMessage){
+ try{return await run();}
+ catch(error){
+  if(!isDraftConflict(error?.message))throw error;
+  await refresh().catch(()=>{});
+  throw Error(conflictMessage);
+ }
+}

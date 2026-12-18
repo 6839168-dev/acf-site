@@ -8,7 +8,7 @@ import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
 import { projectUrl, publishableKey } from "./config.js";
 import { brand } from "./brand.js";
-import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport } from "./app-helpers.js";
+import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
 const action = bindAction(safe);
 localizePage();
 // Configured system/unit name and default language also apply before login.
@@ -309,15 +309,28 @@ async function refreshPlanDrafts(){
    const editButton=action(uiText("修改"),async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",uiText("修改计划内容"));
-    const ok=await confirmDialog(uiText("修改计划内容"),"",{fields:[field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),canClose:()=>field.value===d.content||askDiscard()});
-    const value=ok?field.value:null;
-    if(value===null||!value.trim())return;
-    check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:d.period_start,period_end:d.period_end,content:value.trim()}}));
+    const range=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
+     startValue:d.period_start,endValue:d.period_end,required:true,
+     formatDays:(start,end)=>start&&end&&end>start
+      ? uiText("共","count")+planRangeDays(workPlanRange(start,end))+uiText("天") : ""});
+    const ok=await confirmDialog(uiText("修改计划内容"),"",{fields:[range.root,range.days,field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
+     canClose:()=>(field.value===d.content&&range.start.value===d.period_start&&range.end.value===d.period_end)||askDiscard(),
+     validate:()=>{try{workPlanRange(range.start.value,range.end.value);}catch{msg(uiText("请选择有效日期范围"));return false;}
+      if(!field.value.trim()){msg(uiText("计划内容不能为空"));return false;}return true;}});
+    if(!ok)return;
+    const bounds=workPlanRange(range.start.value,range.end.value);
+    await withDraftConflictRefresh(
+     async()=>check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:bounds.start,period_end:bounds.end,content:field.value.trim()}})),
+     async()=>{await refreshPlanDrafts();await pending();},
+     uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     await refreshPlanDrafts();
    });
    const remove=action(uiText("删除"),async()=>{
     if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
-    check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
+    await withDraftConflictRefresh(
+     async()=>check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token})),
+     async()=>{await refreshPlanDrafts();await pending();},
+     uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     await refreshPlanDrafts();await pending();
    });
    row.append(editButton,remove);card.append(row);
@@ -327,6 +340,11 @@ async function refreshPlanDrafts(){
   const late=isWorkPlanOverdue(first.period_start,first.period_end,today());
   const needsReview=late||Boolean(matchingTask);
   const reviewLabel=matchingTask?.task_type==="revision"?uiText("申请修改"):uiText("申请补交");
+  if(late){
+   const badge=node("strong",uiText("已逾期"));badge.className="uiWarning";
+   const note=node("p",uiText("该计划已超过提交期限，不能直接提交，须申请审批，审批通过后生效。"));
+   note.className="uiWarning";card.append(badge,note);
+  }
   if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
   const submit=action(needsReview?reviewLabel:uiText("提交计划"),async()=>{
    try{
@@ -353,9 +371,15 @@ async function refreshPlanDrafts(){
       exact=page.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end);
       if(page.length<100)break;
      }
-     check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null}));
+     await withDraftConflictRefresh(
+      async()=>check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null})),
+      async()=>{await refreshPlanDrafts();await pending();},
+      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     }else{
-     check(await db.rpc("submit_plan_drafts",{tokens}));
+     await withDraftConflictRefresh(
+      async()=>check(await db.rpc("submit_plan_drafts",{tokens})),
+      async()=>{await refreshPlanDrafts();await pending();},
+      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     }
     await refreshPlanDrafts();
     await refreshPersonalPlans();
@@ -376,6 +400,8 @@ planForm.onsubmit=safe(async()=>{
  const range=workPlanRange(planStart.value,planEnd.value);
  const item={period_start:range.start,period_end:range.end,content:planContent.value.trim()};
  if(!item.content)return;
+ if(isWorkPlanOverdue(item.period_start,item.period_end,today())
+  && !await askConfirm(uiText("该计划已超期，保存后只能申请补交，审批通过后生效。确定保存吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存草稿")}))return;
  const payload=JSON.stringify(item);
  if(!planSaveAttempt||planSaveAttempt.payload!==payload)planSaveAttempt={payload,id:crypto.randomUUID()};
  planSave.disabled=true;
@@ -1002,6 +1028,12 @@ $("systemConfigForm").onsubmit=async(e)=>{
 };
 function translateError(m) {
   const t = String(m || "");
+  if (t === "已有待审批申请" || /pending_employee_date|plan_requests_one_pending/.test(t))
+    return uiText("已有待审批申请，请在“我的申请”查看，不要重复提交。");
+  if (t === "草稿已变动，请刷新后重试")
+    return uiText("草稿已在别处更新，列表已刷新，请核对后重新提交。");
+  if (t === "日期已超出提交期限")
+    return uiText("该日期已超过提交期限，列表已刷新，请改用申请补交。");
   const localized = errorText(t);
   if (localized !== null) return localized;
   if (/Invalid login credentials/i.test(t))
@@ -1143,6 +1175,11 @@ function syncEntryDate(preferred = $("date").value) {
     field.value = dates.includes(preferred) ? preferred : end;
   }
   field.disabled = locked;
+  const hint = $("dateLockHint");
+  if (hint) {
+    hint.hidden = !locked;
+    hint.textContent = locked ? uiText("该草稿已逾期，日期不能修改；保存内容后请申请补交。") : "";
+  }
 }
 function updateHoursHint(hours = $("hours"), hint = $("hoursHint")) {
   if (!(hours instanceof HTMLInputElement)) hours = $("hours");
@@ -2689,14 +2726,18 @@ async function refreshDaily() {
         element.append(
           action(uiText("修改"), () => editRecord(draft)),
           action(uiText("删除"), async () => {
-            check(
+            const deleted = check(
               await db
                 .from("work_drafts")
                 .delete()
                 .eq("change_token", draft.change_token)
                 .select("id")
-                .single(),
+                .maybeSingle(),
             );
+            if (!deleted) {
+              await refreshDaily();
+              throw Error(uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
+            }
             if (edit === draft.change_token) reset();
             await refreshDaily();
           }, "danger"),
