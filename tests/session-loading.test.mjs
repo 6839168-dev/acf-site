@@ -31,9 +31,9 @@ assert.ok(app.includes('$("entry").before(teamSwitch.root)'),"Team switch must p
 assert.ok(app.includes('$("entry").before(personalSwitch.root)'),"Personal switch must precede all sections");
 
 // Rename + trilingual sync for every new/changed string.
-assert.ok(html.includes(">系统管理</button>")&&!html.includes("后台管理"),"Admin tab renamed");
+assert.ok(html.includes(">管理</button>")&&!html.includes("后台管理")&&!html.includes("系统管理"),"Admin tab renamed to 管理");
 for(const [zh,en,es] of [
-  ["系统管理","System","Sistema"],
+  ["管理","Management","Gestión"],
   ["加载超时，请检查网络后重试","Loading timed out","La carga tardó demasiado"],
   ["重试","Retry","Reintentar"],
   ["登录账号已变化","Signed-in account changed","La cuenta de la sesión cambió"],
