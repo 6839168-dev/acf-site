@@ -15,6 +15,7 @@ assert.ok(!html.includes("teamActionToggle"),"Management disclosure toggle must 
 assert.ok(ui.includes("export function createActionDropdown"),"Shared action dropdown component must exist");
 assert.ok(uiCss.includes(".uiActionCount { color:var(--ui-red)"),"Dropdown count must be red");
 assert.ok(messages.includes('"选择管理功能"'),"Dropdown label needs trilingual text");
+assert.ok(app.includes('typeof e?.preventDefault === "function"'),"safe() must accept non-event arguments from the dropdown");
 assert.ok(app.includes('closeRecordAction();\n  await loadAdmin();'),"Entering 管理 must start with no content expanded");
 
 // Two navigation levels: only the main nav is primary (blue selected fill);
@@ -108,7 +109,7 @@ assert.deepEqual(result.items.map(item=>item.key),
 
 // Behaviour of the shared dropdown itself: collapsed shows the first item
 // with its red count and no menu; choosing an item reports it; clearing the
-// selection returns to the first item; a zero count shows no number.
+// selection returns to the first item; a zero count still shows, uncoloured.
 class DomElement{
  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.attributes={};
   this.className="";this.hidden=false;this.textContent="";this.isConnected=true;this.listeners={};}
@@ -146,6 +147,7 @@ assert.equal(caption.children[0].textContent,"报表催办","Selected item becom
 dropdown.select("");
 assert.equal(caption.children[0].textContent,"报表审批","Clearing selection returns to approval");
 dropdown.update("approval",{count:0});
-assert.equal(caption.children.length,1,"Zero pending shows no count");
+assert.equal(caption.children[1].textContent,"（0）","Zero pending still shows the count");
+assert.equal(caption.children[1].className,"","Zero count uses the plain colour, red only when positive");
 
 console.log("Management dropdown order, permissions, red approval count and collapsed default passed");
