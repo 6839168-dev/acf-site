@@ -7,6 +7,7 @@ const messages = await readFile(new URL("../work/messages.js", import.meta.url),
 const sql = await readFile(new URL("../supabase/design/arrangements-notices.sql", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/report-regression.yml", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217040000_owner_and_publications.sql", import.meta.url), "utf8");
+const kindFix = await readFile(new URL("../supabase/migrations/20261218070000_fix_publication_kind_filter.sql", import.meta.url), "utf8");
 
 // First-level navigation order: entry, records, team, arrangements, notices, admin.
 const navOrder = ["entryTab","recordsTab","teamTab","arrangementsTab","noticesTab","adminTab"]
@@ -70,3 +71,18 @@ assert.ok(workflow.includes("node tests/arrangements-notices.test.mjs"),
   "workflow must run the arrangement/notice static test");
 
 console.log("Arrangement/notice navigation, publishing module, reminders and trilingual coverage passed");
+
+// Kind filter must qualify the parameter: unqualified `kind` resolves to
+// the table column, leaking arrangements/notices into each other's lists
+// (editing from the wrong list then failed with 发布内容无效).
+for (const fn of ["my_publication_drafts", "my_publications", "managed_publications"]) {
+  assert.ok(sql.includes(`.${"kind"}=${fn}.kind`) || sql.includes(`kind=${fn}.kind`),
+    `${fn} must qualify its kind parameter in design SQL`);
+  assert.ok(kindFix.includes(`create or replace function public.${fn}(kind text)`),
+    `kind-filter migration must replace ${fn}`);
+  assert.ok(kindFix.includes(`${fn}.kind`), `kind-filter migration must qualify ${fn}.kind`);
+}
+assert.ok(!/\.kind=kind\b/.test(sql), "unqualified kind filter must not return");
+assert.ok(workflow.includes("20261218070000_fix_publication_kind_filter.sql")
+  && workflow.includes("publication-kind-filter-test.sql"),
+  "CI must apply the kind-filter migration and its regression test");
