@@ -124,9 +124,9 @@ const app = sources.get("work/app.js");
 const management = sources.get("work/management.js");
 const indirect = new Set(grantGroups.map((g) => g.label));
 for (const m of management.matchAll(/\badd\("([^"]+)"/g)) indirect.add(m[1]);
-for (const name of ["presetAreas", "presetWords"]) {
-  const m = new RegExp(name + " = new Set\\(\\[([^\\]]*)\\]\\)").exec(app);
-  assert.ok(m, name + " set not found in app.js");
+for (const [name, source] of [["presetAreas", sources.get("work/app-helpers.js")], ["presetWords", app]]) {
+  const m = new RegExp(name + " = new Set\\(\\[([^\\]]*)\\]\\)").exec(source);
+  assert.ok(m, name + " set not found");
   for (const key of literalsIn(m[1])) indirect.add(key);
 }
 {

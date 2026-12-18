@@ -45,11 +45,13 @@ assert.deepEqual(messages["操作失败，请稍后重试或联系管理员。"]
 
 // 3. Management recycle-bin/log timestamps use factory time, not device time.
 assert.match(management, /const dateTime = \(value\) => usDateTime\(value, factoryTimeZone\?\.\(\) \|\| "America\/New_York"\);/);
-assert.equal((management.match(/dateTime\(row\.(deleted_at|occurred_at)\)/g) || []).length, 3);
+// Shared recycle flow (both bins) + logEntry = 2 source sites.
+assert.equal((management.match(/dateTime\(row\.(deleted_at|occurred_at)\)/g) || []).length, 2);
 assert.ok(!/usDateTime\(row\./.test(management), "device-zone timestamp left in management");
 assert.match(app, /createReportManagement\(\{[\s\S]*?factoryTimeZone,/);
 assert.ok(!management.includes("new Date(year"), "month bounds must use shared monthRange");
-assert.equal((management.match(/monthRange\(value\)/g) || []).length, 2);
+// Shared open flow serves report and plan lists: one monthRange site.
+assert.equal((management.match(/monthRange\(value\)/g) || []).length, 1);
 
 // 4. Every Chinese string literal inside uiText(...) has an en/es entry,
 // including the three that were missing; indirect label sets checked too.

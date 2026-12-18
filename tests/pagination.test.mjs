@@ -159,10 +159,13 @@ assert.ok(!app.includes('db.rpc("my_plan_versions",{from_date:from,to_date:to})'
 // fetch the full set at click time; select-all says loaded-only; names
 // are injected, profiles is never queried here.
 assert.match(management,/const PAGE_SIZE = 100;/);
-assert.equal((management.match(/moreButton\(makeQuery, rows,/g)||[]).length,7,
-  "logs/recycle/purge/report/plan lists must all load more at 100");
-assert.equal((management.match(/const all = await pages\(makeQuery\);/g)||[]).length,4,
-  "both scope clears and both bin empties must fetch full at click time");
+// Report/plan flows share one parameterized factory (createFlow), so the
+// source holds each call once and instantiates it for both flows; logs is
+// the fourth moreButton. Behavior coverage lives in management-render.
+assert.equal((management.match(/moreButton\(makeQuery, rows,/g)||[]).length,4,
+  "logs plus shared open/recycle/purge flows must all load more at 100");
+assert.equal((management.match(/const all = await pages\(makeQuery\);/g)||[]).length,2,
+  "shared scope clear and bin empty must fetch full at click time");
 assert.ok(management.includes('label: uiText("全选已加载")'));
 assert.ok(!management.includes('from("profiles")'),
   "management must not query profiles itself");
