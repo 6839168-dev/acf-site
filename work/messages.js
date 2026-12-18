@@ -354,6 +354,7 @@ export const messages = {
   "员工筛选": ["Filter by employee", "Filtrar por empleado"],
   "全部员工": ["All employees", "Todo el personal"],
   "加载中…": ["Loading…", "Cargando…"],
+  "加载失败，请重试": ["Loading failed. Please try again.", "No se pudo cargar. Inténtelo de nuevo."],
   "加载超时，请检查网络后重试": ["Loading timed out. Check your connection and retry.","La carga tardó demasiado. Comprueba tu conexión e inténtalo de nuevo."],
   "重试": ["Retry","Reintentar"],
   "登录账号已变化": ["Signed-in account changed","La cuenta de la sesión cambió"],

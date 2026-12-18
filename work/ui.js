@@ -122,7 +122,7 @@ export function createDialog(title, body, {canClose=()=>true, onClose, closeLabe
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
 }
-export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose}={}) {
+export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose,validate}={}) {
   const form=document.createElement("form");
   form.method="dialog";
   const detail=document.createElement("p");
@@ -143,7 +143,7 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   form.append(actions);
   const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel});
   cancel.onclick=()=>close.click();
-  form.onsubmit=e=>{e.preventDefault();dialog.close("confirm");};
+  form.onsubmit=e=>{e.preventDefault();if(validate&&!validate())return;dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true});
     try{show();cancel.focus();}catch(e){reject(e);}
@@ -160,15 +160,19 @@ export function createSegmentedNav(items,{label,onSelect,root,className="managem
   root.classList.add(level==="primary"?"uiNavPrimary":"uiSegmented");
   if(label){root.setAttribute("role","group");root.setAttribute("aria-label",label);}
   const buttons=new Map();
+  let selectedKey=null;
   for(const {key,title,button:existing,hidden=false} of items){
     const button=existing||styleButton(document.createElement("button"),"navigation");
-    if(!existing){button.type="button";button.textContent=title;root.append(button);}
+    if(!existing){button.type="button";button.textContent=title;}
     else styleButton(button,"navigation");
-    if(!existing)button.hidden=hidden;
-    if(onSelect)button.onclick=()=>onSelect(key,button);
+    // Existing buttons (management toolbar) must join the track too;
+    // skipping the append left an empty grey bar with no clickable items.
+    if(button.parentElement!==root)root.append(button);
+    button.hidden=hidden;
+    if(onSelect)button.onclick=()=>{if(key!==selectedKey)onSelect(key,button);};
     buttons.set(key,button);
   }
-  const select=key=>{for(const [value,button] of buttons)button.setAttribute("aria-pressed",String(value===key));};
+  const select=key=>{selectedKey=key;for(const [value,button] of buttons)button.setAttribute("aria-pressed",String(value===key));};
   return {root,select,buttons};
 }
 export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
@@ -259,7 +263,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const buttons=new Map(),fields={};let mode="month";
  for(const key of ["month","day","range"]){
   const b=existing[key+"Button"]||document.createElement("button");b.type="button";b.textContent=labels[key];styleButton(b,"navigation");buttons.set(key,b);track.append(b);
-  b.onclick=()=>{select(key);onChange();};
+  b.onclick=()=>{if(key===mode)return;select(key);onChange();};
  }
  root.append(track);
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
@@ -299,7 +303,8 @@ export function createLoading(text){
   p.classList.add("uiLoading");p.setAttribute("role","status");p.setAttribute("aria-busy","true");
   return p;
 }
-export function showLoading(container,text){container.replaceChildren(createLoading(text));}
+export function showLoading(container,text){const el=createLoading(text);container.replaceChildren(el);return el;}
+export function clearLoading(container,text){container?.querySelectorAll?.(".uiLoading").forEach(el=>text?el.replaceWith(createEmpty(text)):el.remove());}
 // Reject instead of hanging forever when a request never settles.
 export function withTimeout(promise,ms,message){
   let timer;

@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, createSegmentedNav, createCheckboxList } from "./ui.js";
+import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createSegmentedNav, createCheckboxList } from "./ui.js";
 import { uiText, language, errorText } from "./i18n.js";
 import { usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
@@ -49,6 +49,16 @@ export function createReportManagement({
     showLoading(body,uiText("加载中…"));
     panel.replaceChildren(body);
     return body;
+  }
+  // Content replaces the loading placeholder instead of appending after it,
+  // so 加载中… never stays on a finished management page.
+  function fill(body, ...nodes) { body.replaceChildren(...nodes); }
+  // Any failure clears a stuck loading placeholder before surfacing.
+  function guard(fn) {
+    return async (...args) => {
+      try { return await fn(...args); }
+      catch (error) { clearLoading(panel, uiText("加载失败，请重试")); throw error; }
+    };
   }
   const input = (type, label, value = "") => createInput(type, label, {value, ariaOnly:true});
   const select = (label, choices) => createSelect(label, choices, {ariaOnly:true});
@@ -140,13 +150,13 @@ export function createReportManagement({
     const items=[];
     const add=(label,handler,key)=>items.push({key,title:uiText(label),
       button:action(uiText(label),handler,"navigation")});
-    if (teamPermission("can_manage_reports")) add("正式报表",open,"reports");
-    if (teamPermission("can_manage_reports")) add("计划管理",openPlans,"planReports");
-    if (teamPermission("can_read_logs")) add("操作日志",logs,"logs");
-    if (!profile().is_admin && teamPermission("can_purge_reports")) add("报表永久删除",purgePanel,"purge");
-    if (!profile().is_admin && teamPermission("can_purge_reports")) add("计划永久删除",planPurgePanel,"planPurge");
-    if (teamPermission("can_restore_reports")) add("报表回收站",recycle,"recycle");
-    if (teamPermission("can_restore_reports")) add("计划回收站",planRecycle,"planRecycle");
+    if (teamPermission("can_manage_reports")) add("正式报表",guard(open),"reports");
+    if (teamPermission("can_manage_reports")) add("计划管理",guard(openPlans),"planReports");
+    if (teamPermission("can_read_logs")) add("操作日志",guard(logs),"logs");
+    if (!profile().is_admin && teamPermission("can_purge_reports")) add("报表永久删除",guard(purgePanel),"purge");
+    if (!profile().is_admin && teamPermission("can_purge_reports")) add("计划永久删除",guard(planPurgePanel),"planPurge");
+    if (teamPermission("can_restore_reports")) add("报表回收站",guard(recycle),"recycle");
+    if (teamPermission("can_restore_reports")) add("计划回收站",guard(planRecycle),"planRecycle");
     const nav=createSegmentedNav(items,{});
     nav.select(current);
     return nav.root;
@@ -181,7 +191,7 @@ export function createReportManagement({
       results = node("div");
     filters.className = "managementFilters";
     filters.append(employee, mode, month, start, end);
-    body.append(toolbar("reports"), filters, results);
+    fill(body, toolbar("reports"), filters, results);
     async function refresh() {
       const request = ++sequence;
       month.hidden = mode.value !== "month";
@@ -259,7 +269,7 @@ export function createReportManagement({
       results.replaceChildren(controls, list, scope);
     }
     for (const field of [employee, mode, month, start, end])
-      field.onchange = () => refresh().catch((error) => notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")));
+      field.onchange = () => refresh().catch((error) => { clearLoading(results, uiText("加载失败，请重试")); notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")); });
     await refresh();
   }
   const expiredWarning = (rows) => {
@@ -345,7 +355,7 @@ export function createReportManagement({
     const [controls,list] = selectionControls(rows,(card,row)=>{
       renderReport(card,row,row.employee_name);
     },[[uiText("永久删除所选"),purge,"danger"]]);
-    body.append(toolbar("purge"),controls,list);
+    fill(body, toolbar("purge"),controls,list);
   }
   async function recycle() {
     const body = section(uiText("报表回收站"));
@@ -389,7 +399,7 @@ export function createReportManagement({
       },
       commands,
     );
-    body.append(toolbar("recycle"), controls, list);
+    fill(body, toolbar("recycle"), controls, list);
     if (profile().is_admin && rows.length)
       body.append(action(uiText("清空回收站"), () => purge(rows, true),"danger"));
   }
@@ -463,7 +473,7 @@ export function createReportManagement({
       results = node("div");
     filters.className = "managementFilters";
     filters.append(employee, mode, month, start, end);
-    body.append(toolbar("planReports"), filters, results);
+    fill(body, toolbar("planReports"), filters, results);
     async function refresh() {
       const request = ++sequence;
       month.hidden = mode.value !== "month";
@@ -540,7 +550,7 @@ export function createReportManagement({
       results.replaceChildren(controls, list, scope);
     }
     for (const field of [employee, mode, month, start, end])
-      field.onchange = () => refresh().catch((error) => notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")));
+      field.onchange = () => refresh().catch((error) => { clearLoading(results, uiText("加载失败，请重试")); notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")); });
     await refresh();
   }
   async function restorePlans(rows) {
@@ -620,7 +630,7 @@ export function createReportManagement({
       card.append(node("strong", row.employee_name + " · " + planRangeLabel(row.period_start, row.period_end)));
       renderPlan(card, row);
     }, [[uiText("永久删除所选"), purgePlans, "danger"]]);
-    body.append(toolbar("planPurge"), controls, list);
+    fill(body, toolbar("planPurge"), controls, list);
   }
   async function planRecycle() {
     const body = section(uiText("计划回收站"));
@@ -664,13 +674,14 @@ export function createReportManagement({
       },
       commands,
     );
-    body.append(toolbar("planRecycle"), controls, list);
+    fill(body, toolbar("planRecycle"), controls, list);
     if (profile().is_admin && rows.length)
       body.append(action(uiText("清空回收站"), () => purgePlans(rows, true), "danger"));
   }
   async function logs() {
     const body = section(uiText("报表管理操作日志"));
-    body.append(toolbar("logs"));
+    const loading = createLoading(uiText("加载中…"));
+    fill(body, toolbar("logs"), loading);
     const rows = await pages(
       db
         .from("report_management_logs")
@@ -678,6 +689,7 @@ export function createReportManagement({
         .order("id", { ascending: false }),
     );
     if (!body.isConnected) return;
+    loading.remove();
     if (!rows.length) body.append(createEmpty(uiText("暂无操作记录")));
     for (const row of rows) {
       const entry = node("article");
@@ -750,5 +762,5 @@ export function createReportManagement({
     password.value = "";
     onReset();
   }
-  return { open, recycle, reset, logs, purgePanel, openPlans, planRecycle, planPurgePanel };
+  return { open:guard(open), recycle:guard(recycle), reset, logs:guard(logs), purgePanel:guard(purgePanel), openPlans:guard(openPlans), planRecycle:guard(planRecycle), planPurgePanel:guard(planPurgePanel) };
 }

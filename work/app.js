@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, clearLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -574,7 +574,15 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   },"primary");
   form.append(submit);
  }
- return {root:form,read,get fields(){return itemEditor.entries.map(e=>e.data.field);},
+ // Raw snapshot for dirty checks: read() throws on empty content, which
+ // must not trap the dialog open with no way to close it.
+ function snapshot(){
+  return JSON.stringify({items:itemEditor.entries.map(e=>e.data.field.value),
+   title:title?title.value:null,
+   start:start?start.value:null,end:end?end.value:null,
+   recipients:picker.values()});
+ }
+ return {root:form,read,snapshot,get fields(){return itemEditor.entries.map(e=>e.data.field);},
   clearItems(){itemEditor.entries.forEach(e=>e.data.field.value="");if(title)title.value="";}};
 }
 function publicationExportText(kind,row,recipientNames=null){
@@ -618,6 +626,9 @@ function printText(text){
  let area=document.querySelector(".printArea");
  if(!area){area=node("div");area.className="printArea";document.body.append(area);}
  area.textContent=text;
+ // Remove after printing so a later browser print never reprints stale
+ // text (including old read lists).
+ window.addEventListener("afterprint",()=>area.remove(),{once:true});
  window.print();
 }
 async function refreshPublications(kind){
@@ -677,10 +688,11 @@ async function refreshPublications(kind){
     const editor=publicationEditor(kind,{candidates,initial:{...draft,recipients:draft.recipients},
      extraRecipients:draft.recipients.filter(id=>!names.has(id))
       .map(id=>({employee_id:id,display_name:planWord("已停用账号","Disabled account","Cuenta desactivada"),role:"employee",active:false}))});
-    const initial=JSON.stringify(editor.read());
+    const initial=editor.snapshot();
     const ok=await confirmDialog(planWord("修改草稿","Edit draft","Editar borrador"),"",
      {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
-      canClose:()=>JSON.stringify(editor.read())===initial
+      validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
+      canClose:()=>editor.snapshot()===initial
        ||askDiscard()});
     if(!ok)return;
     const {payload,recipients}=editor.read();
@@ -770,13 +782,14 @@ function managedCard(kind,row,candidates){
      initial:{...row,recipients:recipients.map(r=>r.employee_id)},
      extraRecipients:recipients.filter(r=>!r.active)
       .map(r=>({employee_id:r.employee_id,display_name:r.display_name,role:r.role,active:false}))});
-    const initial=JSON.stringify(editor.read());
+    const initial=editor.snapshot();
     const ok=await confirmDialog(planWord("修改","Edit","Editar")+" · "+publicationKinds[kind].title(),
      planWord("内容变更后，全部接收人需要重新阅读确认；仅修改名单不影响已读状态。",
       "Content changes require every recipient to read again; recipient-only changes keep read status.",
       "Los cambios de contenido requieren que todos vuelvan a leer; cambiar solo destinatarios conserva el estado."),
      {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
-      canClose:()=>JSON.stringify(editor.read())===initial
+      validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
+      canClose:()=>editor.snapshot()===initial
        ||askDiscard()});
     if(!ok)return;
     const {payload,recipients:chosen}=editor.read();
@@ -1003,6 +1016,7 @@ function safe(fn) {
     try {
       await fn(e);
     } catch (err) {
+      clearLoading(document, uiText("加载失败，请重试"));
       msg(translateError(err.message));
     }
   };
@@ -1140,13 +1154,29 @@ function reset() {
   shiftStyle();
   $("cancelEdit").hidden = true;
 }
-async function init() {
+let initPromise=null,initUser=null;
+// Single-flight: a timed-out (zombie) init and a retry share one run for
+// the same account; a different account waits for the old run to settle
+// instead of racing it and overwriting identity.
+function initOnce(userId) {
+  if (initPromise) {
+    if (!userId || initUser === userId) return initPromise;
+    return initPromise.catch(()=>{}).then(()=>initOnce(userId));
+  }
+  initUser = userId || null;
+  initPromise = init(userId).finally(()=>{ initPromise=null; initUser=null; });
+  return initPromise;
+}
+async function init(expectedUserId) {
   const u = check(await db.auth.getUser()).user;
   if (!u) return;
+  if (expectedUserId && u.id !== expectedUserId)
+    throw Error(uiText("登录账号已变化"));
   me = check(
     await db.from("profiles").select("*").eq("id", u.id).maybeSingle(),
   );
   if (!me?.active) {
+    sessionChangePrompted = true;
     await db.auth.signOut();
     throw Error(uiText("账号尚未授权或已停用，请联系管理员"));
   }
@@ -1234,15 +1264,17 @@ $("loginForm").onsubmit = safe(async () => {
   check(await db.auth.setSession(session));
   $("password").value = "";
   hasTypedInput = false;
-  await init();
+  await initOnce(session?.user?.id);
   msg(uiText("登录成功"));
   } finally {loginBusy=false;loginFields.forEach(field=>field.readOnly=false);if(button) button.disabled=false;}
 });
 $("logout").onclick = safe(async () => {
+  sessionChangePrompted = true;
   check(await db.auth.signOut());
   location.reload();
 });
 $("entryTab").onclick = safe(async () => {
+  if(!$("entry").hidden)return;
   settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
   reset();
   view("entry");
@@ -2247,6 +2279,19 @@ async function loadEmployeeManagementContent(){
           employee_leader:fields.is_leader.checked,
           grant_groups:grantGroupIds,
         }));
+        // Locked groups keep their pre-existing extra grants server-side;
+        // mirror that locally so a failed refresh cannot resurrect or
+        // drop grants on the next save.
+        const preserved=[...granted].filter(capability=>{
+          const group=grantGroupByCapability[capability];
+          return group&&((fields.is_leader.checked&&group.leaderFixed)
+            ||(!fields.is_leader.checked&&group.identity));
+        });
+        granted.clear();
+        for(const capability of preserved)granted.add(capability);
+        for(const group of grantGroups)
+          if(grantGroupIds.includes(group.id))
+            for(const capability of group.capabilities)granted.add(capability);
         for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
         details.open = false;
         msg(uiText("权限已保存"));
@@ -2481,6 +2526,7 @@ ownerEmailForm.onsubmit=async event=>{
   if(result?.ok!==true)throw Error("更换结果暂不明确，请联系维护人员");
   clearOwnerEmailForm();
   // Revocation happens on the server; local sign-out removes cached credentials.
+  sessionChangePrompted = true;
   await db.auth.signOut({scope:"local"}).catch(()=>{});
   ownerEmailBusy=false;ownerEmailPanel.open=false;
   await messageDialog(uiText("确认"),uiText("邮箱及密码已更换，请重新登录。"),{closeLabel:planWord("关闭","Close","Cerrar")});
@@ -3233,11 +3279,16 @@ async function sentTasks(business="work") {
   }
 }
 
+let delegationSeq=0;
 async function editDelegations(destination) {
   const panel=destination instanceof HTMLElement?destination:$("workflowPanel");
   if(!me.is_admin) return;
+  const seq=++delegationSeq,owner=me.id,actionAtOpen=activeRecordAction;
+  const current=()=>seq===delegationSeq&&me?.id===owner
+    &&(panel!==$("workflowPanel")||activeRecordAction===actionAtOpen);
   showLoading(panel,uiText("加载中…"));
   const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
+  if(!current())return;
   const byId=new Map(people.map(p=>[p.id,p]));
   const names=new Map(people.map(p=>[p.id,p.display_name]));
   panel.replaceChildren();
@@ -3270,6 +3321,7 @@ async function editDelegations(destination) {
     await editDelegations(panel);msg(uiText("权限已保存"));
   }));
   const grants=check(await db.rpc("list_operation_grants"));
+  if(!current())return;
   // Group rows by recipient and merged group; legacy administrator-only
   // rows stay visible individually so they can be revoked here.
   const grouped=new Map();
@@ -3455,7 +3507,7 @@ async function showRecordActions() {
   // 报表审批 first: it is the collapsed dropdown's displayed item.
   if (teamPermission("can_approve_reports")) recordActionItems.push({
     key:"approval", title:uiText("报表审批"),
-    count:approvalOwner === me.id ? approvalCount : 0,
+    count:approvalOwner === me.id ? approvalCount : "?",
     handler:() => { showApprovalPanel(); return applications(true); }});
   if (teamPermission("can_assign_tasks")) recordActionItems.push(
     {key:"assign",title:uiText("报表催办"),handler:assignTasks},
@@ -3464,14 +3516,14 @@ async function showRecordActions() {
   if (teamPermission("can_restore_reports")) recordActionItems.push(
     {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
     {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")});
+  if (!me.is_admin && teamPermission("can_purge_reports")) recordActionItems.push(
+    {key:"purgePanel",title:uiText("报表永久删除"),handler:()=>openManagement("purgePanel")},
+    {key:"planPurgePanel",title:uiText("计划永久删除"),handler:()=>openManagement("planPurgePanel")});
   if (teamPermission("can_read_logs")) recordActionItems.push(
     {key:"logs",title:uiText("操作日志"),handler:()=>openManagement("logs")});
   if (teamPermission("can_manage_reports")) recordActionItems.push(
     {key:"open",title:uiText("报表管理"),handler:() => openManagement("open")},
     {key:"openPlans",title:uiText("计划管理"),handler:() => openManagement("openPlans")});
-  if (!me.is_admin && teamPermission("can_purge_reports") && !teamPermission("can_restore_reports")) recordActionItems.push(
-    {key:"purgePanel",title:uiText("报表永久删除"),handler:()=>openManagement("purgePanel")},
-    {key:"planPurgePanel",title:uiText("计划永久删除"),handler:()=>openManagement("planPurgePanel")});
   if (recordActionItems.length) {
     managementDropdown = createActionDropdown(recordActionItems, {
       label:uiText("选择管理功能"),
@@ -3484,7 +3536,15 @@ async function showRecordActions() {
   }
   syncRecordActionBar();
   setRecordAction(recordActionItems.some(item=>item.key===activeRecordAction) ? activeRecordAction : "");
-  if (teamPermission("can_approve_reports")) await refreshApprovalNotice();
+  if (teamPermission("can_approve_reports")) {
+    try { await refreshApprovalNotice(); }
+    catch (error) {
+      // A failed count must not block the management area; ? marks the
+      // count as unknown instead of a misleading （0）.
+      if (approvalOwner !== me.id) managementDropdown?.update("approval",{count:"?"});
+      msg(translateError(error.message));
+    }
+  }
 }
 function showApprovalPanel() {
   $("managementPanel").hidden = true;
@@ -3805,22 +3865,56 @@ setInterval(() => {
 // different account, this page must not keep acting under the new identity
 // while showing the old one. Prompt, then refresh into the current account.
 let sessionChangePrompted=false;
+function promptSessionChange(){
+  if(!me||sessionChangePrompted)return;
+  sessionChangePrompted=true;
+  messageDialog(uiText("登录账号已变化"),uiText("登录账号已在其他窗口变化，页面将刷新以显示当前账号。"),
+    {confirmLabel:uiText("确认"),closeLabel:uiText("关闭")}).then(()=>location.reload());
+}
 db.auth.onAuthStateChange((event,session)=>{
   if(!me||sessionChangePrompted)return;
   const changed=session?.user?.id&&session.user.id!==me.id;
   const signedOut=event==="SIGNED_OUT"&&!session;
-  if(!changed&&!signedOut)return;
-  sessionChangePrompted=true;
-  messageDialog(uiText("登录账号已变化"),uiText("登录账号已在其他窗口变化，页面将刷新以显示当前账号。"),
-    {confirmLabel:uiText("确认"),closeLabel:uiText("关闭")}).then(()=>location.reload());
+  if(changed||signedOut)promptSessionChange();
 });
-async function startup(){
+// onAuthStateChange does not fire across tabs, so also watch the shared
+// auth storage entry and re-check the session when this window regains
+// focus or visibility.
+window.addEventListener("storage",event=>{
+  if(!me||sessionChangePrompted||!event.key?.includes("auth-token"))return;
+  if(!event.newValue){promptSessionChange();return;}
+  try{
+    const stored=JSON.parse(event.newValue);
+    const id=stored?.user?.id||stored?.session?.user?.id||stored?.currentSession?.user?.id;
+    if(id&&id!==me.id)promptSessionChange();
+  }catch{}
+});
+let sessionRecheckAt=0;
+async function recheckSession(){
+  if(!me||sessionChangePrompted||document.hidden)return;
+  const now=Date.now();
+  if(now-sessionRecheckAt<2000)return;
+  sessionRecheckAt=now;
+  const owner=me.id;
+  const {data}=await db.auth.getSession().catch(()=>({data:null}));
+  if(me?.id!==owner||sessionChangePrompted)return;
+  if(!data?.session||data.session.user.id!==owner)promptSessionChange();
+}
+window.addEventListener("focus",()=>{void recheckSession();});
+document.addEventListener("visibilitychange",()=>{void recheckSession();});
+let startupPromise=null;
+function startup(){
+  if(startupPromise)return startupPromise;
+  startupPromise=startupOnce().finally(()=>{startupPromise=null;});
+  return startupPromise;
+}
+async function startupOnce(){
   const status=$("startupStatus");
   status.hidden=false;status.textContent=uiText("加载中…");
   try{
     const result=await withTimeout(db.auth.getSession(),15000,uiText("加载超时，请检查网络后重试"));
     if(result.error)throw result.error;
-    if(result.data.session)await withTimeout(init(),20000,uiText("加载超时，请检查网络后重试"));
+    if(result.data.session)await withTimeout(initOnce(result.data.session.user.id),20000,uiText("加载超时，请检查网络后重试"));
     if($("app").hidden)$("login").hidden=false;
     status.hidden=true;
   }catch(error){
