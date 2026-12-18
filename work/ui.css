@@ -41,7 +41,7 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 
 /* Shared one-row action dropdown (management actions) */
 .uiActionDropdown { position:relative; }
-.uiActionDropdownButton[data-variant] { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; margin:0; padding:10px 12px; border:1px solid var(--ui-border); background:#fff; color:var(--ui-text); font-size:17px; text-align:left; }
+.uiActionDropdownButton[data-variant] { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; margin:0; padding:10px 12px; border:1px solid var(--ui-border); background:#fff; color:var(--ui-text); font-size:16px; font-weight:700; text-align:left; }
 .uiActionDropdownButton:focus-visible { outline:2px solid var(--ui-blue); outline-offset:1px; }
 .uiActionDropdownCaption { min-width:0; overflow-wrap:anywhere; }
 .uiActionDropdownChevron { flex:none; color:var(--ui-muted); }
