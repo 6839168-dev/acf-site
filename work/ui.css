@@ -46,11 +46,15 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 .uiActionDropdownCaption { min-width:0; overflow-wrap:anywhere; }
 .uiActionDropdownChevron { flex:none; color:var(--ui-text); font-size:16px; line-height:1; }
 .uiActionCount { color:var(--ui-red); font-weight:700; }
-.uiActionDropdownMenu { position:absolute; z-index:30; top:calc(100% + 6px); left:0; right:0; display:grid; padding:6px; border:1px solid var(--ui-border); border-radius:10px; background:#fff; box-shadow:0 12px 32px #17203333; }
+.uiActionDropdownMenu { position:absolute; z-index:30; top:calc(100% + 6px); left:0; right:0; display:grid; max-height:min(320px,60dvh); overflow-y:auto; overscroll-behavior:contain; padding:6px; border:1px solid var(--ui-border); border-radius:10px; background:#fff; box-shadow:0 12px 32px #17203333; }
 .uiActionDropdownMenu[hidden] { display:none; }
-.uiActionDropdownOption[data-variant] { width:100%; margin:0; padding:10px; border:0; background:transparent; color:var(--ui-text); font-size:15px; text-align:left; }
-.uiActionDropdownOption[data-variant]:hover, .uiActionDropdownOption[data-variant]:focus-visible { background:var(--ui-surface); outline:none; }
-.uiActionDropdownOption[aria-selected="true"] { background:var(--ui-surface); font-weight:700; }
+.uiActionDropdownOption[data-variant] { display:flex; align-items:center; width:100%; min-height:44px; margin:0; padding:10px; border:0; background:transparent; color:var(--ui-text); font-size:15px; text-align:left; overflow-wrap:anywhere; }
+.uiActionDropdownOption[data-variant]:hover { background:var(--ui-surface); }
+.uiActionDropdownOption[data-variant]:focus-visible { background:var(--ui-surface); outline:2px solid var(--ui-blue); outline-offset:-2px; }
+.uiActionDropdownOption[aria-checked="true"] { background:var(--ui-surface); font-weight:700; }
+@media (max-width:600px) {
+  .uiActionDropdownMenu { max-height:min(280px,50dvh); }
+}
 
 #recordActions[hidden] { display:none!important; }
 #recordActions:has(> .uiActionDropdown) { display:block; background:transparent; padding:0; }

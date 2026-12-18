@@ -78,11 +78,27 @@ const xlsxNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
   xlsxRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
   xlsxPkg = "http://schemas.openxmlformats.org/package/2006/relationships",
   xlsxXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+// Excel serial for an ISO civil date (days since 1899-12-30, which absorbs
+// Excel's fictitious 1900-02-29 for every date after it). Returns null for
+// anything that is not a real YYYY-MM-DD date so callers can fall back to
+// text instead of writing a bogus number.
+export function excelDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day) return null;
+  return (ms - Date.UTC(1899, 11, 30)) / 86400000;
+}
 const xlsxStyles =
   xlsxXml +
   '<styleSheet xmlns="' +
   xlsxNs +
-  '"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+  // Custom number format 164 renders serial dates as mm/dd/yyyy; style
+  // index 7 (below) is the bordered/centred detail cell using it.
+  '"><numFmts count="1"><numFmt numFmtId="164" formatCode="mm/dd/yyyy"/></numFmts><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><name val="Arial"/></font><font><b/><sz val="16"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
   [0, 1, 2, 0]
     .map(
       (font, i) =>
@@ -93,7 +109,10 @@ const xlsxStyles =
         '" vertical="center" wrapText="1"/></xf>',
     )
     .join("") +
-  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" shrinkToFit="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" shrinkToFit="1"/></xf>' +
+  // Index 7: like index 1 (bordered, centred, wrapped) plus the mm/dd/yyyy
+  // number format, so detail dates stay real, sortable/filterable dates.
+  '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1" applyFont="1" applyNumberFormat="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
 // Shared sheet builder: callers own rows, merges, breaks and page setup.
 // Letter paper (paperSize 1); setup.scale prints at a fixed scale with
@@ -362,7 +381,10 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
       for (const r of rs.flatMap(record => printRows(record)))
         row(
           [
-            usDate(r.date),
+            // Real Excel date (serial + style 7 mm/dd/yyyy) so the detail
+            // column sorts and filters as dates; the daily-sheet header and
+            // the plan date range stay formatted text.
+            excelDate(r.date) ?? usDate(r.date),
             r.person,
             r.shift,
             r.area,
@@ -372,7 +394,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             r.status,
             r.notes,
           ],
-          [1, 4, 1, 1, 1, 4, 1, 1, 4],
+          [7, 4, 1, 1, 1, 4, 1, 1, 4],
           height(r),
         );
     });

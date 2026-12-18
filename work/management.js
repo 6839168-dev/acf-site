@@ -13,6 +13,7 @@ export function createReportManagement({
   renderPlan,
   planRangeLabel,
   reauthenticate,
+  loadEmployeeNames,
   notify,
   onReset,
   onChanged,
@@ -72,13 +73,32 @@ export function createReportManagement({
   }
   const input = (type, label, value = "") => createInput(type, label, {value, ariaOnly:true});
   const select = (label, choices) => createSelect(label, choices, {ariaOnly:true});
-  async function pages(query) {
+  // Management lists page at 100 rows with a load-more button; the full
+  // result is only fetched when a scope-wide action is clicked, so opening
+  // a page never pulls the whole table. Query factories rebuild the
+  // builder per fetch with the filter values captured at refresh time.
+  const PAGE_SIZE = 100;
+  async function pages(makeQuery) {
     const rows = [];
     for (let start = 0; ; start += 500) {
-      const page = check(await query.range(start, start + 499));
+      const page = check(await makeQuery().range(start, start + 499));
       rows.push(...page);
       if (page.length < 500) return rows;
     }
+  }
+  const fetchPage = async (makeQuery, offset) =>
+    check(await makeQuery().range(offset, offset + PAGE_SIZE - 1));
+  function moreButton(makeQuery, firstPage, appendRows, isCurrent = () => true) {
+    let offset = firstPage.length;
+    const button = action(uiText("加载更多"), async () => {
+      const page = await fetchPage(makeQuery, offset);
+      if (!isCurrent()) return;
+      offset += page.length;
+      appendRows(page);
+      button.hidden = page.length < PAGE_SIZE;
+    });
+    button.hidden = firstPage.length < PAGE_SIZE;
+    return button;
   }
   function confirmation(
     title,
@@ -142,10 +162,16 @@ export function createReportManagement({
     notify(uiText("已移入回收站"));
     await refresh();
   }
-  function selectionControls(rows, render, commands) {
-    const list = createCheckboxList(rows, {
+  // Select-all covers loaded rows only, and says so: batch commands act
+  // on the checked loaded rows, never on pages not yet fetched. Scope
+  // actions (clear filter range / empty bin) fetch the full set at click
+  // time instead. Appended pages are deduplicated by row identity.
+  function selectionControls(rows, render, commands,
+      keyOf = (row) => row.id ?? [row.user_id, row.work_date || row.period_start,
+        row.period_end || "", row.revision].join("|")) {
+    const selection = createCheckboxList(rows, {
       variant: "cards", safe,
-      selectAll: {mode: "checkbox", label: uiText("全选"), commands},
+      selectAll: {mode: "checkbox", label: uiText("全选已加载"), commands},
       count: (n, total) => uiText("已选") + " " + n + " / " + total,
       renderItem: (card, row, field) => {
         field.setAttribute("aria-label",
@@ -154,7 +180,8 @@ export function createReportManagement({
       },
       emptyText: uiText("暂无记录"),
     });
-    return [list.toolbar, list.list];
+    return {controls: selection.toolbar, list: selection.list,
+      appendRows: (more) => selection.append(more, keyOf)};
   }
   function toolbar(current) {
     const items=[];
@@ -171,12 +198,12 @@ export function createReportManagement({
     nav.select(current);
     return nav.root;
   }
+  // Employee names come from the app's coalesced loader (injected);
+  // management never queries profiles itself. The scope rule is
+  // unchanged: a non-administrator's own row stays out of the map.
   async function readEmployees() {
     employees.clear();
-    const people = await pages(
-      db.from("profiles").select("id,display_name").order("id"),
-    );
-    for (const person of people)
+    for (const person of await loadEmployeeNames())
       if (profile().is_admin || person.id !== profile().id)
         employees.set(person.id, person.display_name);
   }
@@ -208,13 +235,8 @@ export function createReportManagement({
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
       showLoading(results,uiText("加载中…"));
-      let query = db
-        .rpc("manageable_work_reports")
-        .select("*")
-        .order("work_date", { ascending: false })
-        .order("user_id");
-      if (!profile().is_admin) query = query.neq("user_id", profile().id);
-      if (employee.value) query = query.eq("user_id", employee.value);
+      const employeeValue = employee.value;
+      let bounds = null;
       if (["current", "month"].includes(mode.value)) {
         const value =
           mode.value === "month" ? month.value : today().slice(0, 7);
@@ -222,25 +244,37 @@ export function createReportManagement({
           results.textContent = uiText("请选择月份");
           return;
         }
-        const bounds = monthRange(value);
-        query = query
-          .gte("work_date", bounds.start)
-          .lte("work_date", bounds.end);
+        bounds = monthRange(value);
       } else if (["day", "range"].includes(mode.value)) {
         const last = mode.value === "day" ? start.value : end.value;
         if (!start.value || !last || start.value > last) {
           results.textContent = uiText("请选择有效日期范围");
           return;
         }
-        query = query.gte("work_date", start.value).lte("work_date", last);
+        bounds = {start: start.value, end: last};
       }
-      const rows = await pages(query);
+      const makeQuery = () => {
+        let query = db
+          .rpc("manageable_work_reports")
+          .select("*")
+          .order("work_date", { ascending: false })
+          .order("user_id");
+        if (!profile().is_admin) query = query.neq("user_id", profile().id);
+        if (employeeValue) query = query.eq("user_id", employeeValue);
+        if (bounds) query = query.gte("work_date", bounds.start).lte("work_date", bounds.end);
+        return query;
+      };
+      const rows = await fetchPage(makeQuery, 0);
       if (request !== sequence || !body.isConnected) return;
-      const clear = action(uiText("清空当前筛选范围"), () =>
-        deleteReports(rows, refresh, { scope: true }), "danger",
-      );
+      // Scope clear fetches the whole filtered set when clicked, not the
+      // pages loaded so far; the confirmation counts that full set.
+      const clear = action(uiText("清空当前筛选范围"), async () => {
+        const all = await pages(makeQuery);
+        if (request !== sequence || !body.isConnected) return;
+        await deleteReports(all, refresh, { scope: true });
+      }, "danger");
       clear.disabled = !rows.length;
-      const [controls, list] = selectionControls(
+      const selection = selectionControls(
         rows,
         (card, row) => {
           const hours = Number(
@@ -275,8 +309,10 @@ export function createReportManagement({
         },
         [[uiText("批量删除"), (selected) => deleteReports(selected, refresh), "danger"]],
       );
+      const more = moreButton(makeQuery, rows, selection.appendRows,
+        () => request === sequence && body.isConnected);
       const scope=node("div"); scope.className="managementScope"; scope.append(clear);
-      results.replaceChildren(controls, list, scope);
+      results.replaceChildren(selection.controls, selection.list, more, scope);
     }
     for (const field of [employee, mode, month, start, end])
       field.onchange = () => refresh().catch((error) => { clearLoading(results, uiText("加载失败，请重试")); notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")); });
@@ -360,27 +396,28 @@ export function createReportManagement({
   }
   async function purgePanel() {
     const body = section(uiText("永久删除回收记录"));
-    const rows = await pages(db.rpc("purgeable_recycle_entries").order("deleted_at", {ascending:false}).order("id"));
+    const makeQuery = () => db.rpc("purgeable_recycle_entries").order("deleted_at", {ascending:false}).order("id");
+    const rows = await fetchPage(makeQuery, 0);
     if (!body.isConnected) return;
-    const [controls,list] = selectionControls(rows,(card,row)=>{
+    const selection = selectionControls(rows,(card,row)=>{
       renderReport(card,row,row.employee_name);
     },[[uiText("永久删除所选"),purge,"danger"]]);
-    fill(body, toolbar("purge"),controls,list);
+    const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
+    fill(body, toolbar("purge"),selection.controls,selection.list,more);
   }
   async function recycle() {
     const body = section(uiText("报表回收站"));
     await readEmployees();
-    const rows = await pages(
-      db
+    const makeQuery = () => db
         .from("report_recycle_bin")
         .select("*")
         .order("deleted_at", { ascending: false })
-        .order("id"),
-    );
+        .order("id");
+    const rows = await fetchPage(makeQuery, 0);
     if (!body.isConnected) return;
     const commands = [[uiText("恢复所选"), restore,"success"]];
     if (profile().is_admin) commands.push([uiText("永久删除所选"), purge,"danger"]);
-    const [controls, list] = selectionControls(
+    const selection = selectionControls(
       rows,
       (card, row) => {
         card.append(
@@ -409,9 +446,14 @@ export function createReportManagement({
       },
       commands,
     );
-    fill(body, toolbar("recycle"), controls, list);
+    const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
+    fill(body, toolbar("recycle"), selection.controls, selection.list, more);
     if (profile().is_admin && rows.length)
-      body.append(action(uiText("清空回收站"), () => purge(rows, true),"danger"));
+      body.append(action(uiText("清空回收站"), async () => {
+        const all = await pages(makeQuery);
+        if (!body.isConnected) return;
+        await purge(all, true);
+      },"danger"));
   }
 
   function planSummary(rows) {
@@ -490,14 +532,7 @@ export function createReportManagement({
       start.hidden = !["range", "day"].includes(mode.value);
       end.hidden = mode.value !== "range";
       showLoading(results,uiText("加载中…"));
-      let query = db
-        .rpc("manageable_plan_versions")
-        .select("*")
-        .order("period_start", { ascending: false })
-        .order("period_end", { ascending: false })
-        .order("user_id");
-      if (!profile().is_admin) query = query.neq("user_id", profile().id);
-      if (employee.value) query = query.eq("user_id", employee.value);
+      const employeeValue = employee.value;
       // Periods intersect the filter range and are never split.
       let from = null, to = null;
       if (["current", "month"].includes(mode.value)) {
@@ -515,14 +550,27 @@ export function createReportManagement({
           return;
         }
       }
-      if (from) query = query.lte("period_start", to).gte("period_end", from);
-      const rows = await pages(query);
+      const makeQuery = () => {
+        let query = db
+          .rpc("manageable_plan_versions")
+          .select("*")
+          .order("period_start", { ascending: false })
+          .order("period_end", { ascending: false })
+          .order("user_id");
+        if (!profile().is_admin) query = query.neq("user_id", profile().id);
+        if (employeeValue) query = query.eq("user_id", employeeValue);
+        if (from) query = query.lte("period_start", to).gte("period_end", from);
+        return query;
+      };
+      const rows = await fetchPage(makeQuery, 0);
       if (request !== sequence || !body.isConnected) return;
-      const clear = action(uiText("清空当前筛选范围"), () =>
-        deletePlans(rows, refresh, { scope: true }), "danger",
-      );
+      const clear = action(uiText("清空当前筛选范围"), async () => {
+        const all = await pages(makeQuery);
+        if (request !== sequence || !body.isConnected) return;
+        await deletePlans(all, refresh, { scope: true });
+      }, "danger");
       clear.disabled = !rows.length;
-      const [controls, list] = selectionControls(
+      const selection = selectionControls(
         rows,
         (card, row) => {
           card.append(
@@ -554,8 +602,10 @@ export function createReportManagement({
         },
         [[uiText("批量删除"), (selected) => deletePlans(selected, refresh), "danger"]],
       );
+      const more = moreButton(makeQuery, rows, selection.appendRows,
+        () => request === sequence && body.isConnected);
       const scope = node("div"); scope.className = "managementScope"; scope.append(clear);
-      results.replaceChildren(controls, list, scope);
+      results.replaceChildren(selection.controls, selection.list, more, scope);
     }
     for (const field of [employee, mode, month, start, end])
       field.onchange = () => refresh().catch((error) => { clearLoading(results, uiText("加载失败，请重试")); notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")); });
@@ -632,28 +682,29 @@ export function createReportManagement({
   }
   async function planPurgePanel() {
     const body = section(uiText("永久删除计划回收记录"));
-    const rows = await pages(db.rpc("purgeable_plan_recycle_entries").order("deleted_at", {ascending:false}).order("id"));
+    const makeQuery = () => db.rpc("purgeable_plan_recycle_entries").order("deleted_at", {ascending:false}).order("id");
+    const rows = await fetchPage(makeQuery, 0);
     if (!body.isConnected) return;
-    const [controls, list] = selectionControls(rows, (card, row) => {
+    const selection = selectionControls(rows, (card, row) => {
       card.append(node("strong", row.employee_name + " · " + planRangeLabel(row.period_start, row.period_end)));
       renderPlan(card, row);
     }, [[uiText("永久删除所选"), purgePlans, "danger"]]);
-    fill(body, toolbar("planPurge"), controls, list);
+    const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
+    fill(body, toolbar("planPurge"), selection.controls, selection.list, more);
   }
   async function planRecycle() {
     const body = section(uiText("计划回收站"));
     await readEmployees();
-    const rows = await pages(
-      db
+    const makeQuery = () => db
         .from("plan_recycle_bin")
         .select("*")
         .order("deleted_at", { ascending: false })
-        .order("id"),
-    );
+        .order("id");
+    const rows = await fetchPage(makeQuery, 0);
     if (!body.isConnected) return;
     const commands = [[uiText("恢复所选"), restorePlans, "success"]];
     if (profile().is_admin) commands.push([uiText("永久删除所选"), purgePlans, "danger"]);
-    const [controls, list] = selectionControls(
+    const selection = selectionControls(
       rows,
       (card, row) => {
         card.append(
@@ -682,56 +733,72 @@ export function createReportManagement({
       },
       commands,
     );
-    fill(body, toolbar("planRecycle"), controls, list);
+    const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
+    fill(body, toolbar("planRecycle"), selection.controls, selection.list, more);
     if (profile().is_admin && rows.length)
-      body.append(action(uiText("清空回收站"), () => purgePlans(rows, true), "danger"));
+      body.append(action(uiText("清空回收站"), async () => {
+        const all = await pages(makeQuery);
+        if (!body.isConnected) return;
+        await purgePlans(all, true);
+      }, "danger"));
   }
   async function logs() {
     const body = section(uiText("报表管理操作日志"));
     const loading = createLoading(uiText("加载中…"));
     fill(body, toolbar("logs"), loading);
-    const rows = await pages(
-      db
+    const makeQuery = () => db
         .from("report_management_logs")
         .select("*")
-        .order("id", { ascending: false }),
-    );
+        .order("id", { ascending: false });
+    const rows = await fetchPage(makeQuery, 0);
     if (!body.isConnected) return;
     loading.remove();
-    if (!rows.length) body.append(createEmpty(uiText("暂无操作记录")));
-    for (const row of rows) {
-      const entry = node("article");
+    const list = node("div");
+    const seen = new Set();
+    const appendRows = (page) => {
+      for (const row of page) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        list.append(logEntry(row));
+      }
+    };
+    if (!rows.length) list.append(createEmpty(uiText("暂无操作记录")));
+    appendRows(rows);
+    const more = moreButton(makeQuery, rows, appendRows, () => body.isConnected);
+    body.append(list, more);
+  }
+  function logEntry(row) {
+    const entry = node("article");
+    entry.append(
+      node("strong", operations[row.operation] || row.operation || "—"),
+      node(
+        "p",
+        [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? dateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
+      ),
+    );
+    if (row.employee_name)
       entry.append(
-        node("strong", operations[row.operation] || row.operation || "—"),
         node(
           "p",
-          [row.actor_name === "已删除员工" ? uiText("已删除员工") : row.actor_name || (row.actor_id ? uiText("已删除员工") : null), row.occurred_at && Number.isFinite(Date.parse(row.occurred_at)) ? dateTime(row.occurred_at) : null].filter(Boolean).join(" · ") + uiText(" · 成功"),
+          [row.employee_name, row.work_date && usDate(row.work_date)].filter(Boolean).join(" · "),
         ),
       );
-      if (row.employee_name)
-        entry.append(
-          node(
-            "p",
-            [row.employee_name, row.work_date && usDate(row.work_date)].filter(Boolean).join(" · "),
-          ),
-        );
-      if (row.report_count)
-        entry.append(
-          node(
-            "small",
-            row.operation?.startsWith("plan_")
-              ? row.report_count + uiText("份计划，") + (row.item_count ?? "—") + uiText("项")
-              : row.report_count +
-                uiText("份，") +
-                (row.item_count ?? "—") +
-                uiText("项，") +
-                (row.total_hours != null && Number.isFinite(Number(row.total_hours)) ? Number(row.total_hours) : "—") +
-                uiText("小时"),
-          ),
-        );
-      if (row.reason) entry.append(node("p", row.reason));
-      body.append(entry);
-    }
+    if (row.report_count)
+      entry.append(
+        node(
+          "small",
+          row.operation?.startsWith("plan_")
+            ? row.report_count + uiText("份计划，") + (row.item_count ?? "—") + uiText("项")
+            : row.report_count +
+              uiText("份，") +
+              (row.item_count ?? "—") +
+              uiText("项，") +
+              (row.total_hours != null && Number.isFinite(Number(row.total_hours)) ? Number(row.total_hours) : "—") +
+              uiText("小时"),
+        ),
+      );
+    if (row.reason) entry.append(node("p", row.reason));
+    return entry;
   }
   async function reset() {
     const ticket = check(await db.rpc("preview_report_reset")),

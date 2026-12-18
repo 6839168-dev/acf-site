@@ -1,3 +1,5 @@
+import {uiText} from "./i18n.js";
+
 export function node(tag, text) {
   const element = document.createElement(tag);
   if (text) element.textContent = text;
@@ -90,7 +92,7 @@ export function setDisclosure(button, content, expanded) {
   button.closest(".uiDisclosure")?.classList.toggle("expanded", expanded);
 }
 
-export function attachDialogClose(dialog, heading, {label="Close", canClose=()=>true, onClose=()=>dialog.close("cancel")}={}){
+export function attachDialogClose(dialog, heading, {label=uiText("关闭"), canClose=()=>true, onClose=()=>dialog.close("cancel")}={}){
   const header=document.createElement("div");
   header.className="uiDialogHead";
   const close=styleButton(document.createElement("button"),"icon");
@@ -117,8 +119,7 @@ export function createDialog(title, body, {canClose=()=>true, onClose, closeLabe
   dialog.append(heading);
   if(body) dialog.append(...[].concat(body));
   document.body.append(dialog);
-  const lang=document.documentElement.lang;
-  const close=attachDialogClose(dialog,heading,{label:closeLabel||(lang.startsWith("zh")?"关闭":lang.startsWith("es")?"Cerrar":"Close"),canClose,onClose:onClose?()=>onClose(dialog):undefined});
+  const close=attachDialogClose(dialog,heading,{label:closeLabel||uiText("关闭"),canClose,onClose:onClose?()=>onClose(dialog):undefined});
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
 }
@@ -184,39 +185,62 @@ export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
 // selected one) without expanding any content; choosing an item reports it
 // through onSelect and the caller opens that content. A count is always
 // rendered after the title (red when positive, plain at zero), which a
-// native <select> cannot do.
+// native <select> cannot do. Menu-button semantics (menu/menuitemradio):
+// arrows/Home/End move with a roving tabindex, Escape/Tab/outside
+// pointerdown/focus leaving the root close it, and choosing returns focus
+// to the button. Callers replacing the root must destroy() it so the
+// document-level listener does not leak.
+let actionDropdownSeq=0;
 export function createActionDropdown(items,{label,onSelect,formatCount=count=>"（"+count+"）"}={}){
   const root=document.createElement("div");root.className="uiActionDropdown";
   const button=styleButton(document.createElement("button"),"secondary");
   button.type="button";button.className="uiActionDropdownButton";
-  button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
-  if(label)button.setAttribute("aria-label",label);
+  const menu=document.createElement("div");menu.className="uiActionDropdownMenu";
+  menu.id="uiActionDropdownMenu-"+(++actionDropdownSeq);
+  menu.setAttribute("role","menu");if(label)menu.setAttribute("aria-label",label);menu.hidden=true;
+  button.setAttribute("aria-haspopup","menu");button.setAttribute("aria-expanded","false");
+  button.setAttribute("aria-controls",menu.id);
   const caption=document.createElement("span");caption.className="uiActionDropdownCaption";
   const chevron=document.createElement("span");chevron.className="uiActionDropdownChevron";
   chevron.setAttribute("aria-hidden","true");chevron.textContent="▾";
   button.append(caption,chevron);
-  const menu=document.createElement("div");menu.className="uiActionDropdownMenu";
-  menu.setAttribute("role","listbox");if(label)menu.setAttribute("aria-label",label);menu.hidden=true;
-  const entries=new Map();let selectedKey="",displayedKey=items[0]?.key??"";
+  const entries=new Map();
+  let selectedKey="",displayedKey=items[0]?.key??"",activeKey=displayedKey,destroyed=false;
   const renderCaption=(target,item)=>{
     target.replaceChildren(node("span",item?.title??""));
     if(item&&"count" in item){const count=node("span",formatCount(item.count));if(item.count>0)count.className="uiActionCount";target.append(count);}
   };
-  const renderButton=()=>renderCaption(caption,entries.get(displayedKey)?.item);
+  const renderButton=()=>{
+    const item=entries.get(displayedKey)?.item;
+    renderCaption(caption,item);
+    // The aria-label overrides the visible caption for assistive tech, so
+    // it must carry the current item and its count, not just the label.
+    const current=item?item.title+("count" in item?formatCount(item.count):""):"";
+    const aria=[label,current].filter(Boolean).join(": ");
+    if(aria)button.setAttribute("aria-label",aria);else button.removeAttribute("aria-label");
+  };
+  const syncTabStops=()=>{
+    for(const [key,{option}] of entries)option.tabIndex=key===activeKey?0:-1;
+  };
   const close=()=>{menu.hidden=true;button.setAttribute("aria-expanded","false");};
-  const open=()=>{menu.hidden=false;button.setAttribute("aria-expanded","true");};
+  const open=()=>{if(destroyed)return;menu.hidden=false;button.setAttribute("aria-expanded","true");};
+  const focusItem=key=>{
+    const entry=entries.get(key);if(!entry)return;
+    activeKey=key;syncTabStops();entry.option.focus();
+  };
   for(const item of items){
     const option=styleButton(document.createElement("button"),"secondary");
     option.type="button";option.className="uiActionDropdownOption";
-    option.setAttribute("role","option");option.setAttribute("aria-selected","false");
+    option.setAttribute("role","menuitemradio");option.setAttribute("aria-checked","false");
     option.dataset.actionKey=item.key;renderCaption(option,item);
-    option.onclick=()=>{close();onSelect?.(item.key);};
+    option.onclick=()=>{close();button.focus();onSelect?.(item.key);};
     entries.set(item.key,{item,option});menu.append(option);
   }
   const select=key=>{
     selectedKey=entries.has(key)?key:"";
     displayedKey=selectedKey||items[0]?.key||"";
-    for(const [value,{option}] of entries)option.setAttribute("aria-selected",String(value===selectedKey));
+    activeKey=displayedKey;syncTabStops();
+    for(const [value,{option}] of entries)option.setAttribute("aria-checked",String(value===selectedKey));
     renderButton();
   };
   const update=(key,patch)=>{
@@ -225,22 +249,44 @@ export function createActionDropdown(items,{label,onSelect,formatCount=count=>"�
     if(displayedKey===key)renderButton();
   };
   button.onclick=()=>{if(menu.hidden)open();else close();};
-  button.addEventListener("keydown",event=>{
-    if(event.key!=="ArrowDown")return;
-    event.preventDefault();open();
-    (entries.get(selectedKey)?.option||menu.firstElementChild)?.focus();
-  });
-  root.addEventListener("keydown",event=>{
-    if(event.key!=="Escape"||menu.hidden)return;
-    event.preventDefault();close();button.focus();
-  });
+  const keys=items.map(item=>item.key);
+  const onKeydown=event=>{
+    if(menu.hidden){
+      if(event.target!==button||(event.key!=="ArrowDown"&&event.key!=="ArrowUp"))return;
+      event.preventDefault();open();
+      focusItem(event.key==="ArrowDown"?(selectedKey||keys[0]):keys.at(-1));
+      return;
+    }
+    if(event.key==="Escape"){event.preventDefault();close();button.focus();return;}
+    // Tab closes and lets focus move on naturally (no preventDefault).
+    if(event.key==="Tab"){close();return;}
+    if(!["ArrowDown","ArrowUp","Home","End"].includes(event.key)||!keys.length)return;
+    event.preventDefault();
+    const current=keys.indexOf(event.target?.dataset?.actionKey);
+    if(event.key==="Home")focusItem(keys[0]);
+    else if(event.key==="End")focusItem(keys.at(-1));
+    else if(current<0)focusItem(event.key==="ArrowDown"?(selectedKey||keys[0]):keys.at(-1));
+    else focusItem(keys[(current+(event.key==="ArrowDown"?1:-1)+keys.length)%keys.length]);
+  };
+  const onFocusout=event=>{
+    if(!menu.hidden&&!root.contains(event.relatedTarget))close();
+  };
   const outside=event=>{
-    if(!root.isConnected){document.removeEventListener("click",outside);return;}
     if(!root.contains(event.target))close();
   };
-  document.addEventListener("click",outside);
-  root.append(button,menu);renderButton();
-  return {root,select,update,close,get selectedKey(){return selectedKey;}};
+  root.addEventListener("keydown",onKeydown);
+  root.addEventListener("focusout",onFocusout);
+  document.addEventListener("pointerdown",outside);
+  const destroy=()=>{
+    if(destroyed)return;destroyed=true;close();
+    document.removeEventListener("pointerdown",outside);
+    root.removeEventListener("keydown",onKeydown);
+    root.removeEventListener("focusout",onFocusout);
+    button.onclick=null;
+    for(const {option} of entries.values())option.onclick=null;
+  };
+  root.append(button,menu);syncTabStops();renderButton();
+  return {root,select,update,close,destroy,get selectedKey(){return selectedKey;}};
 }
 export function createRecordCard(title,total){
   const card=document.createElement("article"),head=document.createElement("div");
@@ -318,6 +364,31 @@ export function withTimeout(promise,ms,message){
     timer=setTimeout(()=>reject(new Error(message)),ms);
   })]).finally(()=>clearTimeout(timer));
 }
+// In-flight coalescing with a trailing rerun: calls made while a run is
+// in flight do not start a parallel run; they mark the flight dirty so it
+// reruns once after the current run settles, and every caller awaits that
+// trailing run. A mutation that lands mid-flight is therefore never lost
+// behind a stale result, and bursts collapse to at most two runs. The
+// trailing run uses the latest call's arguments; if it succeeds, an error
+// from the superseded run is dropped, otherwise the last error throws.
+export function coalesceAsync(run){
+  let flight=null,queued=false,latestArgs=[];
+  return (...args)=>{
+    latestArgs=args;
+    if(flight){queued=true;return flight;}
+    flight=(async()=>{
+      let error;
+      try{
+        do{
+          queued=false;error=undefined;
+          try{await run(...latestArgs);}catch(e){error=e;}
+        }while(queued);
+      }finally{flight=null;queued=false;}
+      if(error)throw error;
+    })();
+    return flight;
+  };
+}
 // Download/share Excel button pair; callers own the export handlers.
 export function createExportActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
   const root=document.createElement("div");
@@ -330,9 +401,8 @@ export function createExportActions({downloadLabel,shareLabel,onDownload,onShare
 
 // Shared password field: eye toggle inside the field (login/recovery style).
 export function attachPasswordToggle(input, button, {showLabel, hideLabel, slash}={}) {
-  const lang=document.documentElement.lang;
-  showLabel=showLabel||(lang.startsWith("zh")?"显示密码":lang.startsWith("es")?"Mostrar contraseña":"Show password");
-  hideLabel=hideLabel||(lang.startsWith("zh")?"隐藏密码":lang.startsWith("es")?"Ocultar contraseña":"Hide password");
+  showLabel=showLabel||uiText("显示密码");
+  hideLabel=hideLabel||uiText("隐藏密码");
   const sync=()=>{const show=input.type!=="password";
     button.setAttribute("aria-label",show?hideLabel:showLabel);
     button.setAttribute("aria-pressed",String(show));
@@ -387,17 +457,19 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
   const list = variant === "cards" ? node("div") : root;
   if (toolbar) root.append(list);
   const entries = [], checks = [];
+  const allItems = [...items];
   const countEl = count ? node("small") : null;
   if (countEl) countEl.setAttribute("aria-live", "polite");
-  let allField = null, commandButtons = [];
+  let allField = null, commandButtons = [], emptyEl = null;
+  const groupHeadings = new Map();
   const selectedItems = () => entries.filter(e => e.field.checked).map(e => e.item);
   function sync() {
     const n = checks.filter(c => c.checked).length;
-    if (countEl) countEl.textContent = typeof count === "function" ? count(n, items.length) : n + " / " + items.length;
+    if (countEl) countEl.textContent = typeof count === "function" ? count(n, allItems.length) : n + " / " + allItems.length;
     if (allField) {
-      allField.checked = items.length > 0 && n === items.length;
-      allField.indeterminate = n > 0 && n < items.length;
-      allField.disabled = !items.length;
+      allField.checked = allItems.length > 0 && n === allItems.length;
+      allField.indeterminate = n > 0 && n < allItems.length;
+      allField.disabled = !allItems.length;
     }
     commandButtons.forEach(b => b.disabled = !n);
     onChange?.(selectedItems());
@@ -427,6 +499,19 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
     entries.push(entry); checks.push(field);
     return entry;
   }
+  function placeRow(item, row) {
+    if (!grouped) { list.append(row); return; }
+    if (!groupHeadings.has(item.group)) {
+      const heading = node("div", item.groupLabel ?? item.group);
+      heading.className = "uiCheckGroup";
+      groupHeadings.set(item.group, heading);
+      list.append(heading);
+    }
+    // Keep the row under its own heading even when later groups exist.
+    const headings = [...groupHeadings.values()];
+    const next = headings[headings.indexOf(groupHeadings.get(item.group)) + 1];
+    if (next) list.insertBefore(row, next); else list.append(row);
+  }
   if (grouped) {
     const order = groups || [...new Set(items.map(i => i.group))].map(key => ({key, label:key}));
     for (const {key, label} of order) {
@@ -434,13 +519,35 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
       if (!group.length) continue;
       const heading = node("div", label);
       heading.className = "uiCheckGroup";
+      groupHeadings.set(key, heading);
       list.append(heading);
       group.forEach(item => list.append(addEntry(item).row));
     }
   } else {
     items.forEach(item => list.append(addEntry(item).row));
   }
-  if (!items.length && emptyText) list.append(createEmpty(emptyText));
+  if (!items.length && emptyText) { emptyEl = createEmpty(emptyText); list.append(emptyEl); }
+  // Append one more page without rebuilding the list: existing rows and
+  // their checked state stay untouched. Items already present (by keyOf,
+  // defaulting to key/id/value/identity) and duplicates inside the page
+  // are skipped, so overlapping pages from concurrent inserts cannot
+  // double-render. Select-all and the count always cover loaded items
+  // only. Returns the items actually added.
+  function append(newItems, keyOf = item => item.key ?? item.id ?? item.value ?? item) {
+    const seen = new Set(allItems.map(keyOf));
+    const added = [];
+    for (const item of newItems) {
+      const key = keyOf(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      allItems.push(item);
+      placeRow(item, addEntry(item).row);
+      added.push(item);
+    }
+    if (added.length && emptyEl) { emptyEl.remove(); emptyEl = null; }
+    sync();
+    return added;
+  }
   if (selectAll?.mode === "checkbox") {
     allField = createCheckbox(selectAll.label, {ariaOnly:true});
     const allLabel = node("label");
@@ -463,7 +570,8 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
     if (countEl) root.append(countEl);
   }
   sync();
-  return {root, toolbar, list, entries, checks,
+  return {root, toolbar, list, entries, checks, append,
+    get total() { return allItems.length; },
     values: () => entries.filter(e => e.field.checked).map(e => e.field.value),
     selectedItems, sync};
 }
@@ -570,13 +678,12 @@ export function bindCopy(card, getText, {onSuccess, onError, holdMs = 550, ariaL
 }
 // Shared one-button information dialog (replaces native alert).
 export function messageDialog(title, description, {confirmLabel, closeLabel} = {}) {
-  const lang = document.documentElement.lang;
   const detail = document.createElement("p");
   detail.textContent = description;
   detail.className = "preWrap";
   const ok = styleButton(document.createElement("button"), "primary");
   ok.type = "button";
-  ok.textContent = confirmLabel || (lang.startsWith("zh") ? "知道了" : lang.startsWith("es") ? "Entendido" : "OK");
+  ok.textContent = confirmLabel || uiText("知道了");
   const actions = document.createElement("div");
   actions.className = "uiActions uiActions--equal";
   actions.append(ok);

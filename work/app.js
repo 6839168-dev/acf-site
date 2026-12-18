@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createWarning, createLoading, showLoading, clearLoading, withTimeout, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createCheckbox, createTextarea, createReasonField, createCard, styleButton, sortButton, setDisclosure, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, createLoading, showLoading, clearLoading, withTimeout, coalesceAsync, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 // Keep sorting lightweight; the Excel writer is loaded only on demand.
@@ -43,7 +43,7 @@ const askConfirm=(message,options={})=>{
     variant:options.variant||"primary"});
 };
 const askDiscard=(message)=>askConfirm(
-  message||planWord("有未保存的修改，确定放弃吗？","Discard unsaved changes?","¿Descartar los cambios sin guardar?"),
+  message||uiText("有未保存的修改，确定放弃吗？"),
   {cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃修改"),variant:"danger"});
 async function askInput(message, initial="", type="text", options={}){
   const field=document.createElement("input");
@@ -152,26 +152,22 @@ $("wordMode").onchange = wordMode;
 function hasManagementRole() {
   return systemOwner || me.is_admin || me.is_leader;
 }
-const planWord=(zh,en,es)=>({"zh-CN":zh,en,es})[language]||zh;
-// my_plan_versions is not paginated, so PostgREST silently caps it at its
-// default 1,000-row limit; at the cap the result may be incomplete.
-const PLAN_VERSION_ROW_LIMIT=1000;
-const planTruncationWarning=()=>planWord(
- "⚠ 计划已达1000条上限，结果可能不完整。请缩小日期范围后重试。",
- "⚠ Plans hit the 1,000-row limit and may be incomplete. Narrow the date range and try again.",
- "⚠ Los planes alcanzaron el límite de 1.000 filas y pueden estar incompletos. Reduzca el intervalo de fechas e inténtelo de nuevo.");
+// my_plan_versions is paginated server-side (page_size/page_offset, outer
+// order + limit/offset): the personal list pages at 100, export loops at
+// 200, and the exact-period lookup loops at 100 until found. No result is
+// silently capped, so there is no truncation warning anymore.
 // Every card copies through the shared bindCopy with the same feedback.
 const copyCard=(card,text,label)=>bindCopy(card,text,{
- ariaLabel:label||planWord("长按或按回车复制","Hold or press Enter to copy","Mantenga pulsado o presione Enter para copiar"),
+ ariaLabel:label||uiText("长按或按回车复制"),
  onSuccess:()=>msg(uiText("已复制，可直接粘贴到微信")),
  onError:()=>msg(uiText("复制失败，请重试"))});
 const numberedItems=items=>items.map((item,i)=>(i+1)+"、"+(typeof item==="string"?item:item.content));
 function planCopyText(name,start,end,items,what){
- return [name+" · "+(what||planWord("工作计划","Work plan","Plan de trabajo")),
+ return [name+" · "+(what||uiText("工作计划")),
   planRangeLabel(start,end),"",...numberedItems(items)].join("\n");
 }
 // Candidate personal plan entry uses the existing navigation and authenticated client.
-const entryWords=({"zh-CN":["录入","工作录入","计划录入"],en:["Entry","Work entry","Plan entry"],es:["Registro","Registro de trabajo","Registro de planes"]})[language]||["录入","工作录入","计划录入"];
+const entryWords=[uiText("录入"),uiText("工作录入"),uiText("计划录入")];
 $("entryTab").textContent=entryWords[0];
 const entrySwitch=createBusinessSwitch({workLabel:entryWords[1],planLabel:entryWords[2],label:entryWords[0],onSelect:key=>{if(key==="work")$("entryTab").click();}});
 entrySwitch.root.hidden=true;
@@ -183,12 +179,12 @@ const planSection=document.createElement("section");
 planSection.id="planEntry";
 planSection.hidden=true;
 $("entry").after(planSection);
-const planLabels=({"zh-CN":["开始日期","结束日期","计划内容","确定"],en:["Start date","End date","Plan content","Confirm"],es:["Fecha de inicio","Fecha de fin","Contenido del plan","Confirmar"]})[language]||["开始日期","结束日期","计划内容","确定"];
+const planLabels=[uiText("开始日期"),uiText("结束日期"),uiText("计划内容"),uiText("确定")];
 const planForm=document.createElement("form");
 planForm.id="planForm";
 const planRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],required:true,
  formatDays:(start,end)=>start&&end&&end>start
-  ? planWord("共"+planRangeDays(workPlanRange(start,end))+"天",planRangeDays(workPlanRange(start,end))+" days",planRangeDays(workPlanRange(start,end))+" días") : ""});
+  ? uiText("共","count")+planRangeDays(workPlanRange(start,end))+uiText("天") : ""});
 const planStart=planRange.start,planEnd=planRange.end,planDays=planRange.days;
 const syncPlanRange=planRange.sync;
 const planContent=createTextarea(null,{ariaOnly:true});
@@ -202,7 +198,7 @@ planSection.append(planForm);
 function planRangeLabel(start,end){
  if(start===end)return fmtDate(start);
  const days=planRangeDays(workPlanRange(start,end));
- return fmtDate(start)+" – "+fmtDate(end)+" · "+planWord("共"+days+"天",days+" days",days+" días");
+ return fmtDate(start)+" – "+fmtDate(end)+" · "+uiText("共","count")+days+uiText("天");
 }
 
 const planDraftList=document.createElement("div");
@@ -212,16 +208,18 @@ const planDraftNotice=document.createElement("p");
 planDraftNotice.className="uiWarning";
 planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
-const queryLabels=({"zh-CN":{month:"按月查看",day:"指定日期",range:"日期范围",start:"开始日期",end:"结束日期",invalid:"请选择有效日期范围（计划查询最多367天）"},en:{month:"By month",day:"Specific date",range:"Date range",start:"Start date",end:"End date",invalid:"Select a valid date range (plans: up to 367 days)"},es:{month:"Por mes",day:"Fecha específica",range:"Intervalo",start:"Fecha de inicio",end:"Fecha de fin",invalid:"Seleccione fechas válidas (planes: hasta 367 días)"}})[language];
+const queryLabels={month:uiText("按月查看"),day:uiText("指定日期"),range:uiText("日期范围"),start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围（计划查询最多367天）")};
 function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
 const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
 const personalPlanList=document.createElement("div");
-const personalPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
+const personalPlanMore=action(uiText("加载更多"),()=>refreshPersonalPlans(true));
+personalPlanMore.hidden=true;
+const personalPlanActions=createExportActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
 const personalPlanExport=personalPlanActions.download,personalPlanShare=personalPlanActions.share;
-personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList);
+personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList,personalPlanMore);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
-const personalWords=({"zh-CN":["报表","我的报表","我的计划"],en:["Reports","My reports","My plans"],es:["Informes","Mis informes","Mis planes"]})[language]||["报表","我的报表","我的计划"];
+const personalWords=[uiText("报表"),uiText("我的报表"),uiText("我的计划")];
 $("recordsTab").textContent=personalWords[0];
 const personalSwitch=createBusinessSwitch({workLabel:personalWords[1],planLabel:personalWords[2],label:personalWords[0],onSelect:key=>{if(key==="work")$("recordsTab").click();}});
 personalSwitch.root.hidden=true;
@@ -229,52 +227,59 @@ $("entry").before(personalSwitch.root);
 personalSwitch.buttons.get("work").id="workRecordsSwitch";
 const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
-let personalPlanSeq=0;
-async function refreshPersonalPlans(){
+let personalPlanSeq=0,personalPlanOffset=0;
+const personalPlanLoaded=new Set();
+async function refreshPersonalPlans(append=false){
  const seq=++personalPlanSeq,owner=me?.id;
- const bounds=personalPlanQuery.read();if(!bounds){personalPlanList.replaceChildren();return;}
+ const bounds=personalPlanQuery.read();if(!bounds){personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
  const {start:from,end:to}=bounds;
- showLoading(personalPlanList,uiText("加载中…"));
- const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to}));
+ const offset=append?personalPlanOffset:0;
+ personalPlanMore.hidden=true;
+ if(!append){showLoading(personalPlanList,uiText("加载中…"));personalPlanLoaded.clear();}
+ const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to,page_size:100,page_offset:offset}));
  if(seq!==personalPlanSeq||me?.id!==owner)return;
- personalPlanList.replaceChildren();
- if(!versions.length){personalPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");return;}
- if(versions.length>=PLAN_VERSION_ROW_LIMIT)personalPlanList.append(createWarning(planTruncationWarning()));
+ if(!append)personalPlanList.replaceChildren();
+ if(!offset&&!versions.length){personalPlanList.textContent=uiText("暂无正式计划");personalPlanOffset=0;return;}
  for(const v of versions){
+  // Appended pages deduplicate by period: an insert shifting offsets
+  // between pages must not render the same period twice.
+  const key=v.period_start+"|"+v.period_end;
+  if(personalPlanLoaded.has(key))continue;
+  personalPlanLoaded.add(key);
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
-  const modify=action(planWord("申请修改","Request changes","Solicitar cambios"),async()=>{
+  const modify=action(uiText("申请修改"),async()=>{
    try{
     const itemEditor=createItemListEditor({
      createField:(value="")=>{
       const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
-      field.setAttribute("aria-label",planWord("计划内容","Plan content","Contenido del plan"));
+      field.setAttribute("aria-label",uiText("计划内容"));
       const row=document.createElement("div"),label=document.createElement("label");
       label.append(document.createTextNode(""),field);row.append(label);
       return {root:row,field,label};
      },
      minItems:0,safe,
-     removeLabel:planWord("删除此项","Remove item","Eliminar elemento"),
-     addLabel:planWord("新增一项","Add item","Añadir elemento"),
+     removeLabel:uiText("删除此项"),
+     addLabel:uiText("新增一项"),
      renumber:entries=>entries.forEach((entry,i)=>{
-      entry.data.label.firstChild.textContent=planWord("第","Item ","Elemento ")+(i+1);
+      entry.data.label.firstChild.textContent=uiText("第")+(i+1);
      }),
      initial:v.items.map(item=>item.content),
     });
     const fields=()=>itemEditor.entries.map(e=>e.data.field);
     const editor=document.createElement("div");
-    const original=createFoldCard(planWord("原内容","Original content","Contenido original"));
+    const original=createFoldCard(uiText("原内容"));
     for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;original.append(p);}
     editor.append(original,itemEditor.root,itemEditor.addButton);
-    const reason=document.createElement("textarea");reason.placeholder=planWord("修改原因（选填）","Reason (optional)","Motivo (opcional)");
+    const reason=document.createElement("textarea");reason.placeholder=uiText("修改原因（选填）");
     const initialFields=JSON.stringify(v.items.map(item=>item.content));
-    const ok=await confirmDialog(planWord("申请修改计划","Request plan changes","Solicitar cambios del plan"),planWord("修改内容经审批通过后才生效。","Changes take effect only after approval.","Los cambios solo se aplican tras la aprobación."),{fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard()});
+    const ok=await confirmDialog(uiText("申请修改计划"),uiText("修改内容经审批通过后才生效。"),{fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard()});
     if(!ok)return;
-    if(fields().some(f=>!f.value.trim()))throw Error(planWord("计划内容不能为空","Plan content cannot be empty","El contenido no puede estar vacío"));
+    if(fields().some(f=>!f.value.trim()))throw Error(uiText("计划内容不能为空"));
     const proposed=fields().map(f=>({content:f.value.trim()}));
-    if(JSON.stringify(proposed.map(item=>item.content))===initialFields){msg(planWord("内容没有变化","No changes","Sin cambios"));return;}
+    if(JSON.stringify(proposed.map(item=>item.content))===initialFields){msg(uiText("内容没有变化"));return;}
     check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
-    msg(planWord("已提交修改申请","Change request submitted","Solicitud de cambio enviada"));
+    msg(uiText("已提交修改申请"));
     await refreshPersonalPlans();await pending();
    }finally{}
   });
@@ -282,10 +287,12 @@ async function refreshPersonalPlans(){
   copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
   personalPlanList.append(card);
  }
+ personalPlanOffset=offset+versions.length;
+ personalPlanMore.hidden=versions.length<100;
 }
 
 let planDraftSeq=0;
-function planItemCount(n){return planWord("共"+n+"项",n+(n===1?" item":" items"),n+(n===1?" elemento":" elementos"));}
+function planItemCount(n){return uiText("共","count")+n+(n===1?uiText("项","singular"):uiText("项"));}
 function planRecordItem(content,index){
  const row=node("div");row.className="recordItem";
  const body=node("div");body.className="recordJob preWrap";
@@ -297,7 +304,7 @@ async function refreshPlanDrafts(){
  if(seq!==planDraftSeq||me?.id!==owner)return;
  planDraftList.replaceChildren();
  planDraftNotice.hidden=!drafts.length;
- planDraftNotice.textContent=planWord("未提交草稿","Unsubmitted drafts","Borradores sin enviar")+"："+drafts.length;
+ planDraftNotice.textContent=uiText("未提交草稿")+"："+drafts.length;
  const groups=new Map();
  for(const d of drafts){
   const key=d.period_start+":"+d.period_end;
@@ -308,17 +315,17 @@ async function refreshPlanDrafts(){
   const card=createRecordCard(planRangeLabel(group[0].period_start,group[0].period_end),planItemCount(group.length));
   for(const [i,d] of group.entries()){
    const row=planRecordItem(d.content,i);
-   const editButton=action(planWord("修改","Edit","Editar"),async()=>{
+   const editButton=action(uiText("修改"),async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
-    field.setAttribute("aria-label",planWord("修改计划内容","Edit plan content","Editar contenido del plan"));
-    const ok=await confirmDialog(planWord("修改计划内容","Edit plan content","Editar contenido del plan"),"",{fields:[field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),canClose:()=>field.value===d.content||askDiscard()});
+    field.setAttribute("aria-label",uiText("修改计划内容"));
+    const ok=await confirmDialog(uiText("修改计划内容"),"",{fields:[field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),canClose:()=>field.value===d.content||askDiscard()});
     const value=ok?field.value:null;
     if(value===null||!value.trim())return;
     check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:d.period_start,period_end:d.period_end,content:value.trim()}}));
     await refreshPlanDrafts();
    });
-   const remove=action(planWord("删除","Delete","Eliminar"),async()=>{
-    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
+   const remove=action(uiText("删除"),async()=>{
+    if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token}));
     await refreshPlanDrafts();await pending();
    });
@@ -330,27 +337,31 @@ async function refreshPlanDrafts(){
   const needsReview=late||Boolean(matchingTask);
   const reviewLabel=matchingTask?.task_type==="revision"?uiText("申请修改"):uiText("申请补交");
   if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
-  const submit=action(needsReview?reviewLabel:planWord("提交计划","Submit plan","Enviar plan"),async()=>{
+  const submit=action(needsReview?reviewLabel:uiText("提交计划"),async()=>{
    try{
     const reason=document.createElement("textarea");
     reason.placeholder=uiText("原因（选填）");
     if(needsReview){
-      if(!await confirmDialog(reviewLabel,planWord("将本日期范围草稿提交审批？","Send these drafts for approval?","¿Enviar estos borradores para aprobación?"),{fields:[reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
-    }else if(!await askConfirm(planWord("提交本日期范围全部草稿？提交后不能直接修改。","Submit all drafts for this date range? Changes require approval.","¿Enviar todos los borradores del intervalo de fechas? Los cambios requieren aprobación."),{confirmLabel:uiText("提交审批")}))return;
+      if(!await confirmDialog(reviewLabel,uiText("将本日期范围草稿提交审批？"),{fields:[reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
+    }else if(!await askConfirm(uiText("提交本日期范围全部草稿？提交后不能直接修改。"),{confirmLabel:uiText("提交审批")}))return;
     const tokens=group.map(d=>d.change_token);
     const latestTasks=check(await db.rpc("my_plan_tasks"));
     const latestTask=latestTasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
     if(late!==isWorkPlanOverdue(first.period_start,first.period_end,today())||latestTask?.id!==matchingTask?.id){
       await refreshPlanDrafts();await pending();
-      msg(planWord("日期或催办状态已变化，请重新确认","Date or reminder status changed; please confirm again","La fecha o el recordatorio cambió; confirme de nuevo"));return;
+      msg(uiText("日期或催办状态已变化，请重新确认"));return;
     }
     if(needsReview){
-     // A one-day intersection query also finds the exact range, without exceeding the query window limit.
-     const versions=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start}));
-     const exact=versions.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end);
-     // A truncated lookup that missed the exact period must not submit
-     // against revision 0 as if no formal plan existed.
-     if(!exact&&versions.length>=PLAN_VERSION_ROW_LIMIT)throw Error(planTruncationWarning());
+     // A one-day intersection query also finds the exact range, without
+     // exceeding the query window limit. Page through every intersecting
+     // period until the exact one is found, so a busy day can never make
+     // the lookup submit against revision 0 as if no formal plan existed.
+     let exact=null;
+     for(let offset=0;!exact;offset+=100){
+      const page=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start,page_size:100,page_offset:offset}));
+      exact=page.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end);
+      if(page.length<100)break;
+     }
      check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null}));
     }else{
      check(await db.rpc("submit_plan_drafts",{tokens}));
@@ -358,12 +369,12 @@ async function refreshPlanDrafts(){
     await refreshPlanDrafts();
     await refreshPersonalPlans();
     await pending();
-    msg(needsReview?planWord("已提交审批","Sent for approval","Enviado para aprobación"):planWord("计划已提交","Plan submitted","Plan enviado"));
+    msg(needsReview?uiText("已提交审批"):uiText("计划已提交"));
    }finally{}
   });
   card.append(submit);
   copyCard(card,planCopyText(me.display_name,first.period_start,first.period_end,group,
-   planWord("计划草稿","Plan draft","Borrador del plan")));
+   uiText("计划草稿")));
   planDraftList.append(card);
  }
 }
@@ -382,7 +393,7 @@ planForm.onsubmit=safe(async()=>{
   planSaveAttempt=null;planContent.value="";
   await refreshPlanDrafts();
   await pending();
-  msg(({"zh-CN":"草稿已保存",en:"Draft saved",es:"Borrador guardado"})[language]||"草稿已保存");
+  msg(uiText("草稿已保存"));
  }finally{planSave.disabled=false;}
 });
 planTab.onclick=safe(async()=>{
@@ -407,16 +418,16 @@ function renderPlanComparison(request){
  const before=request.original_items||[],after=request.proposed_items||[];
  const section=(title,items)=>{
   const heading=document.createElement("h4");heading.textContent=title;root.append(heading);
-  if(!items.length){root.append(createEmpty(planWord("无内容","No items","Sin contenido")));return;}
+  if(!items.length){root.append(createEmpty(uiText("无内容")));return;}
   const list=document.createElement("ol");
   for(const item of items){const li=document.createElement("li");li.className="preWrap";li.textContent=item.content;list.append(li);}
   root.append(list);
  };
- if(before.length)section(planWord("原内容","Original content","Contenido original"),before);
- section(before.length?planWord("新内容","New content","Contenido nuevo"):planWord("申请内容","Requested content","Contenido solicitado"),after);
+ if(before.length)section(uiText("原内容"),before);
+ section(before.length?uiText("新内容"):uiText("申请内容"),after);
  return root;
 }
-const teamSwitch=createBusinessSwitch({workLabel:planWord("工作报表","Work reports","Informes de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:planWord("团队报表","Team reports","Informes del equipo"),onSelect:key=>{if(key==="work")$("teamTab").click();}});
+const teamSwitch=createBusinessSwitch({workLabel:uiText("工作报表"),planLabel:uiText("工作计划","plural"),label:uiText("团队报表"),onSelect:key=>{if(key==="work")$("teamTab").click();}});
 teamSwitch.root.hidden=true;
 $("entry").before(teamSwitch.root);
 teamSwitch.buttons.get("work").id="teamWorkSwitch";
@@ -427,11 +438,11 @@ teamPlanSection.id="teamPlans";teamPlanSection.hidden=true;
 planSection.after(teamPlanSection);
 const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshTeamPlans())});
 const teamPlanEmployee=document.createElement("select");
-teamPlanEmployee.setAttribute("aria-label",planWord("选择员工","Choose employee","Elegir empleado"));
+teamPlanEmployee.setAttribute("aria-label",uiText("选择员工"));
 const teamPlanList=document.createElement("div");
-const teamPlanMore=action(planWord("加载更多","Load more","Cargar más"),()=>refreshTeamPlans(true));
+const teamPlanMore=action(uiText("加载更多"),()=>refreshTeamPlans(true));
 teamPlanMore.hidden=true;
-const teamPlanActions=createExportActions({downloadLabel:planWord("下载计划 Excel","Download plan Excel","Descargar Excel del plan"),shareLabel:planWord("分享计划 Excel","Share plan Excel","Compartir Excel del plan"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
+const teamPlanActions=createExportActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
 const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.share;
 teamPlanExport.hidden=teamPlanShare.hidden=true;
 teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanActions.root,teamPlanList,teamPlanMore);
@@ -447,13 +458,13 @@ async function refreshTeamPlans(append=false){
  if(!append)showLoading(teamPlanList,uiText("加载中…"));
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
  if(seq!==teamPlanSeq||me?.id!==owner)return;
- if(!offset&&!versions.length)teamPlanList.textContent=planWord("暂无正式计划","No submitted plans","No hay planes enviados");
+ if(!offset&&!versions.length)teamPlanList.textContent=uiText("暂无正式计划");
  for(const v of versions){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   const person=node("small");person.className="dayPerson";
-  const employee=node("strong",teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"));employee.className="employeeName";person.append(employee);card.append(person);
+  const employee=node("strong",teamPlanNames.get(v.user_id)||uiText("员工"));employee.className="employeeName";person.append(employee);card.append(person);
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
-  copyCard(card,planCopyText(teamPlanNames.get(v.user_id)||planWord("员工","Employee","Empleado"),
+  copyCard(card,planCopyText(teamPlanNames.get(v.user_id)||uiText("员工"),
    v.period_start,v.period_end,v.items));
   teamPlanList.append(card);
  }
@@ -469,7 +480,7 @@ teamPlanTab.onclick=safe(async()=>{
  if(me?.id!==owner)return;
  teamPlanNames=new Map(people.map(p=>[p.id,p.display_name]));
  const selected=teamPlanEmployee.value;
- teamPlanEmployee.replaceChildren(new Option(planWord("全部员工","All employees","Todos los empleados"),""),...people.map(p=>new Option(p.display_name,p.id)));
+ teamPlanEmployee.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
  if(teamPlanNames.has(selected))teamPlanEmployee.value=selected;
  await refreshTeamPlans();
 });
@@ -479,11 +490,11 @@ teamPlanTab.onclick=safe(async()=>{
 // is an explicit action and closing a dialog never marks anything read.
 const publicationKinds={
  arrangement:{tab:"arrangementsTab",section:"arrangements",capability:"can_publish_arrangements",
-  title:()=>uiText("工作安排"),itemLabel:()=>planWord("安排内容","Arrangement content","Contenido de la asignación"),
-  updated:()=>planWord("请注意：本工作安排已更新，请以以下内容为准。","Please note: this work arrangement has been updated. Follow the content below.","Atención: esta asignación de trabajo se actualizó. Siga el contenido siguiente.")},
+  title:()=>uiText("工作安排"),itemLabel:()=>uiText("安排内容"),
+  updated:()=>uiText("请注意：本工作安排已更新，请以以下内容为准。")},
  notice:{tab:"noticesTab",section:"notices",capability:"can_publish_notices",
-  title:()=>uiText("通知公告"),itemLabel:()=>planWord("通知正文","Notice body","Texto del aviso"),
-  updated:()=>planWord("请注意：本通知已更新，请以以下内容为准。","Please note: this notice has been updated. Follow the content below.","Atención: este aviso se actualizó. Siga el contenido siguiente.")}
+  title:()=>uiText("通知公告"),itemLabel:()=>uiText("通知正文"),
+  updated:()=>uiText("请注意：本通知已更新，请以以下内容为准。")}
 };
 const publicationState={};
 function publicationTime(value){
@@ -505,7 +516,7 @@ function publicationItems(kind,items){
  return box;
 }
 function publicationDialog(title,body){
- const {dialog,show}=createDialog(title,body,{closeLabel:planWord("关闭","Close","Cerrar")});
+ const {dialog,show}=createDialog(title,body,{closeLabel:uiText("关闭")});
  show();
  return dialog;
 }
@@ -516,16 +527,16 @@ function publicationDialog(title,body){
 function recipientPicker(candidates,selected=null,extra=[]){
  const known=new Set(candidates.map(c=>c.employee_id));
  const entries=[...candidates,...extra.filter(e=>!known.has(e.employee_id))];
- const roleLabel=role=>role==="admin"?planWord("管理员","Admin","Administrador")
-  :role==="leader"?planWord("领导","Leader","Líder"):planWord("员工","Employee","Empleado");
+ const roleLabel=role=>role==="admin"?uiText("管理员")
+  :role==="leader"?uiText("领导"):uiText("员工");
  return createCheckboxList(entries.map(person=>({
    value:person.employee_id, group:person.role||"employee",
-   label:person.display_name+(person.active===false?planWord("（已停用）"," (disabled)"," (desactivado)"):""),
+   label:person.display_name+(person.active===false?uiText("（已停用）"):""),
    checked:selected?selected.includes(person.employee_id):Boolean(person.default_selected),
- })),{legend:planWord("接收人","Recipients","Destinatarios"),grouped:true,
+ })),{legend:uiText("接收人"),grouped:true,
   groups:["employee","leader","admin"].map(role=>({key:role,label:roleLabel(role)})),
   selectAll:{mode:"buttons",label:uiText("全选"),noneLabel:uiText("取消全选")},safe,
-  count:n=>planWord("已选 ","Selected ","Seleccionados ")+n+planWord(" 人","","")});
+  count:n=>uiText("已选 ")+n+uiText(" 人")});
 }
 // Shared editor for drafts and formal publications of both kinds.
 function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],submitLabel=null,onSubmit=null,onDirty=null}={}){
@@ -535,15 +546,13 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   const range=initial.period_start?{start:initial.period_start,end:initial.period_end}:defaultWorkPlanRange(today());
   const dateRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
    startValue:range.start,endValue:range.end,required:true,span:true,fieldClassName:"inline",
-   formatDays:(a,b)=>a&&b&&b>a?planWord("共"+planRangeDays(workPlanRange(a,b))+"天",
-      planRangeDays(workPlanRange(a,b))+" days",
-      planRangeDays(workPlanRange(a,b))+" días"):""});
+   formatDays:(a,b)=>a&&b&&b>a?uiText("共","count")+planRangeDays(workPlanRange(a,b))+uiText("天"):""});
   start=dateRange.start;end=dateRange.end;days=dateRange.days;
   form.append(dateRange.root,days);
  }else{
   title=node("input");title.required=true;title.maxLength=200;title.value=initial.title||"";
-  title.setAttribute("aria-label",planWord("通知标题","Notice title","Título del aviso"));
-  form.append(createField(planWord("通知标题","Notice title","Título del aviso"),title,{span:true}));
+  title.setAttribute("aria-label",uiText("通知标题"));
+  form.append(createField(uiText("通知标题"),title,{span:true}));
  }
  const itemEditor=createItemListEditor({
   createField:(value="")=>{
@@ -553,8 +562,8 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
    return {root:wrapper,field};
   },
   minItems:1,onDirty,safe,
-  removeLabel:kind==="arrangement"?planWord("删除此项","Remove item","Eliminar elemento"):null,
-  addLabel:kind==="arrangement"?planWord("新增一项","Add item","Añadir elemento"):null,
+  removeLabel:kind==="arrangement"?uiText("删除此项"):null,
+  addLabel:kind==="arrangement"?uiText("新增一项"):null,
   renumber:kind==="arrangement"?entries=>entries.forEach((entry,i)=>{
    entry.root.querySelector("span").textContent=publicationKinds[kind].itemLabel()+" "+(i+1);
   }):null,
@@ -568,14 +577,14 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  form.addEventListener("change",()=>onDirty?.());
  function read(){
   const contents=itemEditor.entries.map(e=>e.data.field.value.trim());
-  if(contents.some(c=>!c))throw Error(planWord("内容不能为空","Content cannot be empty","El contenido no puede estar vacío"));
+  if(contents.some(c=>!c))throw Error(uiText("内容不能为空"));
   const payload={items:contents.map(content=>({content}))};
   if(kind==="arrangement"){
    const range=workPlanRange(start.value,end.value);
    payload.period_start=range.start;payload.period_end=range.end;
   }else{
    payload.title=title.value.trim();
-   if(!payload.title)throw Error(planWord("通知标题不能为空","Notice title cannot be empty","El título no puede estar vacío"));
+   if(!payload.title)throw Error(uiText("通知标题不能为空"));
   }
   return {payload,recipients:picker.values()};
  }
@@ -608,28 +617,28 @@ function publicationExportText(kind,row,recipientNames=null){
  const lines=[(row.publisher_name||me.display_name)+" · "+publicationKinds[kind].title()
    +(kind==="notice"&&row.title?" · "+row.title:""),
   kind==="arrangement"?planRangeLabel(row.period_start,row.period_end)
-   :planWord("发布时间：","Published: ","Publicado: ")+(row.published_at?publicationTime(row.published_at):planWord("未发布","Not published","Sin publicar")),
-  planWord("发布人：","Published by: ","Publicado por: ")+(row.publisher_name||me.display_name),
+   :uiText("发布时间：")+(row.published_at?publicationTime(row.published_at):uiText("未发布")),
+  uiText("发布人：")+(row.publisher_name||me.display_name),
   ...(kind==="arrangement"&&row.published_at
-   ?[planWord("发布时间：","Published: ","Publicado: ")+publicationTime(row.published_at)]:[]),
-  ...(row.version?[planWord("版本：","Version: ","Versión: ")+row.version]:[]),
-  planWord("接收范围：","Recipients: ","Destinatarios: ")+scope,
+   ?[uiText("发布时间：")+publicationTime(row.published_at)]:[]),
+  ...(row.version?[uiText("版本：")+row.version]:[]),
+  uiText("接收范围：")+scope,
   recipients.length
-   ?planWord("阅读情况：已读 ","Read status: read ","Estado de lectura: leído ")
+   ?uiText("阅读情况：已读 ")
      +read.length+"/"+(read.length+unread.length)
-   :planWord("阅读情况：","Read status: ","Estado de lectura: ")
-     +(row.read_at?planWord("已读 ","Read ","Leído ")+publicationTime(row.read_at)
-       :row.published_at?planWord("未读","Unread","Sin leer")
-       :planWord("未发布","Not published","Sin publicar")),
+   :uiText("阅读情况：")
+     +(row.read_at?uiText("已读 ")+publicationTime(row.read_at)
+       :row.published_at?uiText("未读")
+       :uiText("未发布")),
   ""];
  if(kind==="arrangement")lines.push(...numberedItems(row.items));
  else lines.push(row.items[0]?.content||"");
  if(recipients.length){
-  lines.push("",planWord("已读（","Read (","Leído (")+read.length+planWord("人）：","): ","): ")
+  lines.push("",uiText("已读（")+read.length+uiText("人）：")
    +read.map(r=>r.display_name+" "+publicationTime(r.read_at)).join("；"),
-   planWord("未读（","Unread (","Sin leer (")+unread.length+planWord("人）：","): ","): ")
+   uiText("未读（")+unread.length+uiText("人）：")
    +unread.map(r=>r.display_name).join("、"));
-  if(inactive.length)lines.push(planWord("已停用（不计待阅读）：","Disabled (not counted): ","Desactivados (no cuentan): ")
+  if(inactive.length)lines.push(uiText("已停用（不计待阅读）：")
    +inactive.map(r=>r.display_name).join("、"));
  }
  return lines.join("\n");
@@ -661,48 +670,48 @@ async function refreshPublications(kind){
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
  if(canPublish&&!state.editor){
-  state.editor=publicationEditor(kind,{candidates,submitLabel:planWord("确定","Confirm","Confirmar"),
+  state.editor=publicationEditor(kind,{candidates,submitLabel:uiText("确定"),
    onDirty:()=>{state.dirty=true;},
    onSubmit:async({payload,recipients})=>{
     check(await db.rpc("save_publication_draft",{kind,payload,recipients}));
     state.editor.clearItems();state.dirty=false;
-    msg(planWord("草稿已保存","Draft saved","Borrador guardado"));
+    msg(uiText("草稿已保存"));
     await refreshPublications(kind);
    }});
-  state.editorBox.replaceChildren(node("h3",planWord("发布","Publish","Publicar")),state.editor.root);
+  state.editorBox.replaceChildren(node("h3",uiText("发布")),state.editor.root);
  }
  if(!canPublish){state.editor=null;state.editorBox.replaceChildren();}
  // Received: unread expanded, read collapsed, hidden omitted.
  const visible=mine.filter(r=>!r.hidden);
  const unread=visible.filter(r=>!r.read_at),read=visible.filter(r=>r.read_at);
  state.unreadBox.replaceChildren();
- if(unread.length)state.unreadBox.append(node("h3",planWord("未读","Unread","Sin leer")));
+ if(unread.length)state.unreadBox.append(node("h3",uiText("未读")));
  for(const row of unread)state.unreadBox.append(receivedCard(kind,row));
  state.readBox.replaceChildren();
  if(read.length){
-  const details=createFoldCard(planWord("已读","Read","Leído")+"（"+read.length+"）");
+  const details=createFoldCard(uiText("已读")+"（"+read.length+"）");
   for(const row of read)details.append(receivedCard(kind,row));
   state.readBox.append(details);
  }
  if(!visible.length&&!canPublish)
-  state.unreadBox.append(createEmpty(planWord("暂无内容","Nothing here yet","Sin contenido")));
+  state.unreadBox.append(createEmpty(uiText("暂无内容")));
  // Private drafts.
  state.draftBox.replaceChildren();
- if(drafts.length)state.draftBox.append(node("h3",planWord("我的草稿","My drafts","Mis borradores")));
+ if(drafts.length)state.draftBox.append(node("h3",uiText("我的草稿")));
  for(const draft of drafts){
   const card=createRecordCard(publicationSummary(kind,draft),planItemCount(draft.items.length));
-  card.append(node("small",planWord("接收人 ","Recipients ","Destinatarios ")+draft.recipients.length
-   +planWord(" 人","","")
+  card.append(node("small",uiText("接收人 ")+draft.recipients.length
+   +uiText(" 人")
    +(draft.recipients.some(id=>names.has(id))
      ?"："+draft.recipients.map(id=>names.get(id)).filter(Boolean).join("、"):"")));
   card.append(publicationItems(kind,draft.items));
   card.append(
-   action(planWord("修改","Edit","Editar"),async()=>{
+   action(uiText("修改"),async()=>{
     const editor=publicationEditor(kind,{candidates,initial:{...draft,recipients:draft.recipients},
      extraRecipients:draft.recipients.filter(id=>!names.has(id))
-      .map(id=>({employee_id:id,display_name:planWord("已停用账号","Disabled account","Cuenta desactivada"),role:"employee",active:false}))});
+      .map(id=>({employee_id:id,display_name:uiText("已停用账号"),role:"employee",active:false}))});
     const initial=editor.snapshot();
-    const ok=await confirmDialog(planWord("修改草稿","Edit draft","Editar borrador"),"",
+    const ok=await confirmDialog(uiText("修改草稿"),"",
      {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
       validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
       canClose:()=>editor.snapshot()===initial
@@ -713,41 +722,41 @@ async function refreshPublications(kind){
      {draft_id:draft.id,expected_token:draft.change_token,payload,recipients}));
     await refreshPublications(kind);
    }),
-   action(planWord("删除","Delete","Eliminar"),async()=>{
-    if(!await askConfirm(planWord("删除这条草稿？","Delete this draft?","¿Eliminar este borrador?"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
+   action(uiText("删除"),async()=>{
+    if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     check(await db.rpc("delete_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     await refreshPublications(kind);
    },"danger"),
-   action(planWord("发布","Publish","Publicar"),async()=>{
-    if(!draft.recipients.length){msg(planWord("请选择接收人","Select at least one recipient","Seleccione al menos un destinatario"));return;}
-    if(!await askConfirm(planWord("发布后接收人将收到提醒，确认发布？","Recipients will be reminded. Publish now?","Los destinatarios recibirán un aviso. ¿Publicar ahora?"),{cancelLabel:uiText("暂不发布"),confirmLabel:uiText("发布")}))return;
+   action(uiText("发布"),async()=>{
+    if(!draft.recipients.length){msg(uiText("请选择接收人"));return;}
+    if(!await askConfirm(uiText("发布后接收人将收到提醒，确认发布？"),{cancelLabel:uiText("暂不发布"),confirmLabel:uiText("发布")}))return;
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
-    msg(planWord("已发布","Published","Publicado"));
+    msg(uiText("已发布"));
     await refreshPublications(kind);await pending();
    },"primary"));
   copyCard(card,publicationExportText(kind,
    {...draft,publisher_name:me.display_name},
-   draft.recipients.map(id=>names.get(id)||planWord("已停用账号","Disabled account","Cuenta desactivada"))));
+   draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
   state.draftBox.append(card);
  }
  // Formal publications managed by any capability holder.
  state.managedBox.replaceChildren();
- if(managed.length)state.managedBox.append(node("h3",planWord("已发布","Published","Publicado")));
+ if(managed.length)state.managedBox.append(node("h3",uiText("已发布")));
  for(const row of managed)state.managedBox.append(managedCard(kind,row,candidates));
 }
 function receivedCard(kind,row){
  const card=createRecordCard(publicationSummary(kind,row),
-  row.read_at?planWord("已读","Read","Leído"):planWord("未读","Unread","Sin leer"));
+  row.read_at?uiText("已读"):uiText("未读"));
  if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
  if(!row.read_at){
-  card.append(action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
+  card.append(action(uiText("已阅读"),async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
    await refreshPublications(kind);await pending();
   },"primary"));
  }else{
-  const done=node("p",planWord("已阅读","Read","Leído")+" · "+publicationTime(row.read_at));
+  const done=node("p",uiText("已阅读","done")+" · "+publicationTime(row.read_at));
   done.className="uiSuccess";card.append(done);
   const clear=action(uiText("清除这条信息"),async()=>{
    check(await db.rpc("hide_publication",{publication_id:row.id,version:row.version}));
@@ -760,9 +769,9 @@ function receivedCard(kind,row){
 }
 function managedCard(kind,row,candidates){
  const card=createRecordCard(publicationSummary(kind,row),
-  (row.status==="revoked"?planWord("已撤销","Revoked","Retirado")+" · ":"")
-  +planWord("第","Version ","Versión ")+row.version+planWord("版","",""));
- card.append(node("small",planWord("发布人：","Published by: ","Publicado por: ")+(row.publisher_name||"")
+  (row.status==="revoked"?uiText("已撤销")+" · ":"")
+  +uiText("第","version")+row.version+uiText("版"));
+ card.append(node("small",uiText("发布人：")+(row.publisher_name||"")
   +" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
  const recipients=row.recipients||[];
@@ -770,17 +779,17 @@ function managedCard(kind,row,candidates){
  const unread=recipients.filter(r=>!r.read_at&&r.active);
  const inactive=recipients.filter(r=>!r.read_at&&!r.active);
  const summary=node("div");
- const readLine=node("span",planWord("已读 ","Read ","Leído ")+read.length+planWord(" 人","","")
+ const readLine=node("span",uiText("已读 ")+read.length+uiText(" 人")
   +(read.length?"："+read.map(r=>r.display_name).join("、"):""));
  readLine.className="uiSuccess";
- const unreadLine=node("span",planWord("未读 ","Unread ","Sin leer ")+unread.length+planWord(" 人","","")
+ const unreadLine=node("span",uiText("未读 ")+unread.length+uiText(" 人")
   +(unread.length?"："+unread.map(r=>r.display_name).join("、"):""));
  unreadLine.className="uiWarning";
  summary.append(readLine,node("br"),unreadLine);
  if(inactive.length)summary.append(node("br"),node("small",
-  planWord("已停用（不计待阅读）：","Disabled (not counted): ","Desactivados (no cuentan): ")
+  uiText("已停用（不计待阅读）：")
   +inactive.map(r=>r.display_name).join("、")));
- const details=createFoldCard(planWord("阅读名单","Read status","Estado de lectura"));
+ const details=createFoldCard(uiText("阅读名单"));
  details.append(summary);
  if(read.length){
   const times=node("div");
@@ -790,16 +799,14 @@ function managedCard(kind,row,candidates){
  card.append(details);
  if(row.status==="published"){
   card.append(
-   action(planWord("修改","Edit","Editar"),async()=>{
+   action(uiText("修改"),async()=>{
     const editor=publicationEditor(kind,{candidates,
      initial:{...row,recipients:recipients.map(r=>r.employee_id)},
      extraRecipients:recipients.filter(r=>!r.active)
       .map(r=>({employee_id:r.employee_id,display_name:r.display_name,role:r.role,active:false}))});
     const initial=editor.snapshot();
-    const ok=await confirmDialog(planWord("修改","Edit","Editar")+" · "+publicationKinds[kind].title(),
-     planWord("内容变更后，全部接收人需要重新阅读确认；仅修改名单不影响已读状态。",
-      "Content changes require every recipient to read again; recipient-only changes keep read status.",
-      "Los cambios de contenido requieren que todos vuelvan a leer; cambiar solo destinatarios conserva el estado."),
+    const ok=await confirmDialog(uiText("修改")+" · "+publicationKinds[kind].title(),
+     uiText("内容变更后，全部接收人需要重新阅读确认；仅修改名单不影响已读状态。"),
      {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
       validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
       canClose:()=>editor.snapshot()===initial
@@ -808,43 +815,41 @@ function managedCard(kind,row,candidates){
     const {payload,recipients:chosen}=editor.read();
     check(await db.rpc("update_publication",
      {publication_id:row.id,expected_token:row.change_token,payload,recipients:chosen}));
-    msg(planWord("已保存","Saved","Guardado"));
+    msg(uiText("已保存"));
     await refreshPublications(kind);await pending();
    }),
-   action(planWord("撤销","Revoke","Retirar"),async()=>{
-    if(!await askConfirm(planWord("撤销后接收端将不再显示，历史保留。确认撤销？",
-      "Recipients will no longer see this; history is kept. Revoke?",
-      "Los destinatarios ya no lo verán; el historial se conserva. ¿Retirar?"),{cancelLabel:uiText("保留"),confirmLabel:uiText("撤销"),variant:"danger"}))return;
+   action(uiText("撤销"),async()=>{
+    if(!await askConfirm(uiText("撤销后接收端将不再显示，历史保留。确认撤销？"),{cancelLabel:uiText("保留"),confirmLabel:uiText("撤销"),variant:"danger"}))return;
     check(await db.rpc("revoke_publication",{publication_id:row.id,expected_token:row.change_token}));
-    msg(planWord("已撤销","Revoked","Retirado"));
+    msg(uiText("已撤销"));
     await refreshPublications(kind);await pending();
    },"danger"));
  }
  card.append(
-  action(planWord("导出","Export","Exportar"),async()=>{
+  action(uiText("导出"),async()=>{
    downloadReport(new File([publicationExportText(kind,row)],
     publicationKinds[kind].title()+"-"+today()+".txt",{type:"text/plain;charset=utf-8"}));
   }),
-  action(planWord("复制","Copy","Copiar"),async()=>{
+  action(uiText("复制"),async()=>{
    msg(await copyText(publicationExportText(kind,row))
-    ?planWord("已复制","Copied","Copiado"):uiText("复制失败，请重试"));
+    ?uiText("已复制"):uiText("复制失败，请重试"));
   }),
-  action(planWord("打印","Print","Imprimir"),async()=>{
+  action(uiText("打印"),async()=>{
    printText(publicationExportText(kind,row));
   }),
-  action(planWord("历史","History","Historial"),async()=>{
+  action(uiText("历史"),async()=>{
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
    const body=node("div");
-   const actionLabel=a=>({publish:planWord("发布","Published","Publicado"),
-    update_content:planWord("修改内容","Content updated","Contenido actualizado"),
-    update_recipients:planWord("修改名单","Recipients updated","Destinatarios actualizados"),
-    revoke:planWord("撤销","Revoked","Retirado")}[a]||a);
+   const actionLabel=a=>({publish:uiText("发布","published"),
+    update_content:uiText("修改内容"),
+    update_recipients:uiText("修改名单"),
+    revoke:uiText("撤销","revoked")}[a]||a);
    for(const h of history)
     body.append(node("p",[publicationTime(h.created_at),actionLabel(h.action),
-     planWord("第","Version ","Versión ")+h.version+planWord("版","",""),
-     planWord("操作人：","By: ","Por: ")+(h.actor_name||""),
-     planWord("原发布人：","Original publisher: ","Editor original: ")+(h.publisher_name||"")].join(" · ")));
-   publicationDialog(planWord("历史","History","Historial")+" · "+publicationSummary(kind,row),body);
+     uiText("第","version")+h.version+uiText("版"),
+     uiText("操作人：")+(h.actor_name||""),
+     uiText("原发布人：")+(h.publisher_name||"")].join(" · ")));
+   publicationDialog(uiText("历史")+" · "+publicationSummary(kind,row),body);
   }));
  copyCard(card,publicationExportText(kind,row));
  return card;
@@ -1069,12 +1074,12 @@ document.addEventListener("click",async event=>{
   try {
     if(planSave.disabled)return;
     if(dirtyPublication){
-      if(!await askDiscard(planWord("有未保存的内容，确定放弃吗？","Discard the unsaved content?","¿Descartar el contenido sin guardar?")))return;
+      if(!await askDiscard(uiText("有未保存的内容，确定放弃吗？")))return;
       for(const state of Object.values(publicationState)){state.dirty=false;state.editor?.clearItems();}
       if(!hasUnsavedSettings()&&!dirtyPlan){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if(dirtyPlan){
-      if(!await askDiscard(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+      if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
       planContent.value="";planSaveAttempt=null;
       if(!hasUnsavedSettings()){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
@@ -1320,7 +1325,7 @@ const fmtDate = usDate,
   sumHours = (list) => fmtHours(list.reduce((n, r) => n + Number(r.hours), 0));
 let filterMode = "month",
   loadSeq = 0;
-const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:planWord("请选择有效日期范围","Select valid dates","Seleccione fechas válidas")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
+const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
 async function range(mode, employeeNames=null) {
   filterMode=mode;
   workReportQuery.select(mode);
@@ -1748,18 +1753,14 @@ function showBackupPreview(filename,result,backup,owner){
   "publication_versions","publication_recipients","publication_reads",
   "publication_hides","publication_audit"].some(key=>!(key in businessData));
  if(legacySections)
-  warning(planWord("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。",
-   "⚠ This is an older backup without arrangement/notice and plan recycle-bin data. Restoring will clear all current arrangements/notices (including read records) and the plan recycle bin. Confirm before restoring.",
-   "⚠ Esta es una copia antigua sin datos de asignaciones/avisos ni de la papelera de planes. Al restaurarla se borrarán todas las asignaciones/avisos actuales (incluidos los registros de lectura) y la papelera de planes. Confirme antes de restaurar."));
+  warning(uiText("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。"));
  // Recycle entries already past the 30-day retention restore invisibly and
  // the hourly expiry job will purge them; warn instead of resetting dates.
  const expiredRecycle=businessData?["report_recycle_bin","plan_recycle_bin"]
   .flatMap(key=>Array.isArray(businessData[key])?businessData[key]:[])
   .filter(row=>Date.parse(row.deleted_at)<=Date.now()-30*86400000).length:0;
  if(expiredRecycle)
-  warning(planWord("⚠ 备份中有 "+expiredRecycle+" 条回收站记录已超过30天保留期，恢复后可能被下一次定时清理永久删除，且无法在回收站中查看或恢复。",
-   "⚠ "+expiredRecycle+" recycle-bin entries in this backup are past the 30-day retention. After restoring they may be permanently removed by the next scheduled cleanup and cannot be viewed or restored from the bin.",
-   "⚠ "+expiredRecycle+" registros de la papelera en esta copia superan la retención de 30 días. Tras restaurarlos, la próxima limpieza programada puede eliminarlos permanentemente y no podrán verse ni restaurarse desde la papelera."));
+  warning(uiText("⚠ 备份中有 ")+expiredRecycle+uiText(" 条回收站记录已超过30天保留期，恢复后可能被下一次定时清理永久删除，且无法在回收站中查看或恢复。"));
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
  if(result.retired_current_employees>0)retired.className="uiWarning";
  dialog.append(retired);
@@ -1803,8 +1804,8 @@ function showBackupPreview(filename,result,backup,owner){
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");dialog.append(status);
    try{
-    const confirmExtra=[legacySections?planWord("旧版备份恢复将清空当前安排/通知与计划回收站。","This older backup will clear current arrangements/notices and the plan recycle bin.","Esta copia antigua borrará las asignaciones/avisos actuales y la papelera de planes."):"",
-     expiredRecycle?planWord("其中 "+expiredRecycle+" 条超期回收站记录恢复后可能被定时清理。",expiredRecycle+" expired recycle-bin entries may be removed by scheduled cleanup after restoring.",expiredRecycle+" registros vencidos de la papelera pueden eliminarse en la limpieza programada tras restaurar."):""]
+    const confirmExtra=[legacySections?uiText("旧版备份恢复将清空当前安排/通知与计划回收站。"):"",
+     expiredRecycle?uiText("其中 ")+expiredRecycle+uiText(" 条超期回收站记录恢复后可能被定时清理。"):""]
      .filter(Boolean).join("\n");
     if(!await askConfirm(uiText(restoreText.confirm)+(confirmExtra?"\n\n"+confirmExtra:""),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
@@ -1915,16 +1916,15 @@ async function runPlanExport(isTeam, share) {
         if (page.length < 200) break;
       }
     } else {
-      const versions = check(await db.rpc("my_plan_versions", {
-        from_date: bounds.start, to_date: bounds.end,
-      }));
-      if (me?.id !== owner) return;
-      if (versions.length >= PLAN_VERSION_ROW_LIMIT && !await askConfirm(planWord(
-        "⚠ 计划已达1000条上限，导出文件可能不完整。请缩小日期范围后重试，或继续导出。",
-        "⚠ Plans hit the 1,000-row limit; the export may be incomplete. Narrow the date range and try again, or export anyway.",
-        "⚠ Los planes alcanzaron el límite de 1.000 filas; la exportación puede estar incompleta. Reduzca el intervalo de fechas e inténtelo de nuevo, o exporte de todos modos."),
-        {cancelLabel:uiText("取消"),confirmLabel:planWord("继续导出","Export anyway","Exportar de todos modos")})) return;
-      records.push(...versions.map(v=>({...v, person: me.display_name})));
+      for (let offset = 0; ; offset += 200) {
+        const page = check(await db.rpc("my_plan_versions", {
+          from_date: bounds.start, to_date: bounds.end,
+          page_size: 200, page_offset: offset,
+        }));
+        if (me?.id !== owner) return;
+        records.push(...page.map(v=>({...v, person: me.display_name})));
+        if (page.length < 200) break;
+      }
     }
     if (me?.id !== owner) return;
     if (!records.length) throw Error(uiText("该日期范围没有工作计划"));
@@ -2453,7 +2453,7 @@ $("changePassword").onclick = safe(async () => {
   buttons.append(cancel,submit);form.append(error,buttons);
   let busy=false;
   const {dialog,close,show}=createDialog(uiText("修改密码"),form,{className:"passwordDialog",
-   closeLabel:planWord("关闭","Close","Cerrar"),
+   closeLabel:uiText("关闭"),
    canClose:()=>!busy&&(!fields.some(f=>f.value)||askDiscard())});
   cancel.onclick=()=>close.click();
   dialog.addEventListener("close",()=>form.reset(),{once:true});
@@ -2551,7 +2551,7 @@ ownerEmailForm.onsubmit=async event=>{
   sessionChangePrompted = true;
   await db.auth.signOut({scope:"local"}).catch(()=>{});
   ownerEmailBusy=false;ownerEmailPanel.open=false;
-  await messageDialog(uiText("确认"),uiText("邮箱及密码已更换，请重新登录。"),{closeLabel:planWord("关闭","Close","Cerrar")});
+  await messageDialog(uiText("确认"),uiText("邮箱及密码已更换，请重新登录。"),{closeLabel:uiText("关闭")});
   location.reload();
  }catch(e){ownerEmailError.textContent=errorText(e.message)||uiText("操作失败，请检查输入或重新登录");}
  finally{ownerEmailBusy=false;controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
@@ -2559,21 +2559,15 @@ ownerEmailForm.onsubmit=async event=>{
 // INITIALIZE
 // About card: brand, version and release notes in personal settings.
 {
- const about=createFoldCard(planWord("关于软件","About","Acerca de"),{name:"personal-settings"});
+ const about=createFoldCard(uiText("关于软件"),{name:"personal-settings"});
  about.id="aboutPanel";
  const lines=[
   (brand.names[language]||brand.names["zh-CN"])+" · v"+brand.version,
-  planWord("正式上线：","Released: ","Lanzamiento: ")+fmtDate(brand.released),
-  planWord("更新记录","Release notes","Notas de la versión"),
-  planWord("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。",
-   "· v1.0.0 launch: work reports, work plans, arrangements/notices, approvals and reminders.",
-   "· Lanzamiento v1.0.0: informes, planes, asignaciones/avisos, aprobaciones y recordatorios."),
-  planWord("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。",
-   "· Extra grants merged into 10 groups (leaders hold the first five); permission saves are atomic.",
-   "· Permisos extra fusionados en 10 grupos (los líderes tienen los cinco primeros); guardado atómico."),
-  planWord("· 全部卡片支持长按复制；安排/通知可打印；日期统一为月/日/年显示。",
-   "· Hold any card to copy it; arrangements/notices can be printed; dates show as month/day/year.",
-   "· Mantenga pulsada cualquier tarjeta para copiarla; asignaciones/avisos imprimibles; fechas en mes/día/año."),
+  uiText("正式上线：")+fmtDate(brand.released),
+  uiText("更新记录"),
+  uiText("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。"),
+  uiText("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。"),
+  uiText("· 全部卡片支持长按复制；安排/通知可打印；日期统一为月/日/年显示。"),
   brand.attribution+" · "+brand.website,
  ];
  for(const line of lines)about.append(node("p",line));
@@ -2748,7 +2742,7 @@ async function refreshDaily() {
   }
 }
 $("submissionDialog").classList.add("uiDialog");
-attachDialogClose($("submissionDialog"),$("submissionTitle"),{label:planWord("关闭","Close","Cerrar")});
+attachDialogClose($("submissionDialog"),$("submissionTitle"),{label:uiText("关闭")});
 $("submitReports").onclick = safe(async () => {
   const button = $("submitReports");
   if (button.disabled || !eligibleDrafts.length) return;
@@ -2961,14 +2955,14 @@ function workRequestCopyText(application,name,kind){
  return lines.join("\n");
 }
 function planRequestCopyText(q,name){
- const lines=[name+" · "+planWord("工作计划","Work plan","Plan de trabajo")+" · "+uiText("申请"),
+ const lines=[name+" · "+uiText("工作计划")+" · "+uiText("申请"),
   planRangeLabel(q.period_start,q.period_end),
   uiText("状态：")+(requestStates[q.status]||q.status)];
  if(q.reason)lines.push(uiText("原因：")+q.reason);
  if(q.review_note)lines.push(uiText("退回原因：")+q.review_note);
  const before=q.original_items||[],after=q.proposed_items||[];
- if(before.length)lines.push("",planWord("原内容","Original content","Contenido original"),...numberedItems(before));
- lines.push("",before.length?planWord("新内容","New content","Contenido nuevo"):uiText("申请内容"),
+ if(before.length)lines.push("",uiText("原内容"),...numberedItems(before));
+ lines.push("",before.length?uiText("新内容"):uiText("申请内容"),
   ...numberedItems(after));
  return lines.join("\n");
 }
@@ -3026,7 +3020,7 @@ async function applications(review, filter = "", requestId = null, business = "w
   if (!current()) return;
   for (const p of people) names[p.id] = p.display_name;
   panel.replaceChildren();
-  const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
+  const businessSwitch=createBusinessSwitch({workLabel:uiText("工作记录"),planLabel:uiText("工作计划","plural"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
   businessSwitch.select(business);panel.append(businessSwitch.root);
   if (!review) {
     const status = createSelect(uiText("申请状态"), [["",uiText("全部状态")], ...Object.entries(requestStates)], {ariaOnly:true});
@@ -3082,11 +3076,11 @@ async function applications(review, filter = "", requestId = null, business = "w
         await db.rpc("review_original_items", {request_id: application.id}),
       );
       if (!current()) return;
-      appendReport(card, planWord("原内容","Original content","Contenido original"), application, original);
+      appendReport(card, uiText("原内容"), application, original);
     }
     appendReport(
       card,
-      kind === uiText("修改") ? planWord("新内容","New content","Contenido nuevo") : uiText("申请内容"),
+      kind === uiText("修改") ? uiText("新内容") : uiText("申请内容"),
       application,
       application.items,
     );
@@ -3137,10 +3131,10 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(!current())return;
       completed.push(...page);if(page.length<100)break;
     }
-    const history=approvalGroup(planWord("已审批","Reviewed","Revisados"),completed.length);
+    const history=approvalGroup(uiText("已审批"),completed.length);
     if(completed.length){
-      history.append(action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
-        if(!await askConfirm(planWord("清除所有已审批显示信息？","Clear all reviewed notices?","¿Ocultar todos los avisos revisados?"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
+      history.append(action(uiText("一键清除显示"),async()=>{
+        if(!await askConfirm(uiText("清除所有已审批显示信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
         check(await db.rpc("dismiss_all_report_reviews"));if(current())await applications(true);
       }));
     }
@@ -3171,7 +3165,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       plans.push(...page);if(page.length<100)break;
     }
     if(!plans.length)planQueue.append(createEmpty(uiText("暂无申请")));
-    const history=createFoldCard(planWord("已审批","Reviewed","Revisados"));
+    const history=createFoldCard(uiText("已审批"));
     if(review){
       const completed=[];
       for(const status of ["approved","returned"]){
@@ -3183,8 +3177,8 @@ async function applications(review, filter = "", requestId = null, business = "w
       }
       completed.sort((a,b)=>String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
       if(completed.length){
-        const clearAll=action(planWord("一键清除显示","Clear all displayed results","Ocultar todos los resultados"),async()=>{
-          if(!await askConfirm(planWord("清除所有已处理计划信息？","Clear all reviewed plan notices?","¿Ocultar todos los avisos de planes revisados?"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
+        const clearAll=action(uiText("一键清除显示"),async()=>{
+          if(!await askConfirm(uiText("清除所有已处理计划信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
           check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
         });
         history.append(clearAll);
@@ -3227,15 +3221,30 @@ async function applications(review, filter = "", requestId = null, business = "w
     if(review)planQueue.append(history);
   }
 }
-async function loadEmployeeNames(activeEmployeesOnly = false) {
-  const people = [];
-  for (let start = 0; ; start += 500) {
-    let query = db.from("profiles").select("id,display_name");
-    if (activeEmployeesOnly) query = query.eq("active", true).neq("id", me.id);
-    const page = check(await query.order("display_name").order("id").range(start, start + 499));
-    people.push(...page);
-    if (page.length < 500) return people;
-  }
+// Employee-name lookups coalesce while in flight, keyed by owner (and the
+// active-only variant): parallel panels share one profiles scan instead of
+// each starting their own, and an account switch never merges into the
+// previous owner's flight. Callers only read the shared array.
+const employeeNameFlights = new Map();
+function loadEmployeeNames(activeEmployeesOnly = false) {
+  const owner = me?.id;
+  const key = owner + ":" + (activeEmployeesOnly ? "active" : "all");
+  const existing = employeeNameFlights.get(key);
+  if (existing) return existing;
+  const flight = (async () => {
+    const people = [];
+    for (let start = 0; ; start += 500) {
+      let query = db.from("profiles").select("id,display_name");
+      if (activeEmployeesOnly) query = query.eq("active", true).neq("id", owner);
+      const page = check(await query.order("display_name").order("id").range(start, start + 499));
+      people.push(...page);
+      if (page.length < 500) return people;
+    }
+  })();
+  employeeNameFlights.set(key, flight);
+  const clear = () => { if (employeeNameFlights.get(key) === flight) employeeNameFlights.delete(key); };
+  flight.then(clear, clear);
+  return flight;
 }
 let sentTaskSeq=0;
 async function sentTasks(business="work") {
@@ -3247,8 +3256,8 @@ async function sentTasks(business="work") {
   const actionAtOpen=activeRecordAction;
   const visible=()=>seq===sentTaskSeq&&me?.id===owner&&activeRecordAction===actionAtOpen&&!panel.hidden;
   const businessSwitch=createBusinessSwitch({
-    workLabel:planWord("工作记录","Work records","Registros de trabajo"),
-    planLabel:planWord("工作计划","Work plans","Planes de trabajo"),
+    workLabel:uiText("工作记录"),
+    planLabel:uiText("工作计划","plural"),
     label:uiText("催办记录"),
     onSelect:safe(async key=>{if(key!==business)await sentTasks(key);})
   });
@@ -3393,7 +3402,7 @@ async function assignTasks(business="work") {
   const initialRange=defaultWorkPlanRange(today());
   const initialDay=today();
   const isPlan=business==="plan";
-  const businessSwitch=createBusinessSwitch({workLabel:planWord("工作记录","Work records","Registros de trabajo"),planLabel:planWord("工作计划","Work plans","Planes de trabajo"),label:planWord("催办","Reminders","Recordatorios"),onSelect:safe(async key=>{
+  const businessSwitch=createBusinessSwitch({workLabel:uiText("工作记录"),planLabel:uiText("工作计划","plural"),label:uiText("催办"),onSelect:safe(async key=>{
     if(key===business||!await form.canLeave())return;
     await assignTasks(key);
   })});
@@ -3445,9 +3454,9 @@ async function assignTasks(business="work") {
   const actions=node("div"); actions.className="uiActions"; actions.append(cancel,submit);
   form.append(businessSwitch.root,employees,hint,dates);
   if(isPlan){
-    hint.textContent=planWord("选择要求修改或补交的计划日期范围","Choose the plan date range","Seleccione el intervalo del plan");
-    const range=createDateRange({startLabel:planWord("开始日期","Start date","Fecha de inicio"),
-      endLabel:planWord("结束日期","End date","Fecha de fin"),
+    hint.textContent=uiText("选择要求修改或补交的计划日期范围");
+    const range=createDateRange({startLabel:uiText("开始日期"),
+      endLabel:uiText("结束日期"),
       startValue:initialRange.start,endValue:initialRange.start,required:true,
       className:"dateQueryRange",onChange:sync});
     range.start.oninput=range.end.oninput=sync;
@@ -3512,7 +3521,7 @@ function recordAction(item) {
 }
 async function showRecordActions() {
   const bar = $("recordActions");
-  bar.replaceChildren();
+  managementDropdown?.destroy(); bar.replaceChildren();
   managementDropdown = null;
   recordActionItems = [];
   // Sync the action row only after the actions exist, on every exit below, so
@@ -3584,7 +3593,11 @@ async function openManagement(section) {
   await management[section]();
 }
 let approvalRefresh = 0, approvalCount = 0, approvalOwner = null;
-async function refreshApprovalNotice() {
+// Coalesced with a trailing rerun (see coalesceAsync): the 30s timer, page
+// entries and post-decision refreshes share one flight, and a call landing
+// mid-flight still gets a fresh count from the trailing run.
+const refreshApprovalNotice = coalesceAsync(refreshApprovalNoticeOnce);
+async function refreshApprovalNoticeOnce() {
   const serial = ++approvalRefresh;
   const panel = $("approvalNotice");
   if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; return; }
@@ -3619,7 +3632,7 @@ $("approvalNotice").onclick = safe(async () => {
 function showAcknowledgmentDialog({title,body,owner,onRead}){
   if(me?.id!==owner)return;
   let busy=false;
-  const read=action(planWord("已阅读","Mark as read","Marcar como leído"),async()=>{
+  const read=action(uiText("已阅读"),async()=>{
     if(busy||me?.id!==owner)return;
     busy=true;
     try{
@@ -3629,11 +3642,15 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
     }finally{busy=false;}
   });
   const {dialog,show}=createDialog(title,[body,read],
-   {closeLabel:planWord("关闭","Close","Cerrar"),canClose:()=>!busy});
+   {closeLabel:uiText("关闭"),canClose:()=>!busy});
   show();
 }
 let pendingSeq=0;
-async function pending() {
+// Same coalescing as the approval count: bursts of pending() after a
+// mutation collapse into the in-flight run plus one trailing rerun, so
+// reminders always settle on post-mutation state without parallel scans.
+const pending = coalesceAsync(pendingOnce);
+async function pendingOnce() {
   if(!me)return;
   const seq=++pendingSeq,owner=me.id,includePlans=!planTab.hidden;
   const current=()=>seq===pendingSeq&&me?.id===owner;
@@ -3702,12 +3719,12 @@ async function pending() {
     const tasks=planTasks.value;
     for(const task of tasks){
       panel.hidden=false;
-      const label=planWord("工作计划","Work plans","Planes de trabajo")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
+      const label=uiText("工作计划","plural")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
       panel.append(action(label,async()=>{
         if(!me?.active||planTab.hidden||planSave.disabled||ownerEmailBusy)return;
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
-          if(!await askDiscard(planWord("有未保存的计划，确定放弃吗？","Discard the unsaved plan?","¿Descartar el plan sin guardar?")))return;
+          if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
           planContent.value="";planSaveAttempt=null;
         }
         if(me?.id!==owner)return;
@@ -3722,12 +3739,12 @@ async function pending() {
     const drafts=planDrafts.value;
     if(drafts.length){
       panel.hidden=false;
-      panel.append(action(planWord("未提交计划","Unsubmitted plans","Planes sin enviar")+"："+drafts.length,()=>planTab.click()));
+      panel.append(action(uiText("未提交计划")+"："+drafts.length,()=>planTab.click()));
     }
     const results=unreadPlans.value;
     for(const result of results){
       panel.hidden=false;
-      const label=[planWord("工作计划审批结果","Plan approval result","Resultado de aprobación del plan"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
+      const label=[uiText("工作计划审批结果"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
       panel.append(action(label,async()=>{
         const owner=me?.id;
         if(!owner)return;
@@ -3744,8 +3761,8 @@ async function pending() {
   for(const item of unreadPublications.value){
     panel.hidden=false;
     const label=[publicationKinds[item.kind].title(),publicationSummary(item.kind,item),
-      item.is_updated?planWord("已更新，请重新阅读","Updated, please read again","Actualizado, vuelva a leer")
-                     :planWord("未读","Unread","Sin leer")].join(" · ");
+      item.is_updated?uiText("已更新，请重新阅读")
+                     :uiText("未读")].join(" · ");
     panel.append(action(label,async()=>{
       if(!me?.active||ownerEmailBusy)return;
       await openPublication(item.kind,item.id,item.version);
@@ -3756,6 +3773,7 @@ async function pending() {
 const management = createReportManagement({
   db,
   profile: () => me,
+  loadEmployeeNames,
   teamPermission,
   check,
   safe,

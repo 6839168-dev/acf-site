@@ -4,14 +4,25 @@ import {messages} from "./messages.js";
 const supported=["zh-CN","en","es"];
 // Explicit user choice wins; otherwise the administrator's system default
 // language for this session (see display-config.js) applies.
-const pref=localStorage.getItem("acf.interfaceLanguage")||sessionStorage.getItem("acf.defaultLanguage");
+// Guarded so Node tests can import ui.js (which imports uiText) directly.
+const pref=typeof localStorage!=="undefined"
+  ? localStorage.getItem("acf.interfaceLanguage")||sessionStorage.getItem("acf.defaultLanguage")
+  : null;
 export const language=supported.includes(pref)?pref:"zh-CN";
 export function rememberLanguage(value){
   if(supported.includes(value)) localStorage.setItem("acf.interfaceLanguage",value);
 }
-export function uiText(source){
-  if(language==="zh-CN" || !Object.hasOwn(messages,source)) return source;
-  return messages[source][language==="en"?0:1];
+// Single copy track: every UI string is the Chinese source text, translated
+// through messages.js. The optional context picks a same-Chinese variant
+// stored as "source|context" (e.g. uiText("发布","published") for the
+// history label vs the Publish button); without a matching context entry
+// the default entry applies. Dynamic values join fragment keys, e.g.
+// uiText("共","count")+days+uiText("天").
+export function uiText(source,context){
+  if(language==="zh-CN") return source;
+  const entry=context&&Object.hasOwn(messages,source+"|"+context)
+    ? messages[source+"|"+context] : messages[source];
+  return entry?entry[language==="en"?0:1]:source;
 }
 const translatedErrors=new Set(Object.values(messages).flat());
 export function errorText(message){
@@ -57,7 +68,7 @@ function markRequired() {
     target.after(marker);
   }
 }
-if (document.body) {
+if (typeof document!=="undefined" && document.body && document.querySelectorAll && typeof MutationObserver!=="undefined") {
   markRequired();
   new MutationObserver(markRequired).observe(document.body, {childList:true,subtree:true});
 }
