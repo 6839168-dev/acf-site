@@ -77,12 +77,12 @@ export function createAction(label, handler, safe, variant = "secondary") {
   });
   return button;
 }
-// One action row for every card/dialog: buttons pack left-to-right and
-// wrap only when the row is genuinely full. Nested download/share roots
+// One action row for every card/dialog: buttons share the row equally
+// and stretch to fill it (see .uiActions). Nested download/share roots
 // are flattened so their buttons join the same row.
 export function createActionRow(...items){
   const row=document.createElement("div");
-  row.className="uiActions uiActions--start uiActionRow";
+  row.className="uiActions uiActionRow";
   for(const item of items.flat(Infinity)){
     if(!item)continue;
     if(item.classList?.contains("uiActions"))row.append(...item.children);
@@ -92,7 +92,7 @@ export function createActionRow(...items){
 }
 export function createDialogActions(...buttons){
   const row=createActionRow(...buttons);
-  row.className="uiActions uiActions--equal uiDialogActions";
+  row.className="uiActions uiDialogActions";
   return row;
 }
 export function sortButton(button, direction, label, disabled) {
@@ -125,7 +125,10 @@ export function attachDialogClose(dialog, heading, {label=uiText("关闭"), canC
 
 // Shared dialog base: only the top-right x (or Esc via cancel) requests close;
 // closing never implies read/approved. canClose may veto (dirty/busy).
-export function createDialog(title, body, {canClose=()=>true, onClose, closeLabel, className="", size}={}) {
+// footer: button(s), or a function receiving requestClose and returning
+// button(s); rendered as the same sticky equal-width bar every dialog
+// uses, so no dialog is left with only the x to close it.
+export function createDialog(title, body, {canClose=()=>true, onClose, closeLabel, className="", size, footer}={}) {
   const dialog=document.createElement("dialog");
   dialog.className="uiDialog"+(size==="lg"?" uiDialog--lg":"")+(className?" "+className:"");
   const heading=document.createElement("h3"); heading.textContent=title;
@@ -133,6 +136,8 @@ export function createDialog(title, body, {canClose=()=>true, onClose, closeLabe
   if(body) dialog.append(...[].concat(body));
   document.body.append(dialog);
   const close=attachDialogClose(dialog,heading,{label:closeLabel||uiText("关闭"),canClose,onClose:onClose?()=>onClose(dialog):undefined});
+  if(footer) dialog.append(createDialogActions(
+    ...[].concat(typeof footer==="function"?footer(()=>close.click()):footer)));
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
 }
@@ -625,9 +630,9 @@ export function createCheckboxList(items, {legend, grouped=false, groups, select
   }
   if (selectAll?.mode === "buttons") {
     const setAll = value => () => { checks.forEach(c => c.checked = value); sync(); };
-    root.append(
+    root.append(createActionRow(
       createAction(selectAll.label, setAll(true), safe),
-      createAction(selectAll.noneLabel, setAll(false), safe));
+      createAction(selectAll.noneLabel, setAll(false), safe)));
     if (countEl) root.append(countEl);
   }
   sync();
@@ -677,7 +682,7 @@ export function createItemListEditor({createField, minItems=1, onDirty, addLabel
   }
   initial.forEach(value => add(value));
   const addButton = addLabel ? createAction(addLabel, () => { add(); onDirty?.(); }, safe) : null;
-  if (addButton && addClassName) addButton.className = addClassName;
+  if (addButton) addButton.className = addClassName || "uiAddButton";
   return {root, entries, add, remove, addButton};
 }
 

@@ -36,7 +36,7 @@ h2 { font-size:20px; margin:4px 0; }
 
 /* Main navigation */
 nav { display:flex; gap:6px; flex-wrap:wrap; overflow-x:auto; }
-nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 2px; font-size:14px; border-color:transparent; white-space:nowrap; }
+nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px; font-size:14px; border-color:transparent; white-space:nowrap; }
 
 /* Entry forms */
 #entry { padding:12px; margin:14px 0; }
@@ -127,6 +127,11 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 .requestDateLabel input { font-size:16px; }
 .requestNext { width:100%; margin:0; }
 .uiCard--workflow textarea, .dayGroup textarea { min-height:3em; resize:vertical; field-sizing:content; }
+
+/* Lone static buttons stretch full width like every action row. */
+:is(#submitReports,#reportMore,#copyWords,#changePassword,#backupChoose,#catalogCleanup,#manageReset) { display:block; width:100%; margin:8px 0; }
+:is(#prefForm,#newEmployee,#systemForm,#systemConfigForm,#cleanupForm) > button[type="submit"] { width:100%; margin:8px 0; }
+#cancelEdit { width:100%; margin:0; }
 
 /* Management */
 .managementFilters { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 0; }

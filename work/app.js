@@ -533,7 +533,8 @@ function publicationItems(kind,items){
  return box;
 }
 function publicationDialog(title,body){
- const {dialog,show}=createDialog(title,body,{closeLabel:uiText("关闭"),size:"lg"});
+ const {dialog,show}=createDialog(title,body,{closeLabel:uiText("关闭"),size:"lg",
+  footer:requestClose=>action(uiText("关闭"),requestClose,"primary")});
  show();
  return dialog;
 }
@@ -1780,8 +1781,8 @@ const backupSectionLabels={
  publication_hides:"安排通知隐藏记录",publication_audit:"安排通知审计"
 };
 function showBackupPreview(filename,result,backup,owner){
- let restoring=false;
- const {dialog,show:showBackupDialog}=createDialog(uiText("备份文件检查结果"),null,
+ let restoring=false,restoreButton=null,backupFooter=null;
+ const {dialog,close,show:showBackupDialog}=createDialog(uiText("备份文件检查结果"),null,
   {closeLabel:uiText("关闭"),canClose:()=>!restoring,size:"lg"});
  dialog.append(node("p",filename));
  const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
@@ -1849,7 +1850,7 @@ function showBackupPreview(filename,result,backup,owner){
   const restore=action(uiText(restoreText.button),async()=>{
    if(restoring||restoreBusy||backupBusy||preflightBusy||!stillCurrent())return;
    restoring=true;restoreBusy=true;restore.disabled=true;
-   const status=node("p");status.setAttribute("role","status");dialog.append(status);
+   const status=node("p");status.setAttribute("role","status");backupFooter.before(status);
    try{
     const confirmExtra=[legacySections?uiText("旧版备份恢复将清空当前安排/通知与计划回收站。"):"",
      expiredRecycle?uiText("其中 ")+expiredRecycle+uiText(" 条超期回收站记录恢复后可能被定时清理。"):""]
@@ -1876,8 +1877,12 @@ function showBackupPreview(filename,result,backup,owner){
     if(!status.textContent)status.remove();
    }
   },"danger");
-  dialog.append(restore);
+  restoreButton=restore;
  }
+ backupFooter=createDialogActions(
+  action(uiText("关闭"),()=>close.click(),restoreButton?"secondary":"primary"),
+  ...(restoreButton?[restoreButton]:[]));
+ dialog.append(backupFooter);
  showBackupDialog();
 }
 backupChoose.onclick=()=>{
@@ -2013,7 +2018,7 @@ function renderCatalog() {
       if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
-        const buttons=node("div"); buttons.className="uiActions uiActions--start uiActionRow";
+        const buttons=node("div"); buttons.className="uiActions uiActions--inline";
         row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
@@ -2324,7 +2329,7 @@ async function loadEmployeeManagementContent(){
       };
       details.classList.add("employeePermissionEditor");
       const permissionActions = node("div");
-      permissionActions.className = "permissionActions uiActions uiActions--equal";
+      permissionActions.className = "permissionActions uiActions uiActionRow";
       const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
       styleButton(cancel, "secondary");
       permissionActions.append(cancel);
@@ -2378,7 +2383,7 @@ async function loadEmployeeManagementContent(){
 
       if (!u.is_admin && u.id !== me.id) {
         const accountActions = node("div");
-        accountActions.className = "employeeAccountActions uiActions";
+        accountActions.className = "employeeAccountActions uiActions uiActionRow";
         details.append(accountActions);
         for (const [label, key, initial] of [
           [uiText("修改登录账号"), "account", accounts.get(u.id)],
@@ -3433,7 +3438,7 @@ async function editDelegations(destination) {
   recipient.addEventListener("change",()=>{syncGrantOptions();syncGrantButton();});
   permission.addEventListener("change",syncGrantButton);
   syncGrantOptions();syncGrantButton();
-  panel.append(grantButton);
+  panel.append(createActionRow(grantButton));
   const grants=check(await db.rpc("list_operation_grants"));
   if(!current())return;
   // Group rows by recipient and merged group; legacy administrator-only
@@ -3446,7 +3451,7 @@ async function editDelegations(destination) {
   }
   for(const entry of grouped.values()){
     const line=node("div");line.className="uiRow";
-    const grantActions=node("div");grantActions.className="uiActions uiActions--start uiActionRow";
+    const grantActions=node("div");grantActions.className="uiActions uiActions--inline";
     const label=entry.group?uiText(entry.group.label):(reportLabels[entry.capability]||entry.capability);
     line.append(node("span",[names.get(entry.recipient)||entry.display_name,label].join(" · ")),grantActions);
     grantActions.append(action(uiText("收回"),async()=>{
@@ -3741,9 +3746,9 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
       dialog.close();
       if(me?.id===owner)await pending();
     }finally{busy=false;}
-  });
-  const {dialog,show}=createDialog(title,[body,read],
-   {closeLabel:uiText("关闭"),canClose:()=>!busy,size:"lg"});
+  },"primary");
+  const {dialog,show}=createDialog(title,body,
+   {closeLabel:uiText("关闭"),canClose:()=>!busy,size:"lg",footer:[read]});
   show();
 }
 let pendingSeq=0;

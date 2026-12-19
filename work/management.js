@@ -108,9 +108,12 @@ export function createReportManagement({
       offset += page.length;
       appendRows(page);
       button.hidden = page.length < PAGE_SIZE;
+      row.hidden = button.hidden;
     });
+    const row = createActionRow(button);
     button.hidden = firstPage.length < PAGE_SIZE;
-    return button;
+    row.hidden = button.hidden;
+    return row;
   }
   function confirmation(
     title,
@@ -291,7 +294,7 @@ export function createReportManagement({
         );
         const more = moreButton(makeQuery, rows, selection.appendRows,
           () => request === sequence && body.isConnected);
-        const scope = node("div"); scope.className = "managementScope"; scope.append(clear);
+        const scope = node("div"); scope.className = "managementScope"; scope.append(createActionRow(clear));
         results.replaceChildren(selection.controls, selection.list, more, scope);
       }
       for (const field of [employee, mode, month, start, end])
@@ -326,7 +329,7 @@ export function createReportManagement({
       }), {variant: "stack"});
       container.append(choiceList.root);
       const choices = choiceList.checks;
-      container.append(
+      container.append(createActionRow(
         action(uiText("确认追加所选项目"), async () => {
           const positions = choices.flatMap((field, i) =>
             field.checked ? [i] : [],
@@ -345,8 +348,7 @@ export function createReportManagement({
           );
           await onChanged();
           await recycle();
-        }),
-      );
+        })));
     }
     async function purge(rows, all = false) {
       if (
@@ -414,11 +416,11 @@ export function createReportManagement({
       const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
       fill(body, selection.controls, selection.list, more);
       if (profile().is_admin && rows.length)
-        body.append(action(uiText("清空回收站"), async () => {
+        body.append(createActionRow(action(uiText("清空回收站"), async () => {
           const all = await pages(makeQuery);
           if (!body.isConnected) return;
           await purge(all, true);
-        }, "danger"));
+        }, "danger")));
     }
     return { open, recycle, purgePanel };
   }
