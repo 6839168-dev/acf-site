@@ -398,14 +398,35 @@ export function coalesceAsync(run){
     return flight;
   };
 }
-// Download/share Excel button pair; callers own the export handlers.
-export function createExportActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
+// The one download/share pair used site-wide (reports, plans,
+// arrangements/notices); callers only supply file-producing handlers.
+export function createDownloadShareActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
   const root=document.createElement("div");
   root.className="uiActions uiActions--start";
   const download=createAction(downloadLabel,onDownload,safe);
   const share=createAction(shareLabel,onShare,safe);
   root.append(download,share);
-  return {root,download,share};
+  return {root,download,share,
+    setDisabled(value){download.disabled=share.disabled=Boolean(value);},
+    setBusy(value){for(const b of [download,share])
+      value?b.setAttribute("aria-busy","true"):b.removeAttribute("aria-busy");}};
+}
+// Shared file download; every download in the app goes through here.
+export function downloadFile(file){
+  const url=URL.createObjectURL(file),link=document.createElement("a");
+  link.href=url;link.download=file.name;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+// Shared file share with download fallback (user cancel stays silent).
+export async function shareFile(file,onFallback){
+  try{
+    if(navigator.canShare?.({files:[file]})){
+      await navigator.share({files:[file],title:file.name});
+      return;
+    }
+  }catch(e){if(e.name==="AbortError")return;}
+  downloadFile(file);
+  onFallback?.();
 }
 
 // Shared password field: eye toggle inside the field (login/recovery style).

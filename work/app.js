@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createExportActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -152,6 +152,9 @@ const copyCard=(card,text,label)=>bindCopy(card,text,{
  ariaLabel:label||uiText("长按或按回车复制"),
  onSuccess:()=>msg(uiText("已复制，可直接粘贴到微信")),
  onError:()=>msg(uiText("复制失败，请重试"))});
+// Report download/share: same generic component as plans/publications.
+const reportActions=createDownloadShareActions({downloadLabel:uiText("下载 Excel"),shareLabel:uiText("分享 Excel"),onDownload:()=>runExport(false),onShare:()=>runExport(true),safe});
+$("teamExports").append(reportActions.root);
 function planCopyText(name,start,end,items,what){
  return [name+" · "+(what||uiText("工作计划")),
   planRangeLabel(start,end),"",...numberedItems(items)].join("\n");
@@ -204,7 +207,7 @@ const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateR
 const personalPlanList=document.createElement("div");
 const personalPlanMore=action(uiText("加载更多"),()=>refreshPersonalPlans(true));
 personalPlanMore.hidden=true;
-const personalPlanActions=createExportActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
+const personalPlanActions=createDownloadShareActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
 const personalPlanExport=personalPlanActions.download,personalPlanShare=personalPlanActions.share;
 personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList,personalPlanMore);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
@@ -459,7 +462,7 @@ teamPlanEmployee.setAttribute("aria-label",uiText("选择员工"));
 const teamPlanList=document.createElement("div");
 const teamPlanMore=action(uiText("加载更多"),()=>refreshTeamPlans(true));
 teamPlanMore.hidden=true;
-const teamPlanActions=createExportActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
+const teamPlanActions=createDownloadShareActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
 const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.share;
 teamPlanExport.hidden=teamPlanShare.hidden=true;
 teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanActions.root,teamPlanList,teamPlanMore);
@@ -661,15 +664,17 @@ function publicationExportText(kind,row,recipientNames=null){
  }
  return lines.join("\n");
 }
-// Print reuses the export text in a print-only area (see ui.css @media print).
-function printText(text){
- let area=document.querySelector(".printArea");
- if(!area){area=node("div");area.className="printArea";document.body.append(area);}
- area.textContent=text;
- // Remove after printing so a later browser print never reprints stale
- // text (including old read lists).
- window.addEventListener("afterprint",()=>area.remove(),{once:true});
- window.print();
+// Arrangements/notices use the same download/share pair as reports/plans.
+function publicationFile(kind,row,recipientNames=null){
+ return new File([publicationExportText(kind,row,recipientNames)],
+  publicationKinds[kind].title()+"-"+today()+".txt",
+  {type:"text/plain;charset=utf-8"});
+}
+function publicationDownloadShare(kind,row,recipientNames=null){
+ return createDownloadShareActions({downloadLabel:uiText("下载"),shareLabel:uiText("分享"),
+  onDownload:async()=>downloadReport(publicationFile(kind,row,recipientNames)),
+  onShare:async()=>shareFile(publicationFile(kind,row,recipientNames),
+   uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。")),safe}).root;
 }
 async function refreshPublications(kind){
  const state=publicationState[kind],owner=me?.id;
@@ -752,6 +757,9 @@ async function refreshPublications(kind){
     msg(uiText("已发布"));
     await refreshPublications(kind);await pending();
    },"primary"));
+  card.append(publicationDownloadShare(kind,
+   {...draft,publisher_name:me.display_name},
+   draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
   copyCard(card,publicationExportText(kind,
    {...draft,publisher_name:me.display_name},
    draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
@@ -782,6 +790,7 @@ function receivedCard(kind,row){
   });
   styleClearAction(clear);card.append(clear);
  }
+ card.append(publicationDownloadShare(kind,row));
  copyCard(card,publicationExportText(kind,row));
  return card;
 }
@@ -844,16 +853,10 @@ function managedCard(kind,row,candidates){
    },"danger"));
  }
  card.append(
-  action(uiText("导出"),async()=>{
-   downloadReport(new File([publicationExportText(kind,row)],
-    publicationKinds[kind].title()+"-"+today()+".txt",{type:"text/plain;charset=utf-8"}));
-  }),
+  publicationDownloadShare(kind,row),
   action(uiText("复制"),async()=>{
    msg(await copyText(publicationExportText(kind,row))
     ?uiText("已复制"):uiText("复制失败，请重试"));
-  }),
-  action(uiText("打印"),async()=>{
-   printText(publicationExportText(kind,row));
   }),
   action(uiText("历史"),async()=>{
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
@@ -979,7 +982,7 @@ $("systemForm").onsubmit = async (e) => {
   }
 };
 // Administrator system configuration: time zone, page size, default
-// language and the trilingual system/unit/print titles. The fixed OpenAA
+// language and the trilingual system/unit/table titles. The fixed OpenAA
 // brand is not editable here.
 const configFields=[["cfgTimezone","factory_timezone"],["cfgPageDays","report_page_days"],
  ["cfgDefaultLanguage","default_language"],["cfgSystemNameZh","system_name_zh"],
@@ -1357,7 +1360,7 @@ async function range(mode, employeeNames=null) {
   filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
-  if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";$("export").disabled=$("shareReport").disabled=true;$("from").value=$("to").value="";return;}
+  if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";reportActions.setDisabled(true);$("from").value=$("to").value="";return;}
   if(mode==="month"){
     const [y,m]=workReportQuery.month.value.split("-").map(Number);
     $("monthDisplay").textContent=new Intl.DateTimeFormat(language,{month:"long",year:"numeric"}).format(new Date(y,m-1,1));
@@ -1396,7 +1399,7 @@ async function openRecords(isTeam) {
       // together. Say so instead of bouncing to personal records.
       rows = [];
       $("teamExports").hidden = false;
-      $("export").disabled = $("shareReport").disabled = true;
+      reportActions.setDisabled(true);
       $("total").textContent = "";
       $("items").replaceChildren(createEmpty(uiText("仅有团队导出授权还不能导出报表，请联系管理员补齐「团队查看及导出」授权。")));
       workReportQuery.reset(today());
@@ -1450,7 +1453,7 @@ function syncReportMore() {
 async function loadTeamPage(seq,from,to,employeeNames) {
   const owner=me.id;
   const current=()=>seq===loadSeq&&me?.id===owner&&team&&!$("records").hidden&&!$("recordList").hidden;
-  $("export").disabled=$("shareReport").disabled=true;
+  reportActions.setDisabled(true);
   showLoading($("items"),uiText("加载中…"),{preserveExisting:true});
   rows=[];teamPage=null;syncReportMore();
   const [people,page]=await Promise.all([
@@ -1466,7 +1469,7 @@ async function loadTeamPage(seq,from,to,employeeNames) {
   teamPage={from,to,nextBefore:page.next_before,hasMore:page.has_more,loading:false};
   await renderDays($("items"),rows,true,current);
   if(!current())return;
-  $("export").disabled=$("shareReport").disabled=!page.summary.items;
+  reportActions.setDisabled(!page.summary.items);
   renderTeamSummary(page.summary);
   syncReportMore();
 }
@@ -1518,7 +1521,7 @@ async function load(employeeNames=null) {
     .order("user_id");
   if (!isTeam) q = q.eq("user_id", me.id);
   else if ($("teamEmployeeFilter")?.value) q = q.eq("user_id", $("teamEmployeeFilter").value);
-  $("export").disabled = $("shareReport").disabled = true;
+  reportActions.setDisabled(true);
   showLoading($("items"),uiText("加载中…"),{preserveExisting:true});
   rows = [];
   try {
@@ -1552,7 +1555,7 @@ async function load(employeeNames=null) {
   rows = list.sort((a,b)=>b.work_date.localeCompare(a.work_date)||Date.parse(a.effective_submitted_at ?? a.submitted_at)-Date.parse(b.effective_submitted_at ?? b.submitted_at)||a.user_id.localeCompare(b.user_id)).flatMap(expandReport);
   await renderDays($("items"), rows, isTeam, current);
   if(!current())return;
-  $("export").disabled = $("shareReport").disabled = !rows.length;
+  reportActions.setDisabled(!rows.length);
   $("total").textContent =
     uiText("共") + rows.length + uiText("项，共") + sumHours(rows) + uiText("小时");
   if (isTeam) {
@@ -1720,14 +1723,7 @@ async function makeReport() {
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language,
     {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es]});
 }
-function downloadReport(f) {
-  const u = URL.createObjectURL(f),
-    a = document.createElement("a");
-  a.href = u;
-  a.download = f.name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(u), 1000);
-}
+const downloadReport=downloadFile;
 const backupActions=[
   ["backupBusiness","export_business_backup","business"],
   ["backupConfiguration","export_configuration_backup","configuration"],
@@ -1899,30 +1895,19 @@ let exporting = false;
 async function runExport(share) {
   if (exporting) return;
   exporting = true;
-  const buttons = [$("export"), $("shareReport")];
-  buttons.forEach(button=>button.setAttribute("aria-busy","true"));
+  reportActions.setBusy(true);
   try {
     const f = await makeReport();
     if (!share) { downloadReport(f); return; }
     await shareFile(f);
   } finally {
     exporting = false;
-    buttons.forEach(button=>button.removeAttribute("aria-busy"));
+    reportActions.setBusy(false);
   }
 }
-$("export").onclick = safe(()=>runExport(false));
-$("shareReport").onclick = safe(()=>runExport(true));
-async function shareFile(f) {
-  try {
-    if (navigator.canShare?.({files:[f]})) {
-      await navigator.share({files:[f],title:f.name});
-      return;
-    }
-  } catch (e) {
-    if (e.name === "AbortError") return;
-  }
-  downloadReport(f);
-  msg(uiText("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。"));
+function shareFile(f,fallbackMessage) {
+  return shareFileWithFallback(f,()=>msg(fallbackMessage
+   ||uiText("当前浏览器不支持直接分享，已下载 Excel 文件，可在微信中发送。")));
 }
 // Plan Excel export is not limited by list pagination: every matching
 // period in the query range is fetched before the workbook is built.
@@ -1971,7 +1956,7 @@ async function runPlanExport(isTeam, share) {
     else downloadReport(file);
   } finally {
     planExporting = false;
-    buttons.forEach(button=>button.removeAttribute("aria-busy"));
+    reportActions.setBusy(false);
   }
 }
 const reportLabels = {
@@ -2604,7 +2589,7 @@ ownerEmailForm.onsubmit=async event=>{
   uiText("更新记录"),
   uiText("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。"),
   uiText("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。"),
-  uiText("· 全部卡片支持长按复制；安排/通知可打印；日期统一为月/日/年显示。"),
+  uiText("· 全部卡片支持长按复制；报表、计划、安排/通知统一下载与分享；日期统一为月/日/年显示。"),
   brand.attribution+" · "+brand.website,
  ];
  for(const line of lines)about.append(node("p",line));
