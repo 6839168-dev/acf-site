@@ -135,3 +135,23 @@ assert.match(app, /pendingPlanPeriods\.has\(t\.period_start/);
 assert.match(app, /!review&&q\.status==="returned"[\s\S]*?修改后重新申请[\s\S]*?request_plan_change/);
 for (const key of ["该催办已存在，未重复发送","已通知员工，部分催办已存在，未重复发送"])
   assert.ok(messages[key]?.every((v) => v.trim()), "missing trilingual entry: " + key);
+
+// 2026-12-19 admin findings: plan export busy clears on the plan actions
+// (not reportActions), reminder send stays in 管理, duplicate reminder
+// dates explain themselves, employee saves force a fresh list load.
+assert.match(app, /personalPlanActions\.setBusy\(true\);\s*teamPlanActions\.setBusy\(true\);/);
+assert.match(app, /planExporting = false;\s*personalPlanActions\.setBusy\(false\);\s*teamPlanActions\.setBusy\(false\);/);
+assert.ok(!/planExporting = false;\s*reportActions\.setBusy/.test(app),
+  "plan export must not clear report busy state");
+assert.match(app, /sent = true;[\s\S]*?await assignTasks\(business\);/);
+assert.ok(!app.includes("await openRecords(true);\n      msg(uiText(added===0"),
+  "reminder send must not bounce to team reports");
+assert.match(app, /duplicateHint\.textContent = duplicate \? uiText\("日期不能重复，请删除重复日期"\) : "";/);
+assert.ok(messages["日期不能重复，请删除重复日期"]?.every((v) => v.trim()),
+  "missing trilingual duplicate-date hint");
+assert.match(app, /async function loadEmployeesOnDemand\(force=false\)/);
+assert.match(app, /if\(!force\)return employeeLoadPromise;/);
+assert.ok(!app.includes("if(adminLoadPromise)return adminLoadPromise;"),
+  "loadAdmin must not skip the employee list while a load is in flight");
+assert.ok((app.match(/await loadAdmin\(true\)/g) || []).length >= 5,
+  "employee save paths force a fresh list");
