@@ -44,10 +44,10 @@ function handle(form, action) {
     event.preventDefault();
     const button = el(form).querySelector('[type="submit"]');
     if (button.disabled) return;
-    button.disabled = true;
+    button.disabled = true; button.setAttribute("aria-busy","true");
     status("");
     try { await action(); } catch (error) { failure(error); }
-    finally { button.disabled = false; }
+    finally { button.disabled = false; button.removeAttribute("aria-busy"); }
   };
 }
 const fragment = new URLSearchParams(location.hash.slice(1));

@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -186,7 +186,7 @@ const planDateRow=planRange.root;
 planForm.append(createField(planLabels[2],planContent));
 planForm.prepend(planDateRow,planDays);
 const planSave=document.createElement("button");
-planSave.type="submit";planSave.textContent=planLabels[3];planForm.append(planSave);
+planSave.type="submit";styleButton(planSave,"primary");planSave.textContent=planLabels[3];planForm.append(planSave);
 planSection.append(planForm);
 function planRangeLabel(start,end){
  if(start===end)return fmtDate(start);
@@ -208,7 +208,6 @@ const personalPlanList=document.createElement("div");
 const personalPlanMore=action(uiText("加载更多"),()=>refreshPersonalPlans(true));
 personalPlanMore.hidden=true;
 const personalPlanActions=createDownloadShareActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
-const personalPlanExport=personalPlanActions.download,personalPlanShare=personalPlanActions.share;
 personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList,personalPlanMore);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
@@ -242,7 +241,6 @@ async function refreshPersonalPlans(append=false){
   const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
   v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
   const modify=action(uiText("申请修改"),async()=>{
-   try{
     const itemEditor=createItemListEditor({
      createField:(value="")=>{
       const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
@@ -266,17 +264,17 @@ async function refreshPersonalPlans(append=false){
     editor.append(original,itemEditor.root,itemEditor.addButton);
     const reason=document.createElement("textarea");reason.placeholder=uiText("修改原因（选填）");
     const initialFields=JSON.stringify(v.items.map(item=>item.content));
-    const ok=await confirmDialog(uiText("申请修改计划"),uiText("修改内容经审批通过后才生效。"),{fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard()});
+    const ok=await confirmDialog(uiText("申请修改计划"),uiText("修改内容经审批通过后才生效。"),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),validate:()=>{
+      if(!fields().length||fields().some(f=>!f.value.trim()))return uiText("计划内容不能为空");
+      if(JSON.stringify(fields().map(f=>f.value.trim()))===initialFields)return uiText("内容没有变化");
+      return true;}});
     if(!ok)return;
-    if(fields().some(f=>!f.value.trim()))throw Error(uiText("计划内容不能为空"));
     const proposed=fields().map(f=>({content:f.value.trim()}));
-    if(JSON.stringify(proposed.map(item=>item.content))===initialFields){msg(uiText("内容没有变化"));return;}
     check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
     msg(uiText("已提交修改申请"));
     await refreshPersonalPlans();await pending();
-   }finally{}
   });
-  card.append(modify);
+  card.append(createActionRow(modify));
   copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
   personalPlanList.append(card);
  }
@@ -316,10 +314,10 @@ async function refreshPlanDrafts(){
      startValue:d.period_start,endValue:d.period_end,required:true,
      formatDays:(start,end)=>start&&end&&end>start
       ? uiText("共","count")+planRangeDays(workPlanRange(start,end))+uiText("天") : ""});
-    const ok=await confirmDialog(uiText("修改计划内容"),"",{fields:[range.root,range.days,field],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
+    const ok=await confirmDialog(uiText("修改计划内容"),"",{fields:[range.root,range.days,field],cancelLabel:uiText("取消"),confirmLabel:uiText("保存修改"),
      canClose:()=>(field.value===d.content&&range.start.value===d.period_start&&range.end.value===d.period_end)||askDiscard(),
-     validate:()=>{try{workPlanRange(range.start.value,range.end.value);}catch{msg(uiText("请选择有效日期范围"));return false;}
-      if(!field.value.trim()){msg(uiText("计划内容不能为空"));return false;}return true;}});
+     validate:()=>{try{workPlanRange(range.start.value,range.end.value);}catch{return uiText("请选择有效日期范围");}
+      if(!field.value.trim()){return uiText("计划内容不能为空");}return true;}});
     if(!ok)return;
     const bounds=workPlanRange(range.start.value,range.end.value);
     await withDraftConflictRefresh(
@@ -336,7 +334,7 @@ async function refreshPlanDrafts(){
      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     await refreshPlanDrafts();await pending();
    });
-   row.append(editButton,remove);card.append(row);
+   row.append(createActionRow(editButton,remove));card.append(row);
   }
   const first=group[0];
   const matchingTask=tasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
@@ -350,11 +348,10 @@ async function refreshPlanDrafts(){
   }
   if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
   const submit=action(needsReview?reviewLabel:uiText("提交计划"),async()=>{
-   try{
     const reason=document.createElement("textarea");
     reason.placeholder=uiText("原因（选填）");
     if(needsReview){
-      if(!await confirmDialog(reviewLabel,uiText("将本日期范围草稿提交审批？"),{fields:[reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
+      if(!await confirmDialog(reviewLabel,uiText("将本日期范围草稿提交审批？"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
     }else if(!await askConfirm(uiText("提交本日期范围全部草稿？提交后不能直接修改。"),{confirmLabel:uiText("提交审批")}))return;
     const tokens=group.map(d=>d.change_token);
     const latestTasks=check(await db.rpc("my_plan_tasks"));
@@ -388,9 +385,8 @@ async function refreshPlanDrafts(){
     await refreshPersonalPlans();
     await pending();
     msg(needsReview?uiText("已提交审批"):uiText("计划已提交"));
-   }finally{}
   });
-  card.append(submit);
+  card.append(createActionRow(submit));
   copyCard(card,planCopyText(me.display_name,first.period_start,first.period_end,group,
    uiText("计划草稿")));
   planDraftList.append(card);
@@ -680,7 +676,7 @@ function publicationFile(kind,row,recipientNames=null){
 }
 function publicationDownloadShare(kind,row,recipientNames=null){
  return createDownloadShareActions({downloadLabel:uiText("下载"),shareLabel:uiText("分享"),
-  onDownload:async()=>downloadReport(publicationFile(kind,row,recipientNames)),
+  onDownload:async()=>downloadFile(publicationFile(kind,row,recipientNames)),
   onShare:async()=>shareFile(publicationFile(kind,row,recipientNames),
    uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。")),safe}).root;
 }
@@ -736,15 +732,15 @@ async function refreshPublications(kind){
    +(draft.recipients.some(id=>names.has(id))
      ?"："+draft.recipients.map(id=>names.get(id)).filter(Boolean).join("、"):"")));
   card.append(publicationItems(kind,draft.items));
-  card.append(
+  const draftActions=[
    action(uiText("修改"),async()=>{
     const editor=publicationEditor(kind,{candidates,initial:{...draft,recipients:draft.recipients},
      extraRecipients:draft.recipients.filter(id=>!names.has(id))
       .map(id=>({employee_id:id,display_name:uiText("已停用账号"),role:"employee",active:false}))});
     const initial=editor.snapshot();
     const ok=await confirmDialog(uiText("修改草稿"),"",
-     {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
-      validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
+     {fields:[editor.root],cancelLabel:uiText("取消"),confirmLabel:uiText("保存修改"),
+      validate:()=>{try{editor.read();return true;}catch(e){return translateError(e.message);}},
       canClose:()=>editor.snapshot()===initial
        ||askDiscard()});
     if(!ok)return;
@@ -764,10 +760,10 @@ async function refreshPublications(kind){
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     msg(uiText("已发布"));
     await refreshPublications(kind);await pending();
-   },"primary"));
-  card.append(publicationDownloadShare(kind,
+   },"primary")];
+  card.append(createActionRow(draftActions,publicationDownloadShare(kind,
    {...draft,publisher_name:me.display_name},
-   draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
+   draft.recipients.map(id=>names.get(id)||uiText("已停用账号")))));
   copyCard(card,publicationExportText(kind,
    {...draft,publisher_name:me.display_name},
    draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
@@ -784,8 +780,9 @@ function receivedCard(kind,row){
  if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
+ const receivedActions=[];
  if(!row.read_at){
-  card.append(action(uiText("已阅读"),async()=>{
+  receivedActions.push(action(uiText("已阅读"),async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
    await refreshPublications(kind);await pending();
   },"primary"));
@@ -796,9 +793,10 @@ function receivedCard(kind,row){
    check(await db.rpc("hide_publication",{publication_id:row.id,version:row.version}));
    await refreshPublications(kind);
   });
-  styleClearAction(clear);card.append(clear);
+  styleClearAction(clear);receivedActions.clear=clear;
  }
- card.append(publicationDownloadShare(kind,row));
+ card.append(createActionRow(receivedActions,publicationDownloadShare(kind,row)));
+ if(receivedActions.clear)card.append(receivedActions.clear);
  copyCard(card,publicationExportText(kind,row));
  return card;
 }
@@ -832,8 +830,9 @@ function managedCard(kind,row,candidates){
   details.append(times);
  }
  card.append(details);
+ const managedActions=[];
  if(row.status==="published"){
-  card.append(
+  managedActions.push(
    action(uiText("修改"),async()=>{
     const editor=publicationEditor(kind,{candidates,
      initial:{...row,recipients:recipients.map(r=>r.employee_id)},
@@ -842,8 +841,8 @@ function managedCard(kind,row,candidates){
     const initial=editor.snapshot();
     const ok=await confirmDialog(uiText("修改")+" · "+publicationKinds[kind].title(),
      uiText("内容变更后，全部接收人需要重新阅读确认；仅修改名单不影响已读状态。"),
-     {fields:[editor.root],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存修改"),
-      validate:()=>{try{editor.read();return true;}catch(e){msg(translateError(e.message));return false;}},
+     {fields:[editor.root],cancelLabel:uiText("取消"),confirmLabel:uiText("保存修改"),
+      validate:()=>{try{editor.read();return true;}catch(e){return translateError(e.message);}},
       canClose:()=>editor.snapshot()===initial
        ||askDiscard()});
     if(!ok)return;
@@ -860,12 +859,8 @@ function managedCard(kind,row,candidates){
     await refreshPublications(kind);await pending();
    },"danger"));
  }
- card.append(
-  publicationDownloadShare(kind,row),
-  action(uiText("复制"),async()=>{
-   msg(await copyText(publicationExportText(kind,row))
-    ?uiText("已复制"):uiText("复制失败，请重试"));
-  }),
+ const revoke=managedActions.pop();
+ card.append(createActionRow(managedActions,publicationDownloadShare(kind,row),
   action(uiText("历史"),async()=>{
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
    const body=node("div");
@@ -879,7 +874,7 @@ function managedCard(kind,row,candidates){
      uiText("操作人：")+(h.actor_name||""),
      uiText("原发布人：")+(h.publisher_name||"")].join(" · ")));
    publicationDialog(uiText("历史")+" · "+publicationSummary(kind,row),body);
-  }));
+  }),revoke));
  copyCard(card,publicationExportText(kind,row));
  return card;
 }
@@ -950,7 +945,7 @@ $("copyWords").onclick = () => {
   $("customWords").value = settings.quick_words.join("\n");
   wordMode();
 };
-$("prefForm").onsubmit = async (e) => {
+$("prefForm").onsubmit = safe(async (e) => {
   e.preventDefault();
   try {
     prefs = check(
@@ -975,8 +970,8 @@ $("prefForm").onsubmit = async (e) => {
   } catch (e) {
     msg(translateError(e.message));
   }
-};
-$("systemForm").onsubmit = async (e) => {
+});
+$("systemForm").onsubmit = safe(async (e) => {
   e.preventDefault();
   try {
     settings = check(
@@ -988,7 +983,7 @@ $("systemForm").onsubmit = async (e) => {
   } catch (e) {
     msg(translateError(e.message));
   }
-};
+});
 // Administrator system configuration: time zone, page size, default
 // language and the trilingual system/unit/table titles. The fixed OpenAA
 // brand is not editable here.
@@ -1021,7 +1016,7 @@ function systemConfigDirty() {
   const values=systemConfigValues();
   return configFields.some(([,key])=>values[key]!==settings[key]);
 }
-$("systemConfigForm").onsubmit=async(e)=>{
+$("systemConfigForm").onsubmit=safe(async(e)=>{
   e.preventDefault();
   try {
     const values=systemConfigValues();
@@ -1036,7 +1031,7 @@ $("systemConfigForm").onsubmit=async(e)=>{
   } catch (error) {
     msg(translateError(error.message));
   }
-};
+});
 function translateError(m) {
   const t = String(m || "");
   if (t === "已有待审批申请" || /pending_employee_date|plan_requests_one_pending/.test(t))
@@ -1066,12 +1061,16 @@ function check(r) {
 function safe(fn) {
   return async (e) => {
     if (typeof e?.preventDefault === "function") e.preventDefault();
+    const button=e?.submitter||e?.currentTarget;
+    const busyButton=button?.tagName==="BUTTON"?button:null;
+    if(busyButton?.getAttribute("aria-busy")==="true")return;
+    busyButton?.setAttribute("aria-busy","true");
     try {
       await fn(e);
     } catch (err) {
       clearLoading(document, uiText("加载失败，请重试"));
       msg(translateError(err.message));
-    }
+    } finally { busyButton?.removeAttribute("aria-busy"); }
   };
 }
 function hasUnsavedSettings() {
@@ -1731,34 +1730,42 @@ async function makeReport() {
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language,
     {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es]});
 }
-const downloadReport=downloadFile;
 const backupActions=[
-  ["backupBusiness","export_business_backup","business"],
-  ["backupConfiguration","export_configuration_backup","configuration"],
-  ["backupFull","export_full_backup","full"]
+  ["backupBusiness","export_business_backup","business",uiText("下载业务数据备份")],
+  ["backupConfiguration","export_configuration_backup","configuration",uiText("下载系统配置备份")],
+  ["backupFull","export_full_backup","full",uiText("下载完整系统备份")]
 ];
 let backupBusy=false;
-for(const [id,rpc,kind] of backupActions){
-  $(id).onclick=safe(async()=>{
+const backupButtons=[];
+for(const [id,rpc,kind,label] of backupActions){
+  const button=createDownloadAction(label,async()=>{
     if(backupBusy||preflightBusy||restoreBusy||!systemOwner||!me?.active)return;
     const owner=me.id;
-    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消下载"),confirmLabel:uiText("继续下载")}))return;
-    if(backupBusy||preflightBusy||restoreBusy||!systemOwner||me?.id!==owner)return;
     backupBusy=true;
-    for(const [key] of backupActions)$(key).disabled=true;
+    backupButtons.forEach(b=>b.disabled=true);
+    try{
+    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消下载"),confirmLabel:uiText("继续下载")}))return;
+    if(preflightBusy||restoreBusy||!systemOwner||me?.id!==owner)return;
+    backupButtons.forEach(b=>{b.disabled=true;b.setAttribute("aria-busy","true");});
     try{
       const data=check(await db.rpc(rpc));
       if(me?.id!==owner||!systemOwner)return;
       if(data?.format!=="openaa-"+kind+"-backup-v1"||data.schema_version!==1||!data.data||!/^[a-f0-9]{64}$/.test(data.checksum||""))throw Error(uiText("备份格式无效"));
       if(!check(await db.rpc("is_system_owner"))||me?.id!==owner)return;
-      downloadReport(new File([JSON.stringify(data,null,2)],"acf-"+kind+"-backup-"+today()+".json",{type:"application/json"}));
+      downloadFile(new File([JSON.stringify(data,null,2)],"acf-"+kind+"-backup-"+today()+".json",{type:"application/json"}));
       msg(uiText("备份文件已生成，请妥善保存。"));
     }finally{
       backupBusy=false;
-      for(const [key] of backupActions)$(key).disabled=false;
+      backupButtons.forEach(b=>{b.disabled=false;b.removeAttribute("aria-busy");});
     }
-  });
+    }finally{
+      backupBusy=false;
+      backupButtons.forEach(b=>{b.disabled=false;b.removeAttribute("aria-busy");});
+    }
+  },safe);
+  button.id=id;backupButtons.push(button);
 }
+$("backupActions").append(createActionRow(backupButtons));
 // Backup preflight; validated business/configuration/full files can enter the restore confirmation flow.
 const backupFile=$("backupFile"),backupChoose=$("backupChoose");
 let preflightBusy=false,restoreBusy=false;
@@ -1906,7 +1913,7 @@ async function runExport(share) {
   reportActions.setBusy(true);
   try {
     const f = await makeReport();
-    if (!share) { downloadReport(f); return; }
+    if (!share) { downloadFile(f); return; }
     await shareFile(f);
   } finally {
     exporting = false;
@@ -1961,7 +1968,7 @@ async function runPlanExport(isTeam, share) {
     const planTitle=[settings?.plan_print_title_zh,settings?.plan_print_title_en,settings?.plan_print_title_es].filter(Boolean).join("\n");
     const file = planXlsx(records, {title: planTitle || undefined, locale: language});
     if (share) await shareFile(file);
-    else downloadReport(file);
+    else downloadFile(file);
   } finally {
     planExporting = false;
     personalPlanActions.setBusy(false);
@@ -2006,7 +2013,7 @@ function renderCatalog() {
       if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
-        const buttons=node("div"); buttons.className="uiRowActions";
+        const buttons=node("div"); buttons.className="uiActions uiActions--start uiActionRow";
         row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
@@ -2054,7 +2061,7 @@ function employeePurgeButton(id,name) {
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
     const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"],["publication_drafts","安排通知草稿"],["grants_given","授予他人的额外授权"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
-    downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
+    downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"),"","text",{cancelLabel:uiText("取消删除"),confirmLabel:uiText("永久删除"),variant:"danger"});
     if(!confirmation) return;
@@ -2064,10 +2071,15 @@ function employeePurgeButton(id,name) {
   },"danger");
 }
 function employeeBackupButton(id) {
-  return action(uiText("下载员工数据备份"),async()=>{
+  return createDownloadAction(uiText("下载员工数据备份"),async()=>{
+    if(backupBusy)return;backupBusy=true;
+    try{
+    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工数据备份")}))return;
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
-    downloadReport(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
-  },"secondary");
+    downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
+    msg(uiText("备份文件已生成，请妥善保存。"));
+    }finally{backupBusy=false;}
+  },safe);
 }
 function retireButton(id,name) {
   return action(uiText("删除登录账号"),async()=>{
@@ -2121,15 +2133,15 @@ async function loadScopedEmployees() {
   await collect("employee_admin_targets","account");
   // Replace only once the fresh list is complete (silent refresh).
   panel.replaceChildren();
-  if(me.is_admin) panel.append(action(uiText("授权员工"),()=>editDelegations(panel)));
   for(const [id,item] of people){
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
     if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
     const details=employeeDetails(card);
+    const scopedActions=[];
     if(item.status){
       const person=item.status,verb=uiText(person.active?"停用":"启用");
-      details.append(action(verb,async()=>{
+      scopedActions.push(action(verb,async()=>{
         if(!await askConfirm(verb+uiText("员工「")+item.name+"」？",{confirmLabel:verb,variant:person.active?"danger":"primary"})) return;
         check(await db.rpc("set_managed_employee_status",{employee:id,expected:person.active,enabled:!person.active}));
         await loadScopedEmployees();
@@ -2141,7 +2153,7 @@ async function loadScopedEmployees() {
       ["reset_password",uiText("重置密码"),"password",""],
     ]){
       if(!item.account[cap]) continue;
-      details.append(action(label,async()=>{
+      scopedActions.push(action(label,async()=>{
         if (key === "account") return renameLogin(id, initial, loadScopedEmployees);
         const value=await askInput(label,initial,key==="password"?"password":"text",{confirmLabel:key==="password"?uiText("重置密码"):uiText("保存")});
         if(value===null||value===initial) return;
@@ -2149,7 +2161,8 @@ async function loadScopedEmployees() {
         await loadScopedEmployees();msg(uiText("已保存"));
       }));
     }
-    if(item.retire) details.append(retireButton(id,item.name));
+    if(item.retire) scopedActions.push(retireButton(id,item.name));
+    details.append(createActionRow(scopedActions));
     panel.append(card);
   }
 }
@@ -2217,8 +2230,7 @@ async function loadAdminContent() {
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
-  $("manageClear").closest("details").hidden=!teamPermission("can_clean_test_data");
-  $("manageClear").hidden=!me.is_admin;
+  $("catalogCleanup").closest("details").hidden=!teamPermission("can_clean_test_data");
   $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
   $("cleanupForm").hidden=true;
 }
@@ -2249,7 +2261,7 @@ async function loadEmployeeManagementContent(){
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
       const a = employeeCard(u.display_name);
-      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)employeeDetails(a).append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));$("users").append(a);continue;}
+      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)employeeDetails(a).append(createActionRow(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name)));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
@@ -2312,9 +2324,9 @@ async function loadEmployeeManagementContent(){
       };
       details.classList.add("employeePermissionEditor");
       const permissionActions = node("div");
-      permissionActions.className = "permissionActions";
+      permissionActions.className = "permissionActions uiActions uiActions--equal";
       const cancel = action(uiText("取消"), () => { if (!saving) { resetFields(); details.open = false; } });
-      styleButton(cancel, "neutral");
+      styleButton(cancel, "secondary");
       permissionActions.append(cancel);
       const b = action(uiText("保存权限"), async () => {
         if (saving) return;
@@ -2366,7 +2378,7 @@ async function loadEmployeeManagementContent(){
 
       if (!u.is_admin && u.id !== me.id) {
         const accountActions = node("div");
-        accountActions.className = "employeeAccountActions";
+        accountActions.className = "employeeAccountActions uiActions";
         details.append(accountActions);
         for (const [label, key, initial] of [
           [uiText("修改登录账号"), "account", accounts.get(u.id)],
@@ -2486,11 +2498,10 @@ $("changePassword").onclick = safe(async () => {
     form.append(field.root);fields.push(field.input);
   }
   const error=node("p");error.className="uiError";error.setAttribute("role","alert");
-  const buttons=node("div");buttons.className="uiActions uiActions--equal";
   const cancel=node("button",uiText("取消")), submit=node("button",uiText("修改密码"));
-  cancel.type="button";styleButton(cancel);submit.type="submit";
-  cancel.onclick=()=>dialog.close();
-  buttons.append(cancel,submit);form.append(error,buttons);
+  cancel.type="button";styleButton(cancel);submit.type="submit";styleButton(submit,"primary");
+  const buttons=createDialogActions(cancel,submit);
+  form.append(error,buttons);
   let busy=false;
   const {dialog,close,show}=createDialog(uiText("修改密码"),form,{className:"passwordDialog",
    closeLabel:uiText("关闭"),
@@ -2503,7 +2514,7 @@ $("changePassword").onclick = safe(async () => {
     error.textContent="";
     if(password!==confirmation){error.textContent=uiText("两次新密码不一致");fields[2].focus();return;}
     if(password===oldPassword){error.textContent=uiText("新密码不能与原密码相同");fields[1].focus();return;}
-    busy=true;close.disabled=submit.disabled=cancel.disabled=true;fields.forEach(f=>f.disabled=true);
+    busy=true;submit.setAttribute("aria-busy","true");close.disabled=submit.disabled=cancel.disabled=true;fields.forEach(f=>f.disabled=true);
     const verifier=createClient(projectUrl,publishableKey,{auth:{storageKey:"acf-password-verification",persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
     let signedIn=false;
     try{
@@ -2523,7 +2534,7 @@ $("changePassword").onclick = safe(async () => {
     }catch(e){error.textContent=translateError(e?.message);}
     finally{
       if(signedIn)try{await verifier.auth.signOut({scope:"local"});}catch{}
-      busy=false;close.disabled=submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
+      busy=false;submit.removeAttribute("aria-busy");close.disabled=submit.disabled=cancel.disabled=false;fields.forEach(f=>f.disabled=false);
       if(dialog.open&&error.textContent===uiText("原密码不正确")){fields[0].value="";fields[0].focus();}
     }
   };
@@ -2553,7 +2564,7 @@ for(const [name,title,type,autocomplete] of [
 }
 ownerEmailForm.append(node("p",uiText("更换成功后，请使用新邮箱和新密码重新登录。原有数据及权限不变。")),node("p",uiText("新邮箱未经邮件验证，请仔细核对。")));
 const ownerEmailError=node("p");ownerEmailError.className="uiError";ownerEmailError.setAttribute("role","alert");
-const ownerEmailSubmit=node("button",uiText("确认更换"));ownerEmailSubmit.type="submit";
+const ownerEmailSubmit=node("button",uiText("确认更换"));ownerEmailSubmit.type="submit";styleButton(ownerEmailSubmit,"primary");
 ownerEmailForm.append(ownerEmailError,ownerEmailSubmit);
 function clearOwnerEmailForm(){
  ownerEmailForm.reset();ownerEmailError.textContent="";
@@ -2580,7 +2591,7 @@ ownerEmailForm.onsubmit=async event=>{
  if(body.newPassword!==body.confirmPassword||body.oldPassword===body.newPassword||body.newPassword.length<6){
   ownerEmailError.textContent=uiText("请检查原密码及两次新密码，新密码至少6位且不同于原密码");ownerEmailFields[4].focus();return;
  }
- ownerEmailBusy=true;
+ ownerEmailBusy=true;ownerEmailSubmit.setAttribute("aria-busy","true");
  const controls=[...ownerEmailForm.querySelectorAll("input,button")];controls.forEach(f=>f.disabled=true);
  try{
   if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。"),{confirmLabel:uiText("确认更换")}))return;
@@ -2594,7 +2605,7 @@ ownerEmailForm.onsubmit=async event=>{
   await messageDialog(uiText("确认"),uiText("邮箱及密码已更换，请重新登录。"),{closeLabel:uiText("关闭")});
   location.reload();
  }catch(e){ownerEmailError.textContent=errorText(e.message)||uiText("操作失败，请检查输入或重新登录");}
- finally{ownerEmailBusy=false;controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
+ finally{ownerEmailBusy=false;ownerEmailSubmit.removeAttribute("aria-busy");controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
 };
 // INITIALIZE
 // About card: brand, version and release notes in personal settings.
@@ -2607,7 +2618,7 @@ ownerEmailForm.onsubmit=async event=>{
   uiText("更新记录"),
   uiText("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。"),
   uiText("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。"),
-  uiText("· 全部卡片支持长按复制；报表、计划、安排/通知统一下载与分享；日期统一为月/日/年显示。"),
+  uiText("· 记录卡片支持长按复制；报表、计划、安排/通知统一下载与分享；日期统一为月/日/年显示。"),
   brand.attribution+" · "+brand.website,
  ];
  for(const line of lines)about.append(node("p",line));
@@ -2726,7 +2737,7 @@ async function refreshDaily() {
       const card = target.children[index];
       card.querySelectorAll(".recordItem").forEach((element, i) => {
         const draft = group[i];
-        element.append(
+        element.append(createActionRow(
           action(uiText("修改"), () => editRecord(draft)),
           action(uiText("删除"), async () => {
             const deleted = check(
@@ -2744,7 +2755,7 @@ async function refreshDaily() {
             if (edit === draft.change_token) reset();
             await refreshDaily();
           }, "danger"),
-        );
+        ));
       });
       if (!overdue(date)) return;
       const badge = node("strong", uiText("已逾期"));
@@ -2925,11 +2936,10 @@ async function requestEditor(date, previous) {
     closeRecordAction();
   });
   form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
-  styleButton(cancel);
   const add = itemEditor.addButton;
   add.onclick = safe(() => itemEditor.add({...blank, shift:itemEditor.entries.at(-1)?.root.readItem().shift || blank.shift}));
-  const actions = node("div"); actions.className = "uiActions uiActions--grid2";
-  actions.append(submit, cancel);
+  styleButton(submit,"primary");
+  const actions = createDialogActions(cancel, submit);
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
   panel.append(form);
   form.onsubmit = safe(async () => {
@@ -3015,7 +3025,7 @@ function appendApprovalControls(container,decide){
   finally{busy=false;controls.forEach(b=>b.disabled=false);reason.disabled=false;}
  };
  controls.push(action(uiText("同意"),()=>run("approved"),"success"),action(uiText("退回"),()=>run("returned"),"danger"));
- container.append(controls[0],reason,controls[1]);
+ container.append(reason,createActionRow(controls));
 }
 function approvalGroup(title,count){
  const group=createFoldCard(title+"（"+count+"）");
@@ -3147,13 +3157,13 @@ async function applications(review, filter = "", requestId = null, business = "w
     if (review) {
       appendApprovalControls(card,decide);
     } else if (application.status === "pending")
-      card.append(action(uiText("取消申请"), () => decide("cancelled"), "danger"));
+      card.append(createActionRow(action(uiText("取消申请"), () => decide("cancelled"), "danger")));
     else if (application.items.length && ["returned", "cancelled"].includes(application.status))
-      card.append(
+      card.append(createActionRow(
         action(uiText("修改后重新申请"), () =>
           requestEditor(application.work_date, application),
         ),
-      );
+      ));
     copyCard(card,workRequestCopyText(application,names[application.user_id]||me.display_name,kind));
   }
   if(review&&business==="work"&&!requestId&&current()){
@@ -3165,10 +3175,11 @@ async function applications(review, filter = "", requestId = null, business = "w
     }
     const history=approvalGroup(uiText("已审批"),completed.length);
     if(completed.length){
-      history.append(action(uiText("一键清除显示"),async()=>{
+      const clearAll=action(uiText("一键清除显示"),async()=>{
         if(!await askConfirm(uiText("清除所有已审批显示信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
         check(await db.rpc("dismiss_all_report_reviews"));if(current())await applications(true);
-      }));
+      });
+      styleClearAction(clearAll);history.append(clearAll);
     }
     for(const q of completed){
       const card=createCard();
@@ -3213,7 +3224,7 @@ async function applications(review, filter = "", requestId = null, business = "w
           if(!await askConfirm(uiText("清除所有已处理计划信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
           check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
         });
-        history.append(clearAll);
+        styleClearAction(clearAll);history.append(clearAll);
       }else history.append(createEmpty(uiText("暂无申请")));
       plans.push(...completed);
     }
@@ -3235,7 +3246,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       }
       card.append(details);
       if(!review&&q.status==="returned"){
-        card.append(action(uiText("修改后重新申请"),async()=>{
+        card.append(createActionRow(action(uiText("修改后重新申请"),async()=>{
           const itemEditor=createItemListEditor({
             createField:(value="")=>{
               const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
@@ -3258,17 +3269,17 @@ async function applications(review, filter = "", requestId = null, business = "w
           const initialFields=JSON.stringify(fields().map(f=>f.value));
           const ok=await confirmDialog(uiText("修改后重新申请"),
             uiText("修改内容经审批通过后才生效。"),
-            {fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),
+            {fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交申请"),
              canClose:()=>(JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),
              validate:()=>{if(!fields().length||fields().some(f=>!f.value.trim())){
-               msg(uiText("计划内容不能为空"));return false;}return true;}});
+               return uiText("计划内容不能为空");}return true;}});
           if(!ok)return;
           const proposed=fields().map(f=>({content:f.value.trim()}));
           check(await db.rpc("request_plan_change",{starts:q.period_start,ends:q.period_end,
             expected_revision:q.base_revision,proposed,reason:reason.value.trim()||null}));
           msg(uiText("已提交审批"));
           await applications(false,filter,null,"plan");await pending();
-        }));
+        })));
       }
       if(!review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
@@ -3365,7 +3376,7 @@ async function sentTasks(business="work") {
             if(visible())await sentTasks(business);
           }finally{cancel.disabled=false;}
         });
-        card.append(cancel);
+        card.append(createActionRow(cancel));
       }
       copyCard(card,[
         (names[task.requested_by]||(task.requested_by===owner?me.display_name:uiText("催办人")))
@@ -3435,7 +3446,7 @@ async function editDelegations(destination) {
   }
   for(const entry of grouped.values()){
     const line=node("div");line.className="uiRow";
-    const grantActions=node("div");grantActions.className="uiRowActions";
+    const grantActions=node("div");grantActions.className="uiActions uiActions--start uiActionRow";
     const label=entry.group?uiText(entry.group.label):(reportLabels[entry.capability]||entry.capability);
     line.append(node("span",[names.get(entry.recipient)||entry.display_name,label].join(" · ")),grantActions);
     grantActions.append(action(uiText("收回"),async()=>{
@@ -3483,7 +3494,7 @@ async function assignTasks(business="work") {
   const cancel = action(uiText("取消"), async () => {
     if (!(await form.canLeave())) return;
     closeRecordAction();
-  }, "neutral");
+  }, "secondary");
   const submit = action(uiText("发送通知"), async () => {
     if (sending) return;
     const chosen = checks.filter(field=>field.checked).map(field=>field.value);
@@ -3541,7 +3552,7 @@ async function assignTasks(business="work") {
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
-  const actions=node("div"); actions.className="uiActions"; actions.append(cancel,submit);
+  const actions=createDialogActions(cancel,submit);
   form.append(businessSwitch.root,employees,hint,dates);
   if(isPlan){
     hint.textContent=uiText("选择要求修改或补交的计划日期范围");
@@ -3909,10 +3920,6 @@ const management = createReportManagement({
   onChanged: async () => { if(team && teamPermission("can_view_team_reports")) await load(); await pending(); },
   onReset: () => location.reload(),
 });
-$("manageRecycle").onclick = safe(() => openManagement("recycle"));
-$("manageReports").onclick = safe(() => openManagement("open"));
-$("managePlanRecycle").onclick = safe(() => openManagement("planRecycle"));
-$("managePlanReports").onclick = safe(() => openManagement("openPlans"));
 $("catalogCleanup").onclick=safe(async()=>{
   const select=$("cleanupEmployee");
   select.replaceChildren();
@@ -3936,7 +3943,6 @@ $("cleanupForm").onsubmit=safe(async()=>{
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
 });
-$("manageClear").onclick = safe(() => openManagement("open"));
 $("manageReset").onclick = safe(() => management.reset());
 let visibleRefreshPromise=null;
 async function refreshVisibleReports(){
@@ -4056,7 +4062,7 @@ async function startupOnce(){
     $("login").hidden=false;
     status.replaceChildren(document.createTextNode(translateError(error.message)+" "));
     const retry=document.createElement("button");
-    retry.type="button";retry.textContent=uiText("重试");retry.onclick=()=>startup();
+    retry.type="button";styleButton(retry,"primary");retry.textContent=uiText("重试");retry.onclick=safe(()=>startup());
     status.append(retry);status.hidden=false;
   }
 }

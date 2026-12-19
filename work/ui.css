@@ -5,7 +5,7 @@
 :root { --ui-blue:#2563eb; --ui-red:#b91c1c; --ui-green:#15803d; --ui-warning:#a35b00; --ui-soft-red:#c46b6b; --ui-success-bg:#e7f4ec; --ui-disabled-red:#e5b5b5; --ui-name-blue:#174ea6; --ui-alert-bg:#fff1f0; --ui-alert-border:#f4c7c3; --ui-alert-text:#9b1c1c; --ui-page-bg:#f4f6f9; --ui-field-bg:#f6f7f9; --ui-placeholder:#84909f; --ui-surface:#f1f3f5; --ui-border:#a9b6c6; --ui-border-soft:#bfc9d6; --ui-text:#172033; --ui-muted:#526174; --ui-slate:#475569; --ui-faint:#64748b; --ui-line:#ccd4df; --ui-danger:#dc2626; --ui-error:#b42318; --ui-radius:12px; --ui-gap:8px; }
 button[data-variant] { min-height:40px; border-radius:8px; line-height:1.3; }
 button[data-variant="secondary"] { background:var(--ui-surface); color:var(--ui-text); border-color:transparent; }
-button[data-variant="neutral"], button[data-variant="icon"] { background:var(--ui-surface); color:var(--ui-text); border-color:transparent; }
+button[data-variant="icon"] { background:var(--ui-surface); color:var(--ui-text); border-color:transparent; }
 button[data-variant="primary"] { background:var(--ui-blue); color:#fff; border-color:transparent; }
 button[data-variant="success"] { background:var(--ui-success-bg); color:var(--ui-green); border-color:transparent; }
 button[data-variant="danger"] { background:transparent; color:var(--ui-red); border-color:transparent; }
@@ -65,8 +65,8 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
 
 
 /* Pending shared actions: preserve the caller's native disabled state. */
-button[data-variant][aria-busy="true"] { opacity:.65; cursor:wait; pointer-events:none; }
-button[data-variant][aria-busy="true"]::after { content:" …"; }
+button[aria-busy="true"] { opacity:.65; cursor:wait; pointer-events:none; }
+button[aria-busy="true"]::after { content:" …"; }
 @media (prefers-reduced-motion: reduce) { button[aria-busy="true"] { animation:none; } }
 
 input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--ui-red); outline:2px solid var(--ui-red); outline-offset:1px; }
@@ -101,7 +101,8 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 
 /* Shared foldable card (personal settings, admin, catalog, workflow lists) */
 .foldCard { border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:12px; margin:0 0 10px; }
-.foldCard > summary { cursor:pointer; font-weight:700; }
+.foldCard > summary { cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center; }
+.foldCard > summary:focus-visible { outline:2px solid var(--ui-blue); outline-offset:2px; }
 .foldCard[open] { border-color:var(--ui-blue); }
 .foldCard[open] > summary { margin-bottom:12px; }
 .foldCard .foldCard { border-radius:10px; padding:10px; margin:6px 0; }
@@ -114,23 +115,19 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 .uiActions { display:flex; align-items:center; justify-content:flex-end; gap:var(--ui-gap); flex-wrap:wrap; }
 .uiActions button { margin:0; }
 .uiActions--start { justify-content:flex-start; }
-.uiActions--grid2 { display:grid; grid-template-columns:1fr 1fr; }
 .uiActions--equal > button { flex:1; }
-.uiActions--compact { gap:4px; }
-.uiActions--compact button { padding:5px 6px; font-size:13px; }
 .uiError { color:var(--ui-error); margin:0; }
 .uiError:empty { display:none; }
 .uiWarning { color:var(--ui-error); }
 .preWrap { white-space:pre-wrap; }
 .uiDialogHead { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
 .uiDialogClose { flex:0 0 44px; width:44px; height:44px; min-height:44px; padding:0; font-size:24px; line-height:1; }
-.clearAction { display:block; width:fit-content; min-height:0; height:auto; padding:3px 0; margin:2px 0 0; border:0; background:transparent; box-shadow:none; color:var(--ui-soft-red); font-size:.85rem; font-weight:400; line-height:1.3; text-align:left; align-self:flex-start; }
+.uiActionRow { margin-top:4px; }
+button[data-variant].clearAction { display:block; width:fit-content; min-height:0; height:auto; padding:3px 0; margin:2px 0 0; border:0; background:transparent; box-shadow:none; color:var(--ui-soft-red); font-size:.85rem; font-weight:400; line-height:1.3; text-align:left; align-self:flex-start; }
 .brandFooter { text-align:center; margin-top:24px; font-size:12px; }
 .flexFill { flex:1; min-width:0; }
 
 /* Shared list row + card base (batch 2) */
-.uiRowActions { display:flex; align-items:center; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
-.uiRowActions button { margin:0; }
 .uiCard { border:1px solid var(--ui-border); border-radius:10px; padding:10px; margin:8px 0; }
 .uiCard--workflow { display:grid; gap:8px; }
 .uiCard--management { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:6px 0; padding:9px; }
@@ -182,3 +179,5 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 .copyCard { user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
 .copyCard :is(input,textarea,select) { user-select:text; -webkit-user-select:text; }
 .uiCountsTable { width:100%; font-size:.85rem; }
+
+.uiDialogActions { position:sticky; bottom:-16px; background:#fff; padding:12px 0 4px; }

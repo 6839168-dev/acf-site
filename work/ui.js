@@ -77,6 +77,24 @@ export function createAction(label, handler, safe, variant = "secondary") {
   });
   return button;
 }
+// One action row for every card/dialog: buttons pack left-to-right and
+// wrap only when the row is genuinely full. Nested download/share roots
+// are flattened so their buttons join the same row.
+export function createActionRow(...items){
+  const row=document.createElement("div");
+  row.className="uiActions uiActions--start uiActionRow";
+  for(const item of items.flat(Infinity)){
+    if(!item)continue;
+    if(item.classList?.contains("uiActions"))row.append(...item.children);
+    else row.append(item);
+  }
+  return row;
+}
+export function createDialogActions(...buttons){
+  const row=createActionRow(...buttons);
+  row.className="uiActions uiActions--equal uiDialogActions";
+  return row;
+}
 export function sortButton(button, direction, label, disabled) {
   styleButton(button, "icon");
   button.textContent = direction < 0 ? "↑" : "↓";
@@ -86,11 +104,6 @@ export function sortButton(button, direction, label, disabled) {
   return button;
 }
 
-export function setDisclosure(button, content, expanded) {
-  button.setAttribute("aria-expanded", String(expanded));
-  content.hidden = !expanded;
-  button.closest(".uiDisclosure")?.classList.toggle("expanded", expanded);
-}
 
 export function attachDialogClose(dialog, heading, {label=uiText("关闭"), canClose=()=>true, onClose=()=>dialog.close("cancel")}={}){
   const header=document.createElement("div");
@@ -132,22 +145,29 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   // Destructive confirmations: the safe option carries the primary style,
   // the destructive action is red-filled. Labels name the actual actions.
   const destructive=variant==="danger"||variant==="danger-confirm";
-  const cancel=styleButton(document.createElement("button"),destructive?"primary":"neutral");
+  const cancel=styleButton(document.createElement("button"),destructive?"primary":"secondary");
   cancel.type="button"; cancel.textContent=cancelLabel;
   const submit=styleButton(document.createElement("button"),destructive?"danger-confirm":variant);
   submit.type="submit"; submit.textContent=confirmLabel;
   form.append(detail,...fields);
   if(reason) form.append(reason);
-  const actions=document.createElement("div");
-  actions.className="uiActions uiActions--equal";
-  actions.append(cancel,submit);
-  form.append(actions);
+  const error=document.createElement("p");
+  error.className="uiError";error.setAttribute("role","alert");
+  const actions=createDialogActions(cancel,submit);
+  form.append(error,actions);
   const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel,size});
   cancel.onclick=()=>close.click();
-  form.onsubmit=e=>{e.preventDefault();if(validate&&!validate())return;dialog.close("confirm");};
+  form.onsubmit=e=>{e.preventDefault();const result=validate?validate():true;
+    if(result!==true){error.textContent=typeof result==="string"?result:"";
+      const field=form.querySelector?.("input,textarea,select");
+      field?.setAttribute("aria-invalid","true");field?.focus();return;}
+    error.textContent="";dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true});
-    try{show();cancel.focus();}catch(e){reject(e);}
+    try{show();
+      const field=form.querySelector?.("input,textarea,select");
+      (field||(destructive?cancel:submit)).focus();
+    }catch(e){reject(e);}
   });
 }
 
@@ -401,15 +421,22 @@ export function coalesceAsync(run){
 // The one download/share pair used site-wide (reports, plans,
 // arrangements/notices); callers only supply file-producing handlers.
 export function createDownloadShareActions({downloadLabel,shareLabel,onDownload,onShare,safe}){
-  const root=document.createElement("div");
-  root.className="uiActions uiActions--start";
-  const download=createAction(downloadLabel,onDownload,safe);
-  const share=createAction(shareLabel,onShare,safe);
-  root.append(download,share);
+  let busy=false,disabled=false;
+  const sync=()=>{for(const b of [download,share]){
+    b.disabled=disabled||busy;
+    if(busy)b.setAttribute("aria-busy","true");else b.removeAttribute("aria-busy");}};
+  const run=handler=>async()=>{if(busy||disabled)return;busy=true;sync();
+    try{await handler();}finally{busy=false;sync();}};
+  const download=createAction(downloadLabel,run(onDownload),safe);
+  const share=createAction(shareLabel,run(onShare),safe);
+  const root=createActionRow(download,share);
   return {root,download,share,
-    setDisabled(value){download.disabled=share.disabled=Boolean(value);},
-    setBusy(value){for(const b of [download,share])
-      value?b.setAttribute("aria-busy","true"):b.removeAttribute("aria-busy");}};
+    setDisabled(value){disabled=Boolean(value);sync();},
+    setBusy(value){busy=Boolean(value);sync();}};
+}
+// Single download action through the same busy/disabled semantics.
+export function createDownloadAction(label,onDownload,safe,variant="secondary"){
+  return createAction(label,onDownload,safe,variant);
 }
 // Shared file download; every download in the app goes through here.
 export function downloadFile(file){
@@ -418,13 +445,17 @@ export function downloadFile(file){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 // Shared file share with download fallback (user cancel stays silent).
+let sharing=false;
 export async function shareFile(file,onFallback){
+  if(sharing)return;
+  sharing=true;
   try{
     if(navigator.canShare?.({files:[file]})){
       await navigator.share({files:[file],title:file.name});
       return;
     }
   }catch(e){if(e.name==="AbortError")return;}
+  finally{sharing=false;}
   downloadFile(file);
   onFallback?.();
 }
@@ -714,9 +745,7 @@ export function messageDialog(title, description, {confirmLabel, closeLabel, siz
   const ok = styleButton(document.createElement("button"), "primary");
   ok.type = "button";
   ok.textContent = confirmLabel || uiText("知道了");
-  const actions = document.createElement("div");
-  actions.className = "uiActions uiActions--equal";
-  actions.append(ok);
+  const actions = createDialogActions(ok);
   const {dialog, show} = createDialog(title, [detail, actions], {closeLabel, size});
   ok.onclick = () => dialog.close();
   return new Promise((resolve, reject) => {

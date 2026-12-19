@@ -1,5 +1,5 @@
-import { node, bindAction, createInput, createSelect, createReasonField, createCard, styleButton, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList } from "./ui.js";
-import { uiText, language, errorText } from "./i18n.js";
+import { node, bindAction, createInput, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
+import { uiText, errorText } from "./i18n.js";
 import { monthRange, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
   db,
@@ -115,9 +115,9 @@ export function createReportManagement({
   function confirmation(
     title,
     description,
-    { reason, fields = [], label = uiText("确认"), variant = "primary" } = {},
+    { reason, fields = [], label = uiText("确认"), variant = "primary", validate } = {},
   ) {
-    return confirmDialog(title,description,{reason,fields,variant,cancelLabel:uiText("取消"),confirmLabel:label});
+    return confirmDialog(title,description,{reason,fields,variant,validate,cancelLabel:uiText("取消"),confirmLabel:label});
   }
 
   // Select-all covers loaded rows only, and says so: batch commands act
@@ -269,7 +269,7 @@ export function createReportManagement({
             const detail = node("div");
             detail.hidden = true;
             detail.className = "managementDetail";
-            card.append(
+            card.append(createActionRow(
               action(uiText("查看"), () => {
                 detail.hidden = !detail.hidden;
                 if (detail.hidden) return;
@@ -285,9 +285,7 @@ export function createReportManagement({
                     ),
                   );
               }),
-              action(uiText("删除"), () => deleteRows([row], refresh), "danger"),
-              detail,
-            );
+              action(uiText("删除"), () => deleteRows([row], refresh), "danger")), detail);
           },
           [[uiText("批量删除"), (selected) => deleteRows(selected, refresh), "danger"]],
         );
@@ -406,14 +404,10 @@ export function createReportManagement({
           detail.className = "managementDetail";
           cfg.renderDetail(detail, row);
           const conflict = node("div");
-          card.append(
-            detail,
+          card.append(detail,createActionRow(
             action(uiText("恢复"), () => restore([row]), "success"),
             action(uiText("核对冲突"), () => reconcile(row, conflict)),
-            conflict,
-          );
-          if (profile().is_admin)
-            card.append(action(uiText("永久删除"), () => purge([row]), "danger"));
+            profile().is_admin?action(uiText("永久删除"), () => purge([row]), "danger"):null),conflict);
         },
         commands,
       );
@@ -615,11 +609,10 @@ export function createReportManagement({
       !(await confirmation(uiText("重置报表系统"), text, {
         fields: [password, phrase],
         label: uiText("验证身份并重置"), variant:"danger-confirm",
+        validate:()=>phrase.value===uiText("确认重置")&&password.value?true:uiText("请输入管理员密码及“确认重置”"),
       }))
     )
       return;
-    if (phrase.value !== uiText("确认重置") || !password.value)
-      throw Error(uiText("请输入管理员密码及“确认重置”"));
     await reauthenticate(password.value, ticket.challenge, "确认重置");
     password.value = "";
     onReset();
