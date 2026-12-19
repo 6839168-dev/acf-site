@@ -813,11 +813,11 @@ export const messages = {
   "未读（": ["Unread (", "Sin leer ("],
   "人）：": ["): ", "): "],
   "暂无内容": ["Nothing here yet", "Sin contenido"],
-  "我的草稿": ["My drafts", "Mis borradores"],
+
   "接收人 ": ["Recipients ", "Destinatarios "],
   "修改草稿": ["Edit draft", "Editar borrador"],
   "删除这条草稿？": ["Delete this draft?", "¿Eliminar este borrador?"],
-  "发布后接收人将收到提醒，确认发布？": ["Recipients will be reminded. Publish now?", "Los destinatarios recibirán un aviso. ¿Publicar ahora?"],
+
   "已停用账号": ["Disabled account", "Cuenta desactivada"],
   "已发布": ["Published", "Publicado"],
   "已读": ["Read", "Leído"],
