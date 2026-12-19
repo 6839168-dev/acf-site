@@ -59,7 +59,7 @@ jobs:
             'node tests/brand.test.mjs' \
             'node tests/permissions.test.mjs' \
             'node tests/permission-groups.test.mjs' \
-            'node tests/card-copy-print-about.test.mjs' \
+            'node tests/card-copy-share-about.test.mjs' \
             'node tests/owner-email-ui.test.mjs' \
             'node tests/backup-ui.test.mjs' \
             'node tests/static-cache.test.mjs' \
