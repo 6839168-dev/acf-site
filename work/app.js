@@ -198,7 +198,7 @@ const planDraftList=document.createElement("div");
 planSection.append(planDraftList);
 
 const planDraftNotice=document.createElement("p");
-planDraftNotice.className="uiWarning";
+planDraftNotice.className="uiCaution";
 planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
 const queryLabels={month:uiText("按月查看"),day:uiText("指定日期"),range:uiText("日期范围"),start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围（计划查询最多367天）")};
@@ -612,6 +612,7 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
    submit.disabled=true;
    try{await onSubmit(read());}finally{submit.disabled=false;}
   },"primary");
+  submit.style.width="100%";
   form.append(submit);
  }
  // Raw snapshot for dirty checks: read() throws on empty content, which
@@ -698,7 +699,7 @@ async function refreshPublications(kind){
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
  if(canPublish&&!state.editor){
-  state.editor=publicationEditor(kind,{candidates,submitLabel:uiText("确定"),
+  state.editor=publicationEditor(kind,{candidates,submitLabel:uiText("保存草稿"),
    onDirty:()=>{state.dirty=true;},
    onSubmit:async({payload,recipients})=>{
     check(await db.rpc("save_publication_draft",{kind,payload,recipients}));
@@ -706,7 +707,7 @@ async function refreshPublications(kind){
     msg(uiText("草稿已保存"));
     await refreshPublications(kind);
    }});
-  state.editorBox.replaceChildren(node("h3",uiText("发布")),state.editor.root);
+  state.editorBox.replaceChildren(node("h3",uiText(kind==="notice"?"写通知":"写工作安排")),state.editor.root);
  }
  if(!canPublish){state.editor=null;state.editorBox.replaceChildren();}
  // Received: unread expanded, read collapsed, hidden omitted.
@@ -725,13 +726,16 @@ async function refreshPublications(kind){
   state.unreadBox.append(createEmpty(uiText("暂无内容")));
  // Private drafts.
  state.draftBox.replaceChildren();
- if(drafts.length)state.draftBox.append(node("h3",uiText("我的草稿")));
+ if(drafts.length){
+  const hint=node("p",uiText(kind==="notice"?"您有 {n} 份通知尚未发布。":"您有 {n} 份工作安排尚未发布。").replace("{n}",drafts.length));
+  hint.className="uiCaution";
+  state.draftBox.append(hint);
+ }
  for(const draft of drafts){
-  const card=createRecordCard(publicationSummary(kind,draft),planItemCount(draft.items.length));
-  card.append(node("small",uiText("接收人 ")+draft.recipients.length
-   +uiText(" 人")
-   +(draft.recipients.some(id=>names.has(id))
-     ?"："+draft.recipients.map(id=>names.get(id)).filter(Boolean).join("、"):"")));
+  const card=createRecordCard(publicationSummary(kind,draft),kind==="notice"?"":planItemCount(draft.items.length));
+  const recipients=createFoldCard(uiText("接收人 ")+draft.recipients.length+uiText(" 人"));
+  recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
+  card.append(recipients);
   card.append(publicationItems(kind,draft.items));
   const draftActions=[
    action(uiText("修改"),async()=>{
@@ -755,16 +759,17 @@ async function refreshPublications(kind){
     check(await db.rpc("delete_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     await refreshPublications(kind);
    },"danger"),
-   action(uiText("发布"),async()=>{
+  ];
+  const publishLabel=uiText(kind==="notice"?"发布通知":"发布工作安排");
+  const publish=action(publishLabel,async()=>{
     if(!draft.recipients.length){msg(uiText("请选择接收人"));return;}
-    if(!await askConfirm(uiText("发布后接收人将收到提醒，确认发布？"),{cancelLabel:uiText("暂不发布"),confirmLabel:uiText("发布")}))return;
+    if(!await askConfirm(uiText("将「{title}」发布给 {n} 位接收人？").replace("{n}",draft.recipients.length).replace("{title}",()=>publicationSummary(kind,draft)),{cancelLabel:uiText("暂不发布"),confirmLabel:publishLabel}))return;
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     msg(uiText("已发布"));
     await refreshPublications(kind);await pending();
-   },"primary")];
-  card.append(createActionRow(draftActions,publicationDownloadShare(kind,
-   {...draft,publisher_name:me.display_name},
-   draft.recipients.map(id=>names.get(id)||uiText("已停用账号")))));
+   },"primary");
+  publish.style.width="100%";
+  card.append(createActionRow(draftActions),createActionRow(publish));
   copyCard(card,publicationExportText(kind,
    {...draft,publisher_name:me.display_name},
    draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
