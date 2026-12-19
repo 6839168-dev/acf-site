@@ -59,7 +59,7 @@ globalThis.localStorage.setItem("acf.interfaceLanguage","es");
 assert.equal(display.maybeApplyDefaultLanguage({default_language:"en"},"es"),false);
 assert.equal(reloaded,1);
 
-// Print title comes from configuration; default stays when unset.
+// Excel table title comes from configuration; default stays when unset.
 const {reportXlsx}=await import("data:text/javascript;base64,"+Buffer.from(
  exportSource.replace(/from "\.\/dates\.js"/,'from "data:text/javascript,export const usDate=d=>[d.slice(5,7),d.slice(8,10),d.slice(0,4)].join(String.fromCharCode(47))"')
 ).toString("base64"));
@@ -67,13 +67,13 @@ const record={date:"2026-11-20",person:"A",shift:"日班",area:"",line:"1",job:"
  status:"完成",notes:"",user_id:"u1",effective_submitted_at:"2026-11-20T12:00:00Z"};
 const custom=await reportXlsx([record],"2026-11-20","2026-11-20","zh-CN",
  {daily:["自定义日报","Custom Daily","Diario"]}).text();
-assert.ok(custom.includes("自定义日报"),"configured print title missing from Excel");
+assert.ok(custom.includes("自定义日报"),"configured table title missing from Excel");
 const fallback=await reportXlsx([record],"2026-11-20","2026-11-20","zh-CN").text();
-assert.ok(fallback.includes("机电工工作日报表"),"default print title missing from Excel");
+assert.ok(fallback.includes("机电工工作日报表"),"default table title missing from Excel");
 
 // Every new user-facing string is translated.
 for(const key of ["查看更多","时区","报表每次加载天数","默认语言","系统名称","单位名称",
-  "日报打印标题","计划打印标题","保存系统配置","无权修改系统配置","系统配置无效","时区无效",
+  "日报表标题","计划表标题","保存系统配置","无权修改系统配置","系统配置无效","时区无效",
   "没有查看权限","查询日期范围无效",
   "修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？",
   "这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"]){
@@ -81,4 +81,4 @@ for(const key of ["查看更多","时区","报表每次加载天数","默认语�
  assert.ok(Array.isArray(value)&&value.length===2,"Missing translation: "+key);
  for(const item of value)assert.ok(item.trim()&&!/[一-鿿]/.test(item),"Invalid translation: "+key);
 }
-console.log("Team pagination scope, append behaviour, system configuration and print title passed");
+console.log("Team pagination scope, append behaviour, system configuration and table title passed");

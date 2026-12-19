@@ -105,7 +105,7 @@ const migration=await readFile(new URL(
 assert.ok(!management.includes('body.append(toolbar('),"management pages must fill(), not append after loading");
 assert.ok(app.includes("editor.snapshot()"),"editor dirty check must not throw");
 assert.ok(app.includes("validate:()=>{try{editor.read()"),"editor submit must validate before closing");
-assert.ok(app.includes('addEventListener("afterprint"'),"print area must be removed after printing");
+assert.ok(!app.includes("afterprint")&&!app.includes("window.print"),"web print entry must not exist");
 assert.ok(app.includes("delegationSeq"),"delegation panel needs a race guard");
 assert.ok(!app.includes('can_purge_reports") && !teamPermission("can_restore_reports")'),
   "purge dropdown items must appear even with restore permission");
