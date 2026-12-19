@@ -187,3 +187,17 @@ assert.ok(!app.includes('"neutral"') && !ui.includes('"neutral"') && !cloudHtml.
 assert.match(ui, /if\(busy\|\|disabled\)return;busy=true;sync\(\)/);
 assert.match(app, /createDownloadAction\(uiText\("下载员工数据备份"\)/);
 assert.ok(!uiCss.includes("uiActions--compact") && !uiCss.includes("uiRowActions"));
+
+// 2026-12-19 equal-width action rows + dialog footers everywhere.
+assert.match(uiCss, /\.uiActions > button \{ flex:1 1 0; min-width:0; margin:0; \}/);
+assert.match(uiCss, /\.uiActions:has\(> button:nth-child\(6\)\) > button \{ flex-basis:30%; \}/);
+assert.ok(!uiCss.includes("uiActions--start") && !uiCss.includes("uiActions--equal")
+  && !app.includes("uiActions--start") && !app.includes("uiActions--equal"),
+  "left-packed action rows must stay deleted");
+assert.match(app, /accountActions\.className = "employeeAccountActions uiActions uiActionRow"/);
+assert.match(ui, /footer: button\(s\)/);
+assert.match(app, /footer:requestClose=>action\(uiText\("关闭"\),requestClose,"primary"\)/);
+assert.match(app, /\{closeLabel:uiText\("关闭"\),canClose:\(\)=>!busy,size:"lg",footer:\[read\]\}/);
+assert.match(app, /backupFooter=createDialogActions\(/);
+assert.ok(!app.includes("createDialog(title,[body,read]"),
+  "acknowledgment read button belongs in the dialog footer");
