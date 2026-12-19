@@ -26,6 +26,8 @@ export const messages = {
   "保留显示": ["Keep shown","Mantener visible"],
   "清除显示": ["Clear notices","Ocultar avisos"],
   "保留催办": ["Keep reminder","Conservar recordatorio"],
+  "该催办已存在，未重复发送": ["That reminder already exists; it was not sent again","Ese recordatorio ya existe; no se envió de nuevo"],
+  "已通知员工，部分催办已存在，未重复发送": ["Employees notified; some reminders already existed and were not sent again","Empleados avisados; algunos recordatorios ya existían y no se enviaron de nuevo"],
   "取消清理": ["Cancel cleanup","Cancelar limpieza"],
   "继续清理": ["Continue cleanup","Seguir con la limpieza"],
   "不切换": ["Don't switch","No cambiar"],

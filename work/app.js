@@ -625,8 +625,16 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
    start:start?start.value:null,end:end?end.value:null,
    recipients:picker.values()});
  }
+ const initialRecipients=picker.values();
  return {root:form,read,snapshot,get fields(){return itemEditor.entries.map(e=>e.data.field);},
-  clearItems(){itemEditor.entries.forEach(e=>e.data.field.value="");if(title)title.value="";}};
+  clearItems(){
+   while(itemEditor.entries.length>1)itemEditor.remove(itemEditor.entries[itemEditor.entries.length-1]);
+   itemEditor.entries.forEach(e=>e.data.field.value="");
+   if(title)title.value="";
+   if(start&&end){const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
+    start.dispatchEvent(new Event("input",{bubbles:true}));}
+   picker.checks.forEach(c=>{c.checked=initialRecipients.includes(c.value);c.dispatchEvent(new Event("change",{bubbles:true}));});
+  }};
 }
 function publicationExportText(kind,row,recipientNames=null){
  const recipients=(row.recipients||[]).filter(r=>r&&typeof r==="object");
@@ -2997,8 +3005,9 @@ function appendApprovalControls(container,decide){
  let busy=false;
  const run=async(decision)=>{
   if(busy)return;
+  if(decision==="returned"&&!reason.value.trim()){msg(uiText("请填写退回原因"));reason.focus();return;}
   busy=true;controls.forEach(b=>b.disabled=true);reason.disabled=true;
-  try{await decide(decision,decision==="returned"?reason.value:null);}
+  try{await decide(decision,decision==="returned"?reason.value.trim():null);}
   finally{busy=false;controls.forEach(b=>b.disabled=false);reason.disabled=false;}
  };
  controls.push(action(uiText("同意"),()=>run("approved"),"success"),action(uiText("退回"),()=>run("returned"),"danger"));
@@ -3219,6 +3228,42 @@ async function applications(review, filter = "", requestId = null, business = "w
         });
       }
       card.append(details);
+      if(!review&&q.status==="returned"){
+        card.append(action(uiText("修改后重新申请"),async()=>{
+          const itemEditor=createItemListEditor({
+            createField:(value="")=>{
+              const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
+              field.setAttribute("aria-label",uiText("计划内容"));
+              const row=document.createElement("div"),label=document.createElement("label");
+              label.append(document.createTextNode(""),field);row.append(label);
+              return {root:row,field,label};
+            },
+            minItems:0,safe,removeLabel:uiText("删除此项"),addLabel:uiText("新增一项"),
+            renumber:entries=>entries.forEach((entry,i)=>{
+              entry.data.label.firstChild.textContent=uiText("第")+(i+1);
+            }),
+            initial:(q.proposed_items||[]).map(item=>item.content),
+          });
+          const fields=()=>itemEditor.entries.map(e=>e.data.field);
+          const editor=document.createElement("div");
+          if(q.review_note)editor.append(node("p",uiText("退回原因：")+q.review_note));
+          editor.append(itemEditor.root,itemEditor.addButton);
+          const reason=document.createElement("textarea");reason.placeholder=uiText("原因（选填）");
+          const initialFields=JSON.stringify(fields().map(f=>f.value));
+          const ok=await confirmDialog(uiText("修改后重新申请"),
+            uiText("修改内容经审批通过后才生效。"),
+            {fields:[editor,reason],cancelLabel:uiText("继续编辑"),confirmLabel:uiText("提交申请"),
+             canClose:()=>(JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),
+             validate:()=>{if(!fields().length||fields().some(f=>!f.value.trim())){
+               msg(uiText("计划内容不能为空"));return false;}return true;}});
+          if(!ok)return;
+          const proposed=fields().map(f=>({content:f.value.trim()}));
+          check(await db.rpc("request_plan_change",{starts:q.period_start,ends:q.period_end,
+            expected_revision:q.base_revision,proposed,reason:reason.value.trim()||null}));
+          msg(uiText("已提交审批"));
+          await applications(false,filter,null,"plan");await pending();
+        }));
+      }
       if(!review&&["approved","returned"].includes(q.status)){
         const clear=action(uiText("清除这条信息"),async()=>{
           check(await db.rpc("dismiss_plan_result",{request_id:q.id}));
@@ -3442,11 +3487,24 @@ async function assignTasks(business="work") {
     if(isPlan)workPlanRange(values[0],values[1]);
     sending = true;
     try {
-      if(isPlan)check(await db.rpc("assign_plan_tasks",{employees:chosen,starts:values[0],ends:values[1],reason:reason.value}));
-      else check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
+      let added,total;
+      if(isPlan){
+        added=check(await db.rpc("assign_plan_tasks",{employees:chosen,starts:values[0],ends:values[1],reason:reason.value}));
+        total=chosen.length;
+      }else{
+        // The report RPC is void; count already-open reminders first so a
+        // duplicate send is reported instead of silently doing nothing.
+        const open=check(await db.from("report_tasks").select("user_id,work_date")
+          .in("user_id",chosen).in("work_date",values).is("completed_at",null));
+        const existing=new Set(open.map(t=>t.user_id+"|"+t.work_date));
+        total=chosen.length*values.length;
+        added=total-existing.size;
+        check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
+      }
       sent = true;
       await openRecords(true);
-      msg(uiText("已通知员工"));
+      msg(uiText(added===0?"该催办已存在，未重复发送"
+        :added<total?"已通知员工，部分催办已存在，未重复发送":"已通知员工"));
     } finally { sending = false; sync(); }
   }, "primary");
   function sync() {
@@ -3683,7 +3741,7 @@ async function pendingOnce() {
     }
     return rows;
   };
-  const [approval,workTasks,workResults,planTasks,planDrafts,unreadPlans,unreadPublications]=await Promise.allSettled([
+  const [approval,workTasks,workResults,planTasks,planDrafts,unreadPlans,unreadPublications,pendingWork,pendingPlans]=await Promise.allSettled([
     refreshApprovalNotice(),
     db.from("report_task_history").select("*").eq("user_id",owner).eq("task_status","待处理").order("work_date").then(check),
     db.from("report_requests").select("id,work_date,request_type,status,cancellation_reason,return_reason")
@@ -3693,13 +3751,19 @@ async function pendingOnce() {
     includePlans?db.rpc("my_plan_tasks").then(check):Promise.resolve([]),
     includePlans?db.rpc("my_plan_drafts").then(check):Promise.resolve([]),
     includePlans?planResults():Promise.resolve([]),
-    db.rpc("my_unread_publications").then(check)
+    db.rpc("my_unread_publications").then(check),
+    db.from("report_requests").select("work_date").eq("user_id",owner).eq("status","pending").then(check),
+    includePlans?db.rpc("my_plan_requests",{status_filter:"pending",page_size:100,page_offset:0}).then(check):Promise.resolve([])
   ]);
   if(!current())return;
   const failure=[workTasks,workResults,planTasks,planDrafts,unreadPlans,unreadPublications].find(r=>r.status==="rejected");
   // Retain the previous reminder panel if a query fails; never represent failure as zero reminders.
   if(failure)throw failure.reason;
-  const list=workTasks.value;
+  // A reminder already answered by a pending makeup/revision request is
+  // done from the employee side; hide its banner until review decides.
+  const pendingWorkDates=new Set((pendingWork.value||[]).map(r=>r.work_date));
+  const list=workTasks.value.filter(t=>!pendingWorkDates.has(t.work_date));
+  const pendingPlanPeriods=new Set((pendingPlans.value||[]).map(r=>r.period_start+"|"+r.period_end));
   const panel = $("pendingNotice"), next = document.createElement("div");
   // Assemble off-screen and swap once: the previous reminders stay visible
   // while fresh ones are built, and any failure above leaves them intact.
@@ -3736,7 +3800,7 @@ async function pendingOnce() {
     }));
   }
   if(includePlans&&!planTab.hidden){
-    const tasks=planTasks.value;
+    const tasks=planTasks.value.filter(t=>!pendingPlanPeriods.has(t.period_start+"|"+t.period_end));
     for(const task of tasks){
       const label=uiText("工作计划","plural")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
       next.append(action(label,async()=>{
