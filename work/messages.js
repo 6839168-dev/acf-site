@@ -190,6 +190,7 @@ export const messages = {
   "如该邮箱可用于找回，请查看邮件。": ["If eligible, check your inbox.","Si el correo permite la recuperación, revisa tu bandeja de entrada."],
   "密码至少需要 6 个字符。": ["Use at least 6 characters.","Usa al menos 6 caracteres."],
   "日期不能重复": ["Dates must be unique","Las fechas no pueden repetirse"],
+  "日期不能重复，请删除重复日期": ["Dates must be unique; remove the duplicate date","Las fechas no pueden repetirse; elimina la fecha duplicada"],
   "移除日期": ["Remove date","Quitar fecha"],
   "选择要求员工修改或补交的日期": ["Select dates for employees to revise or submit late","Selecciona las fechas para corregir o presentar tarde"],
   "暂无可选择的员工": ["No eligible employees","No hay empleados disponibles"],

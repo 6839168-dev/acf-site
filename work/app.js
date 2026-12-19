@@ -1927,8 +1927,8 @@ async function runPlanExport(isTeam, share) {
   if (!bounds) return;
   if (isTeam && !teamPermission("can_export_reports")) throw Error(uiText("没有导出权限"));
   planExporting = true;
-  const buttons = [personalPlanExport, personalPlanShare, teamPlanExport, teamPlanShare];
-  buttons.forEach(button=>button.setAttribute("aria-busy","true"));
+  personalPlanActions.setBusy(true);
+  teamPlanActions.setBusy(true);
   try {
     const records = [];
     if (isTeam) {
@@ -1964,7 +1964,8 @@ async function runPlanExport(isTeam, share) {
     else downloadReport(file);
   } finally {
     planExporting = false;
-    reportActions.setBusy(false);
+    personalPlanActions.setBusy(false);
+    teamPlanActions.setBusy(false);
   }
 }
 const reportLabels = {
@@ -2058,7 +2059,7 @@ function employeePurgeButton(id,name) {
     const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"),"","text",{cancelLabel:uiText("取消删除"),confirmLabel:uiText("永久删除"),variant:"danger"});
     if(!confirmation) return;
     check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation}));
-    await loadAdmin();
+    await loadAdmin(true);
     msg(uiText("员工及个人数据已删除"));
   },"danger");
 }
@@ -2073,7 +2074,7 @@ function retireButton(id,name) {
     const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
-    await loadAdmin();msg(uiText("登录账号已删除，历史记录已保留"));
+    await loadAdmin(true);msg(uiText("登录账号已删除，历史记录已保留"));
   }, "danger");
 }
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
@@ -2166,12 +2167,18 @@ async function allById(query,column) {
 }
 let adminLoadPromise=null,employeeLoadPromise=null,employeeLoadOwner=null;
 const employeeManagement=$("employeeManagement");
-async function loadEmployeesOnDemand(){
+async function loadEmployeesOnDemand(force=false){
   if(!me?.active||$("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
   if(adminLoadPromise)await adminLoadPromise;
   if($("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
   const owner=me.id;
-  if(employeeLoadPromise&&employeeLoadOwner===owner)return employeeLoadPromise;
+  if(employeeLoadPromise&&employeeLoadOwner===owner){
+    if(!force)return employeeLoadPromise;
+    // A load started before a save would render pre-save state; wait it
+    // out, then fetch fresh so the list updates immediately after saving.
+    await employeeLoadPromise.catch(()=>{});
+    if(me?.id!==owner||$("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
+  }
   const panel=$(me.is_admin?"users":"scopedEmployees");
   showLoading(panel,uiText("加载中…"),{preserveExisting:true});panel.setAttribute("aria-busy","true");
   employeeLoadOwner=owner;
@@ -2182,15 +2189,17 @@ async function loadEmployeesOnDemand(){
   finally{if(employeeLoadPromise===task){employeeLoadPromise=null;employeeLoadOwner=null;panel.removeAttribute("aria-busy");}}
 }
 employeeManagement.addEventListener("toggle",()=>{if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));});
-async function loadAdmin(){
+async function loadAdmin(forceEmployees=false){
   team=true;
   view("admin");
   void showRecordActions().catch(error=>msg(translateError(error.message)));
-  if(adminLoadPromise)return adminLoadPromise;
-  adminLoadPromise=loadAdminContent();
-  try{await adminLoadPromise;}
-  finally{adminLoadPromise=null;}
-  if(employeeManagement.open)await loadEmployeesOnDemand();
+  if(adminLoadPromise)await adminLoadPromise;
+  else{
+    adminLoadPromise=loadAdminContent();
+    try{await adminLoadPromise;}
+    finally{adminLoadPromise=null;}
+  }
+  if(employeeManagement.open)await loadEmployeesOnDemand(forceEmployees);
 }
 async function loadAdminContent() {
   $("scopedEmployees").hidden=me.is_admin;
@@ -2342,9 +2351,10 @@ async function loadEmployeeManagementContent(){
           if(grantGroupIds.includes(group.id))
             for(const capability of group.capabilities)granted.add(capability);
         for (const [key, field] of Object.entries(fields)) u[key] = field.checked;
+        summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
         details.open = false;
         msg(uiText("权限已保存"));
-        await loadAdmin();
+        await loadAdmin(true);
         } finally {
           saving = false;
           b.disabled = cancel.disabled = false;
@@ -2363,11 +2373,11 @@ async function loadEmployeeManagementContent(){
           [uiText("修改员工姓名"), "name", u.display_name],
         ]) {
           const rename = action(label, async () => {
-            if (key === "account") return renameLogin(u.id, initial, loadAdmin);
+            if (key === "account") return renameLogin(u.id, initial, ()=>loadAdmin(true));
             const value = await askInput(label, initial);
             if (value === null || value.trim() === initial) return;
             await manage({action: "rename_" + key, id: u.id, [key]: value});
-            await loadAdmin();
+            await loadAdmin(true);
             msg(uiText("已保存"));
           });
           styleButton(rename);
@@ -2457,7 +2467,7 @@ $("newEmployee").onsubmit = safe(async () => {
   $("createEmployeePanel").open = false;
   msg(uiText("员工账号已创建"));
   try {
-    await loadAdmin();
+    await loadAdmin(true);
   } catch (e) {
     console.error(e);
     msg(uiText("员工账号已创建，但列表刷新失败，请重新进入权限管理。"));
@@ -3476,7 +3486,7 @@ async function assignTasks(business="work") {
   let sending = false, sent = false;
   const cancel = action(uiText("取消"), async () => {
     if (!(await form.canLeave())) return;
-    await openRecords(true);
+    closeRecordAction();
   }, "neutral");
   const submit = action(uiText("发送通知"), async () => {
     if (sending) return;
@@ -3502,14 +3512,19 @@ async function assignTasks(business="work") {
         check(await db.rpc("assign_team_tasks", {employees:chosen, dates:values, reason:reason.value}));
       }
       sent = true;
-      await openRecords(true);
+      // Stay in 管理/报表催办 with a fresh form; never bounce to 团队报表.
+      await assignTasks(business);
       msg(uiText(added===0?"该催办已存在，未重复发送"
         :added<total?"已通知员工，部分催办已存在，未重复发送":"已通知员工"));
     } finally { sending = false; sync(); }
   }, "primary");
+  const duplicateHint=node("p");duplicateHint.className="uiError";
+  duplicateHint.setAttribute("role","alert");
   function sync() {
     const inputs = dateInputs(), values = inputs.map(input=>input.value);
-    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : new Set(values).size!==values.length);
+    const duplicate = !isPlan && new Set(values).size!==values.length;
+    duplicateHint.textContent = duplicate ? uiText("日期不能重复，请删除重复日期") : "";
+    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : duplicate);
     dates.querySelectorAll("button").forEach(button=>button.hidden=inputs.length===1);
   }
   const dateEditor=createItemListEditor({
@@ -3541,7 +3556,7 @@ async function assignTasks(business="work") {
     range.start.oninput=range.end.oninput=sync;
     dates.append(range.root);
   }else{
-    form.append(dateEditor.addButton);dateEditor.add();
+    form.append(dateEditor.addButton,duplicateHint);dateEditor.add();
   }
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
