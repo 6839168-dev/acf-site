@@ -37,6 +37,7 @@ export const messages = {
   "提交申请": ["Submit request","Enviar solicitud"],
   "保存修改": ["Save changes","Guardar cambios"],
   "返回": ["Back","Volver"],
+  "？": ["?","?"],
   "有未保存的修改，确定放弃吗？": ["Discard unsaved changes?","¿Descartar los cambios sin guardar?"],
   "选择文件后自动检查，业务、系统配置与完整系统备份支持确认恢复。": ["Files are checked automatically. Business, configuration and full system backups can be restored after confirmation.","Los archivos se comprueban automáticamente. Se pueden restaurar copias de datos, de configuración y completas del sistema tras confirmar."],
   "恢复完整系统": ["Restore full system","Restaurar sistema completo"],

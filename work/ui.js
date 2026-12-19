@@ -112,9 +112,9 @@ export function attachDialogClose(dialog, heading, {label=uiText("关闭"), canC
 
 // Shared dialog base: only the top-right x (or Esc via cancel) requests close;
 // closing never implies read/approved. canClose may veto (dirty/busy).
-export function createDialog(title, body, {canClose=()=>true, onClose, closeLabel, className=""}={}) {
+export function createDialog(title, body, {canClose=()=>true, onClose, closeLabel, className="", size}={}) {
   const dialog=document.createElement("dialog");
-  dialog.className="uiDialog"+(className?" "+className:"");
+  dialog.className="uiDialog"+(size==="lg"?" uiDialog--lg":"")+(className?" "+className:"");
   const heading=document.createElement("h3"); heading.textContent=title;
   dialog.append(heading);
   if(body) dialog.append(...[].concat(body));
@@ -123,7 +123,7 @@ export function createDialog(title, body, {canClose=()=>true, onClose, closeLabe
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
 }
-export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose,validate}={}) {
+export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose,validate,size}={}) {
   const form=document.createElement("form");
   form.method="dialog";
   const detail=document.createElement("p");
@@ -142,7 +142,7 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   actions.className="uiActions uiActions--equal";
   actions.append(cancel,submit);
   form.append(actions);
-  const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel});
+  const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel,size});
   cancel.onclick=()=>close.click();
   form.onsubmit=e=>{e.preventDefault();if(validate&&!validate())return;dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
@@ -707,7 +707,7 @@ export function bindCopy(card, getText, {onSuccess, onError, holdMs = 550, ariaL
   return card;
 }
 // Shared one-button information dialog (replaces native alert).
-export function messageDialog(title, description, {confirmLabel, closeLabel} = {}) {
+export function messageDialog(title, description, {confirmLabel, closeLabel, size} = {}) {
   const detail = document.createElement("p");
   detail.textContent = description;
   detail.className = "preWrap";
@@ -717,7 +717,7 @@ export function messageDialog(title, description, {confirmLabel, closeLabel} = {
   const actions = document.createElement("div");
   actions.className = "uiActions uiActions--equal";
   actions.append(ok);
-  const {dialog, show} = createDialog(title, [detail, actions], {closeLabel});
+  const {dialog, show} = createDialog(title, [detail, actions], {closeLabel, size});
   ok.onclick = () => dialog.close();
   return new Promise((resolve, reject) => {
     dialog.addEventListener("close", () => resolve(), {once: true});

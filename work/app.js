@@ -1,7 +1,7 @@
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachDialogClose, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createCheckboxList, createItemListEditor, bindCopy, copyText, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -537,7 +537,7 @@ function publicationItems(kind,items){
  return box;
 }
 function publicationDialog(title,body){
- const {dialog,show}=createDialog(title,body,{closeLabel:uiText("关闭")});
+ const {dialog,show}=createDialog(title,body,{closeLabel:uiText("关闭"),size:"lg"});
  show();
  return dialog;
 }
@@ -1775,7 +1775,7 @@ const backupSectionLabels={
 function showBackupPreview(filename,result,backup,owner){
  let restoring=false;
  const {dialog,show:showBackupDialog}=createDialog(uiText("备份文件检查结果"),null,
-  {closeLabel:uiText("关闭"),canClose:()=>!restoring});
+  {closeLabel:uiText("关闭"),canClose:()=>!restoring,size:"lg"});
  dialog.append(node("p",filename));
  const type={business:"业务数据备份",configuration:"系统配置备份",full:"完整系统备份"}[result.kind];
  dialog.append(node("p",uiText(type)),node("p",uiText("基础预检通过")));
@@ -2777,15 +2777,12 @@ async function refreshDaily() {
     $("dailyItems").textContent = translateError(error.message);
   }
 }
-$("submissionDialog").classList.add("uiDialog");
-attachDialogClose($("submissionDialog"),$("submissionTitle"),{label:uiText("关闭")});
 $("submitReports").onclick = safe(async () => {
   const button = $("submitReports");
   if (button.disabled || !eligibleDrafts.length) return;
   const list = eligibleDrafts.slice();
   const dates = [...new Set(list.map((row) => fmtDate(row.work_date)))];
-  const dialog = $("submissionDialog");
-  $("submissionSummary").textContent =
+  const summary =
     dates.join(language==="zh-CN"?"、":", ") +
     uiText("，共") +
     list.length +
@@ -2794,13 +2791,10 @@ $("submitReports").onclick = safe(async () => {
     uiText("小时");
   button.disabled = true;
   try {
-    dialog.returnValue = "";
-    const closed = new Promise((resolve) =>
-      dialog.addEventListener("close", resolve, { once: true }),
-    );
-    dialog.showModal();
-    await closed;
-    if (dialog.returnValue !== "submit") return;
+    const ok = await confirmDialog(uiText("提交报表"),
+      summary + "\n" + uiText("提交后不能直接修改、删除或撤回。"),
+      {cancelLabel:uiText("取消"),confirmLabel:uiText("确认提交")});
+    if (!ok) return;
     check(
       await db.rpc("submit_work_reports", {
         tokens: list.map((row) => row.change_token),
@@ -3129,7 +3123,8 @@ async function applications(review, filter = "", requestId = null, business = "w
       controls.forEach(button => button.disabled = true);
       let committed = false;
       try {
-        if (!(await askConfirm(uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请"),{cancelLabel:uiText("返回"),confirmLabel:uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请"),variant:decision==="approved"?"success":"danger"}))) return;
+        const verb=uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请");
+        if (!(await askConfirm(verb+" "+(names[application.user_id]||me.display_name)+" "+fmtDate(application.work_date)+" "+kind+uiText("？"),{cancelLabel:uiText("返回"),confirmLabel:verb,variant:decision==="approved"?"success":"danger"}))) return;
         check(
           await db.rpc("decide_report_request", {
             request_id: application.id,
@@ -3232,7 +3227,8 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
       if(review&&q.status==="pending"){
         appendApprovalControls(details,async(decision,reason)=>{
-          if(!await askConfirm(uiText(decision==="approved"?"同意":"退回"),{cancelLabel:uiText("返回"),confirmLabel:uiText(decision==="approved"?"同意":"退回"),variant:decision==="approved"?"success":"danger"}))return;
+          const verb=uiText(decision==="approved"?"同意":"退回");
+          if(!await askConfirm(verb+" "+(names[q.user_id]||me.display_name)+" "+planRangeLabel(q.period_start,q.period_end)+" "+uiText(q.base_revision?"修改":"补交")+uiText("？"),{cancelLabel:uiText("返回"),confirmLabel:verb,variant:decision==="approved"?"success":"danger"}))return;
           check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:reason}));
           await applications(true,"",null,"plan");await pending();
         });
@@ -3736,7 +3732,7 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
     }finally{busy=false;}
   });
   const {dialog,show}=createDialog(title,[body,read],
-   {closeLabel:uiText("关闭"),canClose:()=>!busy});
+   {closeLabel:uiText("关闭"),canClose:()=>!busy,size:"lg"});
   show();
 }
 let pendingSeq=0;

@@ -73,7 +73,6 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 #personalIdentity { margin-bottom:16px; overflow-wrap:anywhere; }
 #personalIdentity p { margin:6px 0; }
 #preferences textarea, #systemForm textarea { min-height:70px; }
-.passwordDialog { width:min(92vw,420px); box-sizing:border-box; }
 .passwordDialog form { display:grid; gap:12px; }
 #navigationPreferences .uiCheckChoice { gap:10px; }
 #navigationPreferences input[type=checkbox] { width:20px; height:20px; }
@@ -136,8 +135,6 @@ nav button { margin:0; flex:1 0 auto; min-width:0; min-height:40px; padding:8px 
 .managementFilters > * { flex:1 1 42%; min-width:0; margin:0; }
 #managementPanel input[type="checkbox"] { width:18px; height:18px; margin:0; vertical-align:middle; }
 .managementDetail { flex-basis:100%; min-width:0; }
-#submissionDialog { max-width:min(26rem,90vw); }
-#submissionDialog form > div { text-align:right; }
 
 /* Employee administration */
 #users article { padding:12px; margin:8px 0; }
