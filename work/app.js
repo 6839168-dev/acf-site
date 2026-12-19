@@ -172,7 +172,7 @@ const planSection=document.createElement("section");
 planSection.id="planEntry";
 planSection.hidden=true;
 $("entry").after(planSection);
-const planLabels=[uiText("开始日期"),uiText("结束日期"),uiText("计划内容"),uiText("确定")];
+const planLabels=[uiText("开始日期"),uiText("结束日期"),uiText("计划内容"),uiText("保存草稿")];
 const planForm=document.createElement("form");
 planForm.id="planForm";
 const planRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],required:true,
@@ -186,7 +186,7 @@ const planDateRow=planRange.root;
 planForm.append(createField(planLabels[2],planContent));
 planForm.prepend(planDateRow,planDays);
 const planSave=document.createElement("button");
-planSave.type="submit";styleButton(planSave,"primary");planSave.textContent=planLabels[3];planForm.append(planSave);
+planSave.type="submit";styleButton(planSave,"primary");planSave.style.width="100%";planSave.textContent=planLabels[3];planForm.append(planSave);
 planSection.append(planForm);
 function planRangeLabel(start,end){
  if(start===end)return fmtDate(start);
@@ -934,6 +934,15 @@ function applyPersonalNavigation() {
   $("noticesTab").hidden = !me?.active;
   personalPlanTab.hidden = $("recordsTab").hidden || !me?.active;
 }
+function personalSettingsSnapshot() {
+  return JSON.stringify([
+    $("defaultShift").value,
+    hasManagementRole() && $("showPersonalFunctions").checked,
+    $("wordMode").value,
+    $("wordMode").value === "custom" ? $("customWords").value : null
+  ]);
+}
+let savedPersonalSettings = null;
 $("preferencesTab").onclick = () => {
   for (const section of $("preferences").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
@@ -944,6 +953,7 @@ $("preferencesTab").onclick = () => {
     "\n",
   );
   wordMode();
+  savedPersonalSettings = personalSettingsSnapshot();
   view("preferences");
 };
 $("copyWords").onclick = () => {
@@ -954,6 +964,7 @@ $("copyWords").onclick = () => {
 $("prefForm").onsubmit = safe(async (e) => {
   e.preventDefault();
   try {
+    const submittedSettings = personalSettingsSnapshot();
     prefs = check(
       await db
         .from("user_preferences")
@@ -971,7 +982,7 @@ $("prefForm").onsubmit = safe(async (e) => {
     );
     renderOptions();
     applyPersonalNavigation();
-    $("showPersonalFunctions").checked = prefs.show_personal_functions === true;
+    savedPersonalSettings = submittedSettings;
     msg(uiText("个人设置已保存"));
   } catch (e) {
     msg(translateError(e.message));
@@ -1087,12 +1098,8 @@ function hasUnsavedSettings() {
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.hasUnsavedChanges?.())) return true;
   }
   if(!$("preferences").hidden) {
-    if(ownerEmailBusy || ownerEmailFields.some(f=>f.value)) return true;
-    const custom=$("wordMode").value!=="default";
-    return $("defaultShift").value!==prefs.default_shift ||
-      (hasManagementRole() && $("showPersonalFunctions").checked!==(prefs.show_personal_functions===true)) ||
-      custom!==(prefs.quick_words!==null) ||
-      (custom && $("customWords").value!==(prefs.quick_words ?? settings.quick_words).join("\n"));
+    if(ownerEmailBusy || (ownerEmailPanel.open && ownerEmailFields.some(f=>f.value))) return true;
+    return savedPersonalSettings !== null && personalSettingsSnapshot() !== savedPersonalSettings;
   }
   return false;
 }
