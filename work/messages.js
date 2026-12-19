@@ -2,6 +2,12 @@
 // use "source|context" keys picked via uiText(source, context); fragment
 // keys (leading/trailing spaces, empty translations) join dynamic values.
 export const messages = {
+  "将「{title}」发布给 {n} 位接收人？": ["Publish “{title}” to {n} recipients?","¿Publicar «{title}» para {n} destinatarios?"],
+  "您有 {n} 份工作安排尚未发布。": ["Unpublished assignments: {n}.","Asignaciones sin publicar: {n}."],
+  "您有 {n} 份通知尚未发布。": ["Unpublished notices: {n}.","Avisos sin publicar: {n}."],
+  "发布通知": ["Publish notice","Publicar aviso"],
+  "写工作安排": ["Write an assignment","Redactar asignación"],
+  "写通知": ["Write a notice","Redactar aviso"],
   "继续编辑": ["Keep editing","Seguir editando"],
   "放弃修改": ["Discard changes","Descartar cambios"],
   "领导自带": ["Included for leaders","Incluido para líderes"],
