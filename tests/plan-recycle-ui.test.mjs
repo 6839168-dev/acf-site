@@ -8,7 +8,7 @@ const {messages} = await import(
 
 // Admin and record-action entries for plan management and the plan bin.
 for (const id of ["managePlanReports", "managePlanRecycle"])
-  assert.match(html, new RegExp('id="' + id + '"'));
+  assert.ok(!html.includes('id="' + id + '"'), "duplicate static entry must stay deleted: " + id);
 assert.match(app, /openManagement\("planRecycle"\)/);
 assert.match(app, /openManagement\("openPlans"\)/);
 assert.match(app, /uiText\("计划回收站"\)/);

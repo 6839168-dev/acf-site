@@ -174,3 +174,16 @@ assert.ok((app.match(/size:"lg"/g) || []).length >= 3,
 assert.match(app, /verb\+" "\+\(names\[application\.user_id\]\|\|me\.display_name\)\+" "\+fmtDate\(application\.work_date\)\+" "\+kind\+uiText\("？"\)/);
 assert.match(app, /verb\+" "\+\(names\[q\.user_id\]\|\|me\.display_name\)\+" "\+planRangeLabel\(q\.period_start,q\.period_end\)/);
 assert.ok(messages["？"]?.every((v) => v.trim()), "missing trilingual question mark");
+
+// 2026-12-19 site-wide component unification.
+assert.match(ui, /export function createActionRow/);
+assert.match(ui, /export function createDialogActions/);
+assert.ok(!app.includes('uiText("复制")'), "duplicate copy button must stay deleted");
+assert.ok(!cloudHtml.includes("manageReports") && !cloudHtml.includes("manageClear"),
+  "duplicate management entries must stay deleted");
+assert.match(app, /container\.append\(reason,createActionRow\(controls\)\)/);
+assert.match(uiCss, /button\[data-variant\]\.clearAction/);
+assert.ok(!app.includes('"neutral"') && !ui.includes('"neutral"') && !cloudHtml.includes('data-variant="neutral"'));
+assert.match(ui, /if\(busy\|\|disabled\)return;busy=true;sync\(\)/);
+assert.match(app, /createDownloadAction\(uiText\("下载员工数据备份"\)/);
+assert.ok(!uiCss.includes("uiActions--compact") && !uiCss.includes("uiRowActions"));
