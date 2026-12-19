@@ -871,7 +871,6 @@ export const messages = {
   "报表": ["Reports", "Informes"],
   "请选择有效日期范围（计划查询最多367天）": ["Select a valid date range (plans: up to 367 days)", "Seleccione fechas válidas (planes: hasta 367 días)"],
   "日期范围": ["Date range", "Intervalo"],
-  "确定": ["Confirm", "Confirmar"],
   "计划内容": ["Plan content", "Contenido del plan"],
   "开始日期": ["Start date", "Fecha de inicio"],
   "计划录入": ["Plan entry", "Registro de planes"],
