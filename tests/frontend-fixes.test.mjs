@@ -121,3 +121,17 @@ for (const key of ["该计划已超过提交期限，不能直接提交，须申
     && messages[key].every((v) => v.trim()), "missing trilingual entry: " + key);
 
 console.log("Frontend fixes (plan pagination, password error, factory time, trilingual keys, plan/report prompts) passed");
+
+// 2026-12-19 batch: return reason required, reminder dedupe notice,
+// publication form reset, answered-reminder banner hidden, plan resubmit.
+assert.ok(app.includes('decision==="returned"&&!reason.value.trim()'));
+assert.match(app, /该催办已存在，未重复发送/);
+assert.match(app, /部分催办已存在，未重复发送/);
+assert.match(app, /added=check\(await db\.rpc\("assign_plan_tasks"/);
+assert.match(app, /while\(itemEditor\.entries\.length>1\)itemEditor\.remove/);
+assert.match(app, /initialRecipients\.includes\(c\.value\)/);
+assert.match(app, /pendingWorkDates\.has\(t\.work_date\)/);
+assert.match(app, /pendingPlanPeriods\.has\(t\.period_start/);
+assert.match(app, /!review&&q\.status==="returned"[\s\S]*?修改后重新申请[\s\S]*?request_plan_change/);
+for (const key of ["该催办已存在，未重复发送","已通知员工，部分催办已存在，未重复发送"])
+  assert.ok(messages[key]?.every((v) => v.trim()), "missing trilingual entry: " + key);
