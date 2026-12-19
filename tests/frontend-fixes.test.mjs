@@ -155,3 +155,22 @@ assert.ok(!app.includes("if(adminLoadPromise)return adminLoadPromise;"),
   "loadAdmin must not skip the employee list while a load is in flight");
 assert.ok((app.match(/await loadAdmin\(true\)/g) || []).length >= 5,
   "employee save paths force a fresh list");
+
+// 2026-12-19 dialog unification: one fixed width, lg variant, submission
+// confirm folded into confirmDialog, approval copy names the object.
+const [uiCss, stylesCss, cloudHtml] = await Promise.all([
+  read("work/ui.css"), read("work/styles.css"), read("cloud-work.html"),
+]);
+assert.match(uiCss, /\.uiDialog \{ width:min\(92vw,28rem\); box-sizing:border-box; padding:16px; max-height:90dvh; overflow:auto;/);
+assert.match(uiCss, /\.uiDialog--lg \{ width:min\(94vw,36rem\); \}/);
+assert.ok(!stylesCss.includes("submissionDialog") && !stylesCss.includes("width:min(92vw,420px)"),
+  "dialog special-case widths must be deleted");
+assert.ok(!cloudHtml.includes("<dialog") && !app.includes("submissionDialog"),
+  "static submission dialog must be folded into confirmDialog");
+assert.match(app, /confirmDialog\(uiText\("提交报表"\)/);
+assert.match(ui, /size==="lg"\?" uiDialog--lg":""/);
+assert.ok((app.match(/size:"lg"/g) || []).length >= 3,
+  "history/backup/read dialogs use the lg variant");
+assert.match(app, /verb\+" "\+\(names\[application\.user_id\]\|\|me\.display_name\)\+" "\+fmtDate\(application\.work_date\)\+" "\+kind\+uiText\("？"\)/);
+assert.match(app, /verb\+" "\+\(names\[q\.user_id\]\|\|me\.display_name\)\+" "\+planRangeLabel\(q\.period_start,q\.period_end\)/);
+assert.ok(messages["？"]?.every((v) => v.trim()), "missing trilingual question mark");
