@@ -279,8 +279,9 @@ async function refreshPublications(kind){
  }
  // Formal publications managed by any capability holder.
  state.managedBox.replaceChildren();
- if(managed.length)state.managedBox.append(node("h3",uiText("已发布")));
- for(const row of managed)state.managedBox.append(managedCard(kind,row,candidates));
+ const published=managed.filter(row=>row.status==="published");
+ if(published.length)state.managedBox.append(node("h3",uiText("已发布")));
+ for(const row of published)state.managedBox.append(managedCard(kind,row,candidates));
 }
 function receivedCard(kind,row){
  const card=createRecordCard(publicationSummary(kind,row),
@@ -310,8 +311,7 @@ function receivedCard(kind,row){
 }
 function managedCard(kind,row,candidates){
  const card=createRecordCard(publicationSummary(kind,row),
-  (row.status==="revoked"?uiText("已撤销")+" · ":"")
-  +uiText("第","version")+row.version+uiText("版"));
+  uiText("第","version")+row.version+uiText("版"));
  card.append(node("small",uiText("发布人：")+(row.publisher_name||"")
   +" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
@@ -360,10 +360,10 @@ function managedCard(kind,row,candidates){
     msg(uiText("已保存"));
     await refreshPublications(kind);await pending();
    }),
-   action(uiText("撤销"),async()=>{
-    if(!await askConfirm(uiText("撤销后接收端将不再显示，历史保留。确认撤销？"),{cancelLabel:uiText("保留"),confirmLabel:uiText("撤销"),variant:"danger"}))return;
+   action(uiText("删除"),async()=>{
+    if(!await askConfirm(uiText("删除后接收人不再看到此内容，并移入回收站。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("删除"),variant:"danger"}))return;
     check(await db.rpc("revoke_publication",{publication_id:row.id,expected_token:row.change_token}));
-    msg(uiText("已撤销"));
+    msg(uiText("已移入回收站"));
     await refreshPublications(kind);await pending();
    },"danger"));
  }
@@ -401,6 +401,32 @@ for(const kind of Object.keys(publicationKinds)){
   await refreshPublications(kind);
  });
 }
+async function openPublicationRecycle(kind){
+ const owner=currentUser()?.id;
+ if(!owner||!teamPermission(publicationKinds[kind].capability))return;
+ const body=node("div");
+ async function render(){
+  const rows=check(await db.rpc("publication_recycle",{kind}));
+  if(currentUser()?.id!==owner)return;
+  body.replaceChildren();
+  if(!rows.length){body.append(createEmpty(uiText("暂无内容")));return;}
+  async function purge(selected){
+   if(!await askConfirm(uiText("永久删除所选")+ " "+selected.length+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"}))return;
+   if(currentUser()?.id!==owner)return;
+   check(await db.rpc("purge_publications",{kind,publication_ids:selected.map(r=>r.id),expected_tokens:selected.map(r=>r.change_token)}));
+   await render();
+  }
+  if(currentUser().is_admin)body.append(createActionRow(action(uiText("清空回收站"),()=>purge(rows),"danger")));
+  for(const row of rows){
+   const card=createRecordCard(publicationSummary(kind,row),"");
+   card.append(node("small",uiText("发布人：")+row.publisher_name+" · "+publicationTime(row.revoked_at)),publicationItems(kind,row.items));
+   if(currentUser().is_admin)card.append(createActionRow(action(uiText("永久删除"),()=>purge([row]),"danger")));
+   body.append(card);
+  }
+ }
+ await render();
+ if(currentUser()?.id===owner)publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
+}
 function publicationDirty(){
  return Object.values(publicationState).some(s=>s.editor?.isDirty());
 }
@@ -429,5 +455,5 @@ async function openPublication(kind,id,version){
 function discardPublicationEdits(){
  for(const state of Object.values(publicationState))state.editor?.clearItems();
 }
-return {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits};
+return {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits,openPublicationRecycle};
 }
