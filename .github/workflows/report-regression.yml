@@ -116,7 +116,7 @@ jobs:
         # 2026-12-18; do not re-add repeats without a state change
         # between them.
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-employee-data-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f /tmp/acf-new-migrations/20261219030000_scope_report_reset_generation.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-employee-data-test.sql
 
       - name: Apply migration batch 3 (sole owner, owner email, publications)
         run: |
