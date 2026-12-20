@@ -106,7 +106,7 @@ assert.ok(!management.includes('body.append(toolbar('),"management pages must fi
 assert.ok(app.includes("editor.snapshot()"),"editor dirty check must not throw");
 assert.ok(app.includes("validate:()=>{try{editor.read()"),"editor submit must validate before closing");
 assert.ok(!app.includes("afterprint")&&!app.includes("window.print"),"web print entry must not exist");
-assert.ok(app.includes("delegationSeq"),"delegation panel needs a race guard");
+assert.ok(!app.includes("delegationSeq"),"Removed authorization panel must not remain");
 assert.ok(!app.includes('can_purge_reports") && !teamPermission("can_restore_reports")'),
   "purge dropdown items must appear even with restore permission");
 assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
