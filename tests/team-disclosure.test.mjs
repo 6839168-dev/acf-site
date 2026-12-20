@@ -116,8 +116,8 @@ result=await scenario(
  ["can_approve_reports","can_assign_tasks","can_restore_reports","can_read_logs","can_manage_reports","can_purge_reports"],
  {isAdmin:true});
 assert.deepEqual(result.items.map(item=>item.key),
- ["approval","assign","sent","delegations","recycle","planRecycle","logs","open","openPlans"],
- "Full management dropdown order: approval first, then 催办/记录/授权/回收站/日志/报表管理/计划管理");
+ ["approval","assign","sent","recycle","planRecycle","logs","open","openPlans"],
+ "Full management dropdown order: approval first, then 催办/记录/回收站/日志/报表管理/计划管理");
 
 // Behaviour of the shared dropdown itself: collapsed shows the first item
 // with its red count and no menu; choosing an item reports it; clearing the
