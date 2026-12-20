@@ -701,10 +701,14 @@ async function refreshPublications(kind){
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
  if(canPublish&&!state.editor){
+  let attempt=null;
   state.editor=publicationEditor(kind,{candidates,submitLabel:uiText("保存草稿"),
    onDirty:()=>{state.dirty=true;},
    onSubmit:async({payload,recipients})=>{
-    check(await db.rpc("save_publication_draft",{kind,payload,recipients}));
+    const body=JSON.stringify([payload,recipients]);
+    if(attempt?.body!==body)attempt={body,id:crypto.randomUUID()};
+    check(await db.rpc("save_publication_draft",{kind,payload,recipients,request_id:attempt.id}));
+    attempt=null;
     state.editor.clearItems();state.dirty=false;
     msg(uiText("草稿已保存"));
     await refreshPublications(kind);
