@@ -1,4 +1,4 @@
-import { node, bindAction, createInput, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
+import { node, bindAction, createInput, createPasswordField, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
 import { uiText, errorText } from "./i18n.js";
 import { monthRange, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
@@ -586,8 +586,9 @@ export function createReportManagement({
   async function reset() {
     const ticket = check(await db.rpc("preview_report_reset")),
       counts = ticket.counts;
-    const password = input("password", uiText("管理员密码")),
-      phrase = input("text", uiText("确认重置"));
+    const {root: passwordField, input: password} = createPasswordField();
+    password.setAttribute("aria-label", uiText("管理员密码"));
+    const phrase = input("text", uiText("确认重置"));
     password.placeholder = uiText("管理员密码");
     password.autocomplete = "current-password";
     phrase.placeholder = uiText("输入“确认重置”");
@@ -609,7 +610,7 @@ export function createReportManagement({
       uiText(" 条回收记录。重置不可恢复。账号、设置及管理日志保留。");
     if (
       !(await confirmation(uiText("重置报表系统"), text, {
-        fields: [password, phrase],
+        fields: [passwordField, phrase],
         label: uiText("验证身份并重置"), variant:"danger-confirm",
         validate:()=>phrase.value===uiText("确认重置")&&password.value?true:uiText("请输入管理员密码及“确认重置”"),
       }))
