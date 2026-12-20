@@ -994,9 +994,8 @@ async function openRecords(isTeam) {
     $("items").replaceChildren();
     if (teamPermission("can_approve_reports")) { view("admin"); setRecordAction("approval"); showApprovalPanel(); return applications(true); }
     if (teamPermission("can_manage_reports")) return openManagement("open");
-    if (teamPermission("can_restore_reports")) return openManagement("recycle");
+    if (me.is_admin) return openManagement("recycle");
     if (teamPermission("can_read_logs")) return openManagement("logs");
-    if (teamPermission("can_purge_reports")) return openManagement("purgePanel");
     if (teamPermission("can_assign_tasks")) { view("admin"); setRecordAction("sent"); return sentTasks(); }
     if (teamPermission("can_export_reports")) {
       // Legacy export-only grant: the team tab is reachable, but export
@@ -1399,13 +1398,6 @@ function showBackupPreview(filename,result,backup,owner){
   "publication_hides","publication_audit"].some(key=>!(key in businessData));
  if(legacySections)
   warning(uiText("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。"));
- // Recycle entries already past the 30-day retention restore invisibly and
- // the hourly expiry job will purge them; warn instead of resetting dates.
- const expiredRecycle=businessData?["report_recycle_bin","plan_recycle_bin"]
-  .flatMap(key=>Array.isArray(businessData[key])?businessData[key]:[])
-  .filter(row=>Date.parse(row.deleted_at)<=Date.now()-30*86400000).length:0;
- if(expiredRecycle)
-  warning(uiText("⚠ 备份中有 ")+expiredRecycle+uiText(" 条回收站记录已超过30天保留期，恢复后可能被下一次定时清理永久删除，且无法在回收站中查看或恢复。"));
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
  if(result.retired_current_employees>0)retired.className="uiWarning";
  dialog.append(retired);
@@ -3189,14 +3181,11 @@ async function showRecordActions() {
   if (teamPermission("can_assign_tasks")) recordActionItems.push(
     {key:"assign",title:uiText("报表催办"),handler:assignTasks},
     {key:"sent",title:uiText("催办记录"),handler:sentTasks});
-  if (teamPermission("can_restore_reports")) recordActionItems.push(
+  if (me.is_admin) recordActionItems.push(
     {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
-    {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")});
-  if (teamPermission("can_publish_arrangements")) recordActionItems.push({key:"arrangementRecycle",title:uiText("工作安排回收站"),handler:()=>openPublicationRecycle("arrangement")});
-  if (teamPermission("can_publish_notices")) recordActionItems.push({key:"noticeRecycle",title:uiText("通知回收站"),handler:()=>openPublicationRecycle("notice")});
-  if (!me.is_admin && teamPermission("can_purge_reports")) recordActionItems.push(
-    {key:"purgePanel",title:uiText("报表永久删除"),handler:()=>openManagement("purgePanel")},
-    {key:"planPurgePanel",title:uiText("计划永久删除"),handler:()=>openManagement("planPurgePanel")});
+    {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")},
+    {key:"arrangementRecycle",title:uiText("工作安排回收站"),handler:()=>openPublicationRecycle("arrangement")},
+    {key:"noticeRecycle",title:uiText("通知回收站"),handler:()=>openPublicationRecycle("notice")});
   if (teamPermission("can_read_logs")) recordActionItems.push(
     {key:"logs",title:uiText("操作日志"),handler:()=>openManagement("logs")});
   if (teamPermission("can_manage_reports")) recordActionItems.push(
