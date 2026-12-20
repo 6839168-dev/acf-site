@@ -208,7 +208,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
   let pending=buttons("删除")[0].onclick();
   const deleteText=await confirm("重复提交");
   assert.ok(deleteText.includes(
-    "涉及 1 位员工，12/10/2026 至 12/10/2026，共 1 份报表、2 项、3.5 小时。 可在30天内恢复。"),
+    "涉及 1 位员工，12/10/2026 至 12/10/2026，共 1 份报表、2 项、3.5 小时。已移入回收站"),
     "report delete summary: "+deleteText);
   await pending;
   assert.deepEqual(calls.find(c=>c[0]==="delete_work_reports"),
@@ -227,7 +227,7 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
   pending=buttons("删除")[0].onclick();
   const planDeleteText=await confirm("作废");
   assert.ok(planDeleteText.includes(
-    "涉及 1 位员工，12/07/2026 至 12/13/2026，共 1 份计划、2 项。 可在30天内恢复。"),
+    "涉及 1 位员工，12/07/2026 至 12/13/2026，共 1 份计划、2 项。已移入回收站"),
     "plan delete summary: "+planDeleteText);
   await pending;
   assert.deepEqual(calls.find(c=>c[0]==="delete_plan_reports"),
