@@ -912,4 +912,7 @@ export const messages = {
   "该日期已超过提交期限，列表已刷新，请改用申请补交。": ["That date is past the submission deadline. The list has been refreshed; use a late-submission request instead.", "Esa fecha superó el plazo de envío. La lista se actualizó; use una solicitud de envío tardío."],
   "已有待审批申请，请在“我的申请”查看，不要重复提交。": ["A request is already pending approval. Check \u201cMy requests\u201d instead of submitting again.", "Ya hay una solicitud pendiente de aprobación. Revise \u201cMis solicitudes\u201d en lugar de enviarla otra vez."],
   "该草稿已逾期，日期不能修改；保存内容后请申请补交。": ["This draft is overdue, so its date cannot be changed. Save the content, then request a late submission.", "Este borrador está vencido y su fecha no puede cambiarse. Guarde el contenido y solicite un envío tardío."],
+  "无权恢复员工": ["You do not have permission to restore employees.","No tiene permiso para restaurar empleados."],
+  "员工不在回收站": ["The employee is not in the recycle bin.","El empleado no está en la papelera."],
+  "旧版注销账号无法直接恢复": ["Accounts deleted under the old system cannot be restored directly.","Las cuentas eliminadas con el sistema anterior no se pueden restaurar directamente."],
 };
