@@ -6,12 +6,10 @@ const [edge,management,messagesSource,migration]=await Promise.all([
  "supabase/migrations/20261218030000_session_revocation_and_audit.sql"].map(read));
 const {messages}=await import("data:text/javascript;base64,"+Buffer.from(messagesSource).toString("base64"));
 
-// Reset/rename finalize in the database: revoke sessions + audit, and a
-// finalize failure is reported instead of a false success.
-assert.match(edge,/caller\.rpc\("finalize_employee_account_action"/);
-assert.match(edge,/action:b\.action==="reset"\?"reset_password":"rename_account"/);
-assert.match(edge,/旧登录会话撤销失败，请重试同一操作/);
-assert.ok(edge.indexOf("updateUserById")<edge.indexOf("finalize_employee_account_action"));
+// Trusted metadata carries the authorized change into the Auth transaction.
+assert.match(edge,/caller\.rpc\("prepare_employee_auth_change"/);
+assert.match(edge,/acf_change_id:prepared.data/);
+assert.ok(!edge.includes('rpc("finalize_employee_account_action"'));
 // Display-name rename keeps its existing RPC and does not revoke sessions.
 assert.match(edge,/caller\.rpc\("rename_managed_employee"/);
 
