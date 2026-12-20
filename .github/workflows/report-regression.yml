@@ -90,8 +90,9 @@ jobs:
         # supabase start applies old + new migrations automatically.
         run: |
           mkdir -p /tmp/acf-new-migrations
-          for f in supabase/migrations/20261217*.sql supabase/migrations/20261218*.sql supabase/migrations/20261219*.sql; do
-            if [ -e "$f" ]; then mv "$f" /tmp/acf-new-migrations/; fi
+          for f in supabase/migrations/*.sql; do
+            # Keep the legacy schema only; defer every cutover and later migration.
+            if [[ "$(basename "$f")" > "20261217000000" ]]; then mv "$f" /tmp/acf-new-migrations/; fi
           done
           ls /tmp/acf-new-migrations
           supabase init
@@ -139,6 +140,15 @@ jobs:
 
       - name: Verify credential change rollback and revocation
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219020000_atomic_employee_credentials.sql -f supabase/design/atomic-employee-credentials-test.sql
+
+      - name: Apply post-credential migrations in chronological order
+        run: |
+          for f in /tmp/acf-new-migrations/*.sql; do
+            if [[ "$(basename "$f")" > "20261219020000_atomic_employee_credentials.sql" ]]; then
+              echo "Applying $f"
+              psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "$f"
+            fi
+          done
 
       - name: Restore migration files for fresh-start verification
         run: |
