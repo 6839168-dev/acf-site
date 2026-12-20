@@ -4,7 +4,7 @@ export function accountRole(profile, owner = false) {
   return profile?.is_leader ? "领导" : "员工";
 }
 export function hasCapability(profile, capabilities, permission) {
-  return Boolean(profile?.active && (profile.is_admin || capabilities.includes(permission)));
+  return Boolean(profile?.active && (profile.is_admin || (!["can_purge_reports","can_restore_reports"].includes(permission) && capabilities.includes(permission))));
 }
 export function hasAnyCapability(profile, capabilities, permissions) {
   return permissions.some(permission => hasCapability(profile,capabilities,permission));
@@ -13,12 +13,12 @@ export function hasAnyCapability(profile, capabilities, permissions) {
 // export-only grant must still reach the team page instead of no entry).
 // Report-management actions live in the 管理 area, not on the report page.
 export const teamPermissions = Object.freeze(["can_view_team_reports","can_export_reports"]);
-export const managementPermissions = Object.freeze(["can_approve_reports","can_assign_tasks","can_manage_reports","can_restore_reports","can_read_logs","can_purge_reports"]);
+export const managementPermissions = Object.freeze(["can_approve_reports","can_assign_tasks","can_manage_reports","can_read_logs"]);
 // can_retire_accounts / can_clean_test_data are administrator-only and are
 // deliberately absent: they are not grantable and must not open the admin
 // tab for a non-administrator holding a legacy grant row.
 export const administrationPermissions = Object.freeze(["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_set_deadline","can_edit_catalog","can_create_employees"]);
-// Extra grants are offered as ten merged groups, basic to high-risk. The
+// Extra grants are offered as nine merged groups, basic to high-risk. The
 // underlying capabilities are unchanged; a group is only the packaging for
 // the grant UI and its validation. Leaders hold the first five groups by
 // role (mirrors acf_private.fixed_operation); groups 4-5 are identity
