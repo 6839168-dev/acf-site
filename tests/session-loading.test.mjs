@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
+const app=(await Promise.all(["app","publications"].map(name=>readFile(new URL("../work/"+name+".js",import.meta.url),"utf8")))).join("\n");
 const ui=await readFile(new URL("../work/ui.js",import.meta.url),"utf8");
 const html=await readFile(new URL("../cloud-work.html",import.meta.url),"utf8");
 const messages=await readFile(new URL("../work/messages.js",import.meta.url),"utf8");
