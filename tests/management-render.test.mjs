@@ -98,7 +98,7 @@ assert.equal(refreshBody.querySelectorAll(".uiLoading").length,1);
 assert.ok(!refreshBody.children.includes(oldCard));
 
 // Source-level guards for the rest of the batch.
-const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
+const app=(await Promise.all(["app","publications"].map(name=>readFile(new URL("../work/"+name+".js",import.meta.url),"utf8")))).join("\n");
 const management=await readFile(new URL("../work/management.js",import.meta.url),"utf8");
 const migration=await readFile(new URL(
   "../supabase/migrations/20261218010000_preserve_locked_grants.sql",import.meta.url),"utf8");
