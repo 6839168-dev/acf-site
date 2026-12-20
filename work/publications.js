@@ -403,7 +403,7 @@ for(const kind of Object.keys(publicationKinds)){
 }
 async function openPublicationRecycle(kind){
  const owner=currentUser()?.id;
- if(!owner||!teamPermission(publicationKinds[kind].capability))return;
+ if(!owner||!currentUser()?.is_admin)return;
  const body=node("div");
  async function render(){
   const rows=check(await db.rpc("publication_recycle",{kind}));
