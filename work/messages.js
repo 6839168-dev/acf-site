@@ -497,6 +497,7 @@ export const messages = {
   "已通知员工": ["Employees notified.", "Personal notificado."],
   "修改与补交": ["Corrections and late reports", "Correcciones y envíos tardíos"],
   "操作日志": ["Activity log", "Historial de operaciones"],
+  "无权永久删除": ["You do not have permission to permanently delete.", "No tiene permiso para eliminar definitivamente."],
   "永久删除": ["Delete permanently", "Eliminar definitivamente"],
   "待处理": ["Pending", "Pendiente"],
   "要求修改：": ["Revision required: ", "Corrección solicitada: "],
