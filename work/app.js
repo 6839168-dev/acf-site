@@ -2,7 +2,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -309,7 +309,7 @@ async function refreshPlanDrafts(){
   const card=createRecordCard(planRangeLabel(group[0].period_start,group[0].period_end),planItemCount(group.length));
   for(const [i,d] of group.entries()){
    const row=planRecordItem(d.content,i);
-   const editButton=action(uiText("修改"),async()=>{
+   const editDraft=async()=>{
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",uiText("修改计划内容"));
     const range=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
@@ -327,16 +327,16 @@ async function refreshPlanDrafts(){
      async()=>{await refreshPlanDrafts();await pending();},
      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     await refreshPlanDrafts();
-   });
-   const remove=action(uiText("删除"),async()=>{
+   };
+   const deleteDraft=async()=>{
     if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     await withDraftConflictRefresh(
      async()=>check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token})),
      async()=>{await refreshPlanDrafts();await pending();},
      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
     await refreshPlanDrafts();await pending();
-   });
-   row.append(createActionRow(editButton,remove));card.append(row);
+   };
+   row.append(createDraftActions(action,editDraft,deleteDraft));card.append(row);
   }
   const first=group[0];
   const matchingTask=tasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
@@ -2339,9 +2339,9 @@ async function refreshDaily() {
       const card = target.children[index];
       card.querySelectorAll(".recordItem").forEach((element, i) => {
         const draft = group[i];
-        element.append(createActionRow(
-          action(uiText("修改"), () => editRecord(draft)),
-          action(uiText("删除"), async () => {
+        element.append(createDraftActions(action,
+          () => editRecord(draft),
+          async () => {
             const deleted = check(
               await db
                 .from("work_drafts")
@@ -2356,7 +2356,7 @@ async function refreshDaily() {
             }
             if (edit === draft.change_token) reset();
             await refreshDaily();
-          }, "danger"),
+          },
         ));
       });
       if (!overdue(date)) return;
