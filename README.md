@@ -42,11 +42,11 @@
 
 前端是浏览器 ES 模块。本地预览可先构建再起静态服务：`node scripts/build-static.mjs` 生成 dist/（含本地 Supabase SDK），再对 dist/ 运行 `python3 -m http.server 8000`，访问 `http://localhost:8000/cloud-work.html`。仓库默认连接生产 Supabase，开发和测试时先将 work/config.js 中的项目地址与 publishable key 换成隔离项目的配置，不要拿生产库做测试。
 
-新建隔离项目时依次应用 supabase/migrations/ 中的迁移（最新至 20261218060000_daily_operation_logs），启用迁移使用的 pg_cron。保持公众注册关闭。对于空库，先完成迁移，再创建初始管理员 Auth 身份、以相同 UUID 建立已启用的管理员 profiles 档案，并将核对过的 UUID 登记到 acf_private.system_owner。生产总管理员为 6839168@gmail.com。初始化后检查工厂时区、提交期限及团队关系。
+新建隔离项目时依次应用 supabase/migrations/ 中的迁移（最新至 20261219020000_atomic_employee_credentials），启用迁移使用的 pg_cron。保持公众注册关闭。对于空库，先完成迁移，再创建初始管理员 Auth 身份、以相同 UUID 建立已启用的管理员 profiles 档案，并将核对过的 UUID 登记到 acf_private.system_owner。生产总管理员为 6839168@gmail.com。初始化后检查工厂时区、提交期限及团队关系。
 
 ## 部署与权限
 
-1. 核对部署目标和已应用的迁移。生产 Supabase 项目为 acf-site，项目 ID 为 llmeppxjdbzrmlrysxjw；迁移最新至 20261218060000_daily_operation_logs（2026-12-17 新系统批次 20261217010000–20261217050000 清除旧数据并切换权限/计划/发布/备份，其后 20261217060000 授权合并、20261217070000 领导日志、20261218010000 锁定组授权保留、20261218020000 日志收窄、20261218030000 会话撤销与审计、20261218040000 个人计划分页、20261218050000 管理员报表防删、20261218060000 日常操作落日志）。注意 20261217010000 会清除全部旧账号与数据，只适用于新系统切换或全新隔离库，绝不能对已有生产数据重跑。
+1. 核对部署目标和已应用的迁移。生产 Supabase 项目为 acf-site，项目 ID 为 llmeppxjdbzrmlrysxjw；迁移最新至 20261219020000_atomic_employee_credentials（2026-12-17 新系统批次 20261217010000–20261217050000 清除旧数据并切换权限/计划/发布/备份，其后 20261217060000 授权合并、20261217070000 领导日志、20261218010000 锁定组授权保留、20261218020000 日志收窄、20261218030000 会话撤销与审计、20261218040000 个人计划分页、20261218050000 管理员报表防删、20261218060000 日常操作落日志、20261218070000 发布类别过滤、20261219010000 草稿重试回执、20261219020000 凭据变更事务）。注意 20261217010000 会清除全部旧账号与数据，只适用于新系统切换或全新隔离库，绝不能对已有生产数据重跑。
 2. 先应用新增的兼容迁移，再发布依赖新接口的函数和页面。三个 Edge Function：acf-login 接受未登录用户提交的账号密码，关闭网关 JWT 检查并在函数内验证密码；manage-employees 保持 JWT 检查并验证调用者、人员范围和操作权限，重置密码/改账号后撤销该用户全部会话；change-owner-email 只供总管理员修改总管理员邮箱。部署函数时一并包含 _shared/account.ts。
 3. 函数运行环境提供 SUPABASE_URL、SUPABASE_ANON_KEY 和 SUPABASE_SERVICE_ROLE_KEY。服务角色密钥只用于服务端。
 4. GitHub 主分支为 main，Vercel 只部署 main：构建命令 `node scripts/build-static.mjs` 按白名单生成 dist/ 并以 dist/ 为输出目录——仓库里的 supabase/、tests/、scripts/ 等源码不进部署、不可公开下载。vercel.json 同时下发安全响应头（CSP、X-Frame-Options: DENY、X-Content-Type-Options: nosniff、Referrer-Policy: no-referrer）与缓存策略（HTML 不缓存、带版本号的本地 SDK 长缓存）。发布后核对生产提交以及正式域名下的登录入口。

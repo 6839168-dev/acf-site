@@ -47,5 +47,5 @@ assert.ok(workflow.includes("20261218060000_daily_operation_logs.sql")
  &&workflow.includes("daily-operation-logs-test.sql")
  &&workflow.includes("node tests/daily-operation-logs.test.mjs"),
  "CI must apply the daily-log migration and run its tests");
-assert.ok(readme.includes("20261218060000_daily_operation_logs"),"README migration list stale");
+assert.ok(readme.includes("20261219020000_atomic_employee_credentials"),"README migration list stale");
 console.log("daily-operation-logs ok");

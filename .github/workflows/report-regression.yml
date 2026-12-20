@@ -137,6 +137,9 @@ jobs:
       - name: Verify publication retries and independent same-title notices
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219010000_publication_save_receipts.sql -f supabase/design/publication-retry-test.sql
 
+      - name: Verify credential change rollback and revocation
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219020000_atomic_employee_credentials.sql -f supabase/design/atomic-employee-credentials-test.sql
+
       - name: Restore migration files for fresh-start verification
         run: |
           mv /tmp/acf-new-migrations/*.sql supabase/migrations/
@@ -195,6 +198,7 @@ jobs:
             if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
             sleep 2
           done
+          node tests/employee-auth-transaction.test.mjs
           if ! node tests/owner-email-auth.test.mjs; then
             tail -60 /tmp/acf-owner-edge.log
             exit 1
