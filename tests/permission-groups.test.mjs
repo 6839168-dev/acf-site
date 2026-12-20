@@ -45,7 +45,7 @@ assert.match(app,/db\.rpc\("save_employee_permissions",\{/);
 // Payload is captured before fields are disabled for the save, otherwise
 // the locked-group filter would drop every group.
 assert.ok(app.indexOf("const grantGroupIds")<app.indexOf("allFields.forEach(c => c.disabled = true)"));
-assert.match(app,/db\.rpc\("set_operation_grant_group",\{recipient:recipient\.value,grant_group:permission\.value,enabled:true\}\)/);
+assert.ok(!app.includes("editDelegations"), "Employee management is the sole authorization editor");
 assert.doesNotMatch(app,/from\("profiles"\)\s*\.update\(/);
 assert.match(migration,/create function public\.save_employee_permissions\(/);
 assert.match(migration,/create function public\.set_operation_grant_group\(/);
