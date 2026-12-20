@@ -504,7 +504,7 @@ teamPlanTab.onclick=safe(async()=>{
  await refreshTeamPlans();
 });
 
-const {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits}=createPublications({
+const {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
  db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,planRecordItem,planItemCount,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
 });
 
@@ -3182,6 +3182,8 @@ async function showRecordActions() {
   if (teamPermission("can_restore_reports")) recordActionItems.push(
     {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
     {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")});
+  if (teamPermission("can_publish_arrangements")) recordActionItems.push({key:"arrangementRecycle",title:uiText("工作安排回收站"),handler:()=>openPublicationRecycle("arrangement")});
+  if (teamPermission("can_publish_notices")) recordActionItems.push({key:"noticeRecycle",title:uiText("通知回收站"),handler:()=>openPublicationRecycle("notice")});
   if (!me.is_admin && teamPermission("can_purge_reports")) recordActionItems.push(
     {key:"purgePanel",title:uiText("报表永久删除"),handler:()=>openManagement("purgePanel")},
     {key:"planPurgePanel",title:uiText("计划永久删除"),handler:()=>openManagement("planPurgePanel")});
