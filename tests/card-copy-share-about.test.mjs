@@ -97,7 +97,7 @@ assert.match(app, /fmtDate\(brand\.released\)/);
 // Backup warnings: legacy sections and expired recycle entries.
 assert.match(app, /legacySections/);
 assert.match(app, /expiredRecycle/);
-assert.match(management, /expiredWarning/);
+assert.doesNotMatch(management, /expiredWarning|可在30天内恢复/);
 
 // US dates everywhere display-facing; no locale-dependent short dates left.
 assert.doesNotMatch(app + management, /toLocaleString\(language\)|dateStyle: ?"short"/);
