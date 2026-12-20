@@ -1665,9 +1665,11 @@ function employeePurgeButton(id,name) {
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
-    const confirmation=await askInput(uiText("请输入要删除的员工原登录账号"),"","text",{cancelLabel:uiText("取消删除"),confirmLabel:uiText("永久删除"),variant:"danger"});
-    if(!confirmation) return;
-    check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation}));
+    const field=createInput({type:"text"});
+    const phrase=uiText("永久删除");
+    field.setAttribute("aria-label",phrase);
+    if(!await confirmDialog(uiText("确认"),name+"\n"+uiText("请输入确认文字：")+phrase,{fields:[field],cancelLabel:uiText("取消删除"),confirmLabel:phrase,variant:"danger",validate:()=>field.value.trim()===phrase||uiText("确认文字不正确，请重新输入。")}))return;
+    check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation:"永久删除"}));
     await loadAdmin(true);
     msg(uiText("员工及个人数据已删除"));
   },"danger");
@@ -1855,7 +1857,15 @@ async function loadEmployeeManagementContent(){
     if(!grantsByUser.has(grant.recipient))grantsByUser.set(grant.recipient,new Set());
     grantsByUser.get(grant.recipient).add(grant.capability);
   }
-  const users=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
+  const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
+  const users=employees.filter(u=>!u.retired_at);
+  const retired=employees.filter(u=>u.retired_at);
+  const retiredPanel=retired.length?createFoldCard(uiText("已删除账号")+" ("+retired.length+")"):null;
+  if(retiredPanel)for(const u of retired){
+    const card=employeeCard(u.display_name);
+    card.append(node("small",uiText("账号已删除 · 历史记录保留")),createActionRow(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name)));
+    retiredPanel.append(card);
+  }
   $("users").replaceChildren();
   let visibleCount=0;
   function showNextEmployees() {
@@ -1863,7 +1873,6 @@ async function loadEmployeeManagementContent(){
     visibleCount=Math.min(start+50,users.length);
     for (const u of users.slice(start,visibleCount)) {
       const a = employeeCard(u.display_name);
-      if(u.retired_at){a.append(node("small",uiText("账号已删除 · 历史记录保留")));if(me.is_admin&&!u.is_admin&&u.id!==me.id)employeeDetails(a).append(createActionRow(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name)));$("users").append(a);continue;}
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
@@ -2024,6 +2033,7 @@ async function loadEmployeeManagementContent(){
       const more=action(uiText("显示更多员工"),()=>{more.remove();showNextEmployees();});
       $("users").append(more);
     }
+    if(retiredPanel)$("users").append(retiredPanel);
   }
   showNextEmployees();
 }
