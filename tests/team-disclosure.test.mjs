@@ -110,7 +110,10 @@ result=await scenario(["can_assign_tasks"]);
 assert.deepEqual(result.items.map(item=>item.key),["assign","sent"],"Assign-only keeps 催办 and 催办记录");
 
 result=await scenario(["can_purge_reports"]);
-assert.deepEqual(result.items.map(item=>item.key),["purgePanel","planPurgePanel"],"Purge-only keeps permanent-delete panels");
+assert.deepEqual(result.items.map(item=>item.key),[],"Legacy purge grant must not expose recycle panels");
+
+result=await scenario(["can_restore_reports","can_publish_arrangements","can_publish_notices"]);
+assert.deepEqual(result.items.map(item=>item.key),[],"Non-admin must not see any recycle panels");
 
 result=await scenario(
  ["can_approve_reports","can_assign_tasks","can_restore_reports","can_read_logs","can_manage_reports","can_purge_reports","can_publish_arrangements","can_publish_notices"],
