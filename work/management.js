@@ -347,6 +347,7 @@ export function createReportManagement({
         })));
     }
     async function purge(rows, all = false) {
+      if (!profile().is_admin) return;
       if (
         !rows.length ||
         !(await confirmation(
@@ -366,6 +367,7 @@ export function createReportManagement({
       else await purgePanel();
     }
     async function purgePanel() {
+      if (!profile().is_admin) return;
       const body = section(cfg.purgeTitle());
       const makeQuery = cfg.purgeQuery;
       const rows = await fetchPage(makeQuery, 0);
@@ -377,6 +379,7 @@ export function createReportManagement({
       fill(body, selection.controls, selection.list, more);
     }
     async function recycle() {
+      if (!profile().is_admin) return;
       const body = section(cfg.recycleTitle());
       await readEmployees();
       const makeQuery = cfg.recycleQuery;
