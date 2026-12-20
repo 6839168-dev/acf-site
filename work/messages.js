@@ -910,7 +910,6 @@ export const messages = {
   "请直接提交计划": ["Submit the plan directly.", "Envíe el plan directamente."],
   "请选择同一周期的草稿": ["Select drafts from the same period.", "Seleccione borradores del mismo período."],
   "请选择员工和有效日期范围": ["Select an employee and a valid date range.", "Seleccione un empleado y un intervalo de fechas válido."],
-  "账号已修改，但旧登录会话撤销失败，请重试同一操作": ["Account updated, but revoking old sessions failed. Retry the same operation.", "La cuenta se actualizó, pero no se pudieron revocar las sesiones anteriores. Reintente la misma operación."],
   "员工账号必须使用内部认证地址": ["Employee accounts must use the internal authentication address.", "Las cuentas de empleados deben usar la dirección interna de autenticación."],
   "总管理员不能加入员工上下级关系": ["The system owner cannot join employee reporting lines.", "El administrador principal no puede formar parte de las relaciones jerárquicas de empleados."],
   "该账号已存在": ["This account already exists.", "Esta cuenta ya existe."],
