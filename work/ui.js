@@ -59,6 +59,12 @@ export function styleButton(button, variant = "secondary") {
   button.dataset.variant = variant;
   return button;
 }
+export function styleDraftSave(button){
+  styleButton(button,"primary");
+  button.classList.add("draftPrimary");
+  button.textContent=uiText("保存草稿");
+  return button;
+}
 export function createAction(label, handler, safe, variant = "secondary") {
   const button = styleButton(document.createElement("button"), variant);
   button.type = "button";
