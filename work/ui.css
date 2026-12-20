@@ -190,3 +190,5 @@ button[data-variant].clearAction { display:block; width:fit-content; min-height:
 .uiCountsTable { width:100%; font-size:.85rem; }
 
 .uiDialogActions { position:sticky; bottom:-16px; background:#fff; padding:12px 0 4px; }
+
+.draftPrimary { width: 100%; }

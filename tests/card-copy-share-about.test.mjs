@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 const read = name => readFile(new URL("../" + name, import.meta.url), "utf8");
 const [app, ui, uiCss, management, exportSource, messagesSource] = await Promise.all(
   ["work/app.js", "work/ui.js", "work/ui.css", "work/management.js",
-   "work/export.js", "work/messages.js"].map(read));
+   "work/export.js", "work/messages.js"].map(async p=>p==="work/app.js"?(await read(p))+"\n"+(await read("work/publications.js")):read(p)));
 const {messages} = await import(
   "data:text/javascript;base64," + Buffer.from(messagesSource).toString("base64"));
 

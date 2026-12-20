@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
-const app = await readFile(new URL("../work/app.js", import.meta.url), "utf8");
+const publications=await readFile(new URL("../work/publications.js",import.meta.url),"utf8");
+const app = publications+"\n"+await readFile(new URL("../work/app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../cloud-work.html", import.meta.url), "utf8");
 const messages = await readFile(new URL("../work/messages.js", import.meta.url), "utf8");
 const sql = await readFile(new URL("../supabase/design/arrangements-notices.sql", import.meta.url), "utf8");

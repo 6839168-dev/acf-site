@@ -5,7 +5,7 @@ import {grantGroups} from "../work/permissions.js";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 const [app, management, ui] = await Promise.all([
-  read("work/app.js"), read("work/management.js"), read("work/ui.js"),
+  Promise.all([read("work/app.js"),read("work/publications.js")]).then(parts=>parts.join("\n")), read("work/management.js"), read("work/ui.js"),
 ]);
 
 // 1. my_plan_versions is paginated server-side: the personal list pages
