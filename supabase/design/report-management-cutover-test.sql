@@ -1,5 +1,12 @@
 -- Run only on an empty, isolated test database. This test exercises system reset.
 begin;
+-- Production safeupdate rejects an UPDATE without a WHERE clause.
+do $ begin
+ if pg_get_functiondef('acf_private.reset_report_system(uuid,text)'::regprocedure)
+    !~* 'update\s+acf_private\.report_system_state\s+set\s+generation\s*=\s*gen_random_uuid\(\)\s+where\s+singleton' then
+  raise exception 'missing singleton scope on reset generation update';
+ end if;
+end $;
 do $$begin
  if exists(select from public.profiles) or exists(select from auth.users) then
    raise exception '系统重置测试仅允许在无账号的隔离数据库运行';
