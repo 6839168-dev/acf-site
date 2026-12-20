@@ -155,10 +155,6 @@ export function createReportManagement({
   }
   const name = (row) =>
     employees.get(row.user_id) || row.employee_name || uiText("员工");
-  const expiredWarning = (rows) => {
-    const expired = rows.filter((row) => Date.parse(row.deleted_at) <= Date.now() - 30 * 86400000).length;
-    return expired ? "\n" + uiText("其中 ") + expired + uiText(" 条已超过30天保留期，恢复后可能被下一次定时清理永久删除。") : "";
-  };
   // Reports and plans run the same management flow (list, delete,
   // recycle, restore/reconcile, purge); only the RPCs, date fields,
   // summary wording and card rendering differ, so one parameterized
@@ -191,7 +187,7 @@ export function createReportManagement({
       if (
         !(await confirmation(
           scope ? uiText("清空当前筛选范围") : uiText("移入回收站"),
-          summary(selected) + uiText(" 可在30天内恢复。"),
+          summary(selected) + uiText("已移入回收站"),
           { reason, label: uiText("确认删除"), variant:"danger-confirm" },
         ))
       )
@@ -302,7 +298,7 @@ export function createReportManagement({
       await refresh();
     }
     async function restore(rows) {
-      if (!(await confirmation(uiText("恢复所选记录"), summary(rows) + expiredWarning(rows), {label:uiText("恢复所选")}))) return;
+      if (!(await confirmation(uiText("恢复所选记录"), summary(rows), {label:uiText("恢复所选")}))) return;
       check(
         await db.rpc(cfg.restoreRpc, {
           targets: rows.map((row) => ({ id: row.id })),
