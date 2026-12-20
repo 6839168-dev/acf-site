@@ -17,9 +17,9 @@ assert.equal(hasCapability(admin,[],"can_view_team_reports"),true);
 assert.equal(hasAnyCapability(employee,["can_export_reports"],teamPermissions),true);
 assert.equal(hasAnyCapability(employee,["can_clean_test_data"],administrationPermissions),false);
 assert.equal(hasAnyCapability(employee,["can_retire_accounts"],administrationPermissions),false);
-// Ten merged groups, leaders hold the first five, partial grant shows checked.
-assert.equal(grantGroups.length,10);
-assert.deepEqual(grantGroups.map(g=>Boolean(g.leaderFixed)),[true,true,true,true,true,false,false,false,false,false]);
+// Nine merged groups, leaders hold the first five, partial grant shows checked.
+assert.equal(grantGroups.length,9);
+assert.deepEqual(grantGroups.map(g=>Boolean(g.leaderFixed)),[true,true,true,true,true,false,false,false,false]);
 assert.equal(grantGroupChecked(["can_read_logs"],grantGroups[0]),true);
 assert.equal(grantGroupChecked([],grantGroups[0]),false);
 console.log("Permission helper regression passed");
