@@ -8,18 +8,18 @@ const {messages}=await import("data:text/javascript;base64,"+Buffer.from(message
 const {grantGroups,grantGroupChecked,teamPermissions,administrationPermissions}=
  await import("data:text/javascript;base64,"+Buffer.from(permissionsSource).toString("base64"));
 
-// Ten merged groups in basic-to-high-risk order; leaders hold the first five.
+// Nine merged groups in basic-to-high-risk order; leaders hold the first five.
 assert.deepEqual(grantGroups.map(g=>g.id),[
  "team_view_export","report_review","publish","employee_account","employee_status",
- "create_employee","catalog","deadline","report_delete_restore","purge_recycle"]);
+ "create_employee","catalog","deadline","report_delete_restore"]);
 assert.deepEqual(grantGroups.map(g=>Boolean(g.leaderFixed)),
- [true,true,true,true,true,false,false,false,false,false]);
+ [true,true,true,true,true,false,false,false,false]);
 assert.deepEqual(grantGroups.filter(g=>g.identity).map(g=>g.id),
  ["employee_account","employee_status"]);
 const capabilities=grantGroups.flatMap(g=>g.capabilities);
-assert.equal(capabilities.length,17);
-assert.equal(new Set(capabilities).size,17,"group capabilities must not overlap");
-for(const adminOnly of ["can_clean_test_data","can_retire_accounts"]){
+assert.equal(capabilities.length,15);
+assert.equal(new Set(capabilities).size,15,"group capabilities must not overlap");
+for(const adminOnly of ["can_clean_test_data","can_retire_accounts","can_purge_reports","can_restore_reports"]){
  assert.ok(!capabilities.includes(adminOnly),adminOnly+" must not be grantable");
  assert.ok(!administrationPermissions.includes(adminOnly),adminOnly+" must not open the admin tab");
 }
@@ -35,10 +35,11 @@ for(const group of grantGroups){
  assert.ok(Array.isArray(value)&&value.length===2,"Missing translation: "+group.label);
 }
 // SQL group packaging matches the UI definition exactly.
+const recycleMigration=await read("supabase/migrations/20261220132738_remove_recycle_grant_groups.sql");
 for(const group of grantGroups){
  const expected="when '"+group.id+"' then array["+
   group.capabilities.map(c=>"'"+c+"'").join(",")+"]";
- assert.ok(migration.includes(expected),"SQL group mismatch: "+group.id);
+ assert.ok(recycleMigration.includes(expected),"SQL group mismatch: "+group.id);
 }
 // Atomic card save + group grant RPCs; no per-capability grant loop remains.
 assert.match(app,/db\.rpc\("save_employee_permissions",\{/);
