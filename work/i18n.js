@@ -18,11 +18,11 @@ export function rememberLanguage(value){
 // history label vs the Publish button); without a matching context entry
 // the default entry applies. Dynamic values join fragment keys, e.g.
 // uiText("共","count")+days+uiText("天").
-export function uiText(source,context){
-  if(language==="zh-CN") return source;
+export function uiText(source,context,locale=language){
+  if(locale==="zh-CN") return source;
   const entry=context&&Object.hasOwn(messages,source+"|"+context)
     ? messages[source+"|"+context] : messages[source];
-  return entry?entry[language==="en"?0:1]:source;
+  return entry?entry[locale==="en"?0:1]:source;
 }
 const translatedErrors=new Set(Object.values(messages).flat());
 export function errorText(message){
