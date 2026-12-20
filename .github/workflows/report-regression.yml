@@ -90,7 +90,7 @@ jobs:
         # supabase start applies old + new migrations automatically.
         run: |
           mkdir -p /tmp/acf-new-migrations
-          for f in supabase/migrations/20261217*.sql supabase/migrations/20261218*.sql; do
+          for f in supabase/migrations/20261217*.sql supabase/migrations/20261218*.sql supabase/migrations/20261219*.sql; do
             if [ -e "$f" ]; then mv "$f" /tmp/acf-new-migrations/; fi
           done
           ls /tmp/acf-new-migrations
@@ -133,6 +133,9 @@ jobs:
       - name: Apply migration batch 6 (leader logs, locked grants, log narrowing, session revocation and audit, plan pagination, administrator report guard, daily operation logs, publication kind filter)
         run: |
           psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/design/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/design/plan-pagination-test.sql -f /tmp/acf-new-migrations/20261218050000_admin_report_delete_guard.sql -f supabase/design/admin-report-guard-test.sql -f /tmp/acf-new-migrations/20261218060000_daily_operation_logs.sql -f supabase/design/daily-operation-logs-test.sql -f /tmp/acf-new-migrations/20261218070000_fix_publication_kind_filter.sql -f supabase/design/publication-kind-filter-test.sql
+
+      - name: Verify publication retries and independent same-title notices
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219010000_publication_save_receipts.sql -f supabase/design/publication-retry-test.sql
 
       - name: Restore migration files for fresh-start verification
         run: |
