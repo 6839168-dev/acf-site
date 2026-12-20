@@ -32,8 +32,7 @@ export const grantGroups = Object.freeze([
   {id:"create_employee",label:"创建团队员工",capabilities:["can_create_employees"]},
   {id:"catalog",label:"维护全厂基础资料",capabilities:["can_edit_catalog"]},
   {id:"deadline",label:"设置全厂提交期限",capabilities:["can_set_deadline"]},
-  {id:"report_delete_restore",label:"删除及恢复报表",capabilities:["can_manage_reports","can_restore_reports"]},
-  {id:"purge_recycle",label:"永久删除回收记录",capabilities:["can_purge_reports"]},
+  {id:"report_delete_restore",label:"删除报表",capabilities:["can_manage_reports"]},
 ].map(group=>Object.freeze({...group,capabilities:Object.freeze(group.capabilities)})));
 export const grantGroupByCapability = Object.freeze(Object.fromEntries(
   grantGroups.flatMap(group=>group.capabilities.map(capability=>[capability,group]))));
