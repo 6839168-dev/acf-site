@@ -1,7 +1,7 @@
 import {uiText} from "./i18n.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
 import {numberedItems} from "./app-helpers.js";
-import {node,createDialog,createCheckboxList,createDateRange,createField,createTextarea,createItemListEditor,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
+import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,createItemListEditor,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,planRecordItem,planItemCount,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
 // Stage 04: work arrangements and notices share one publishing module.
@@ -242,8 +242,7 @@ async function refreshPublications(kind){
   recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
   card.append(recipients);
   card.append(publicationItems(kind,draft.items));
-  const draftActions=[
-   action(uiText("修改"),async()=>{
+  const draftActions=createDraftActions(action,async()=>{
     const editor=publicationEditor(kind,{candidates,initial:{...draft,recipients:draft.recipients},
      extraRecipients:draft.recipients.filter(id=>!names.has(id))
       .map(id=>({employee_id:id,display_name:uiText("已停用账号"),role:"employee",active:false}))});
@@ -258,13 +257,11 @@ async function refreshPublications(kind){
     check(await db.rpc("update_publication_draft",
      {draft_id:draft.id,expected_token:draft.change_token,payload,recipients}));
     await refreshPublications(kind);
-   }),
-   action(uiText("删除"),async()=>{
+   },async()=>{
     if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
     check(await db.rpc("delete_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     await refreshPublications(kind);
-   },"danger"),
-  ];
+   });
   const publishLabel=uiText(kind==="notice"?"发布通知":"发布工作安排");
   const publish=action(publishLabel,async()=>{
     if(!draft.recipients.length){msg(uiText("请选择接收人"));return;}
@@ -274,7 +271,7 @@ async function refreshPublications(kind){
     await refreshPublications(kind);await pending();
    },"primary");
   publish.classList.add("draftPrimary");
-  card.append(createActionRow(draftActions),createActionRow(publish));
+  card.append(draftActions,createActionRow(publish));
   copyCard(card,publicationExportText(kind,
    {...draft,publisher_name:currentUser().display_name},
    draft.recipients.map(id=>names.get(id)||uiText("已停用账号"))));
