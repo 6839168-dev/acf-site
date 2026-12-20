@@ -558,7 +558,7 @@ function recipientPicker(candidates,selected=null,extra=[]){
 }
 // Shared editor for drafts and formal publications of both kinds.
 function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],submitLabel=null,onSubmit=null,onDirty=null}={}){
- const form=node("div");form.className="requestForm";
+ const form=node("div");form.className="requestForm publicationEditor";
  let start=null,end=null,title=null,days=null;
  if(kind==="arrangement"){
   const range=initial.period_start?{start:initial.period_start,end:initial.period_end}:defaultWorkPlanRange(today());
@@ -624,7 +624,8 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
    recipients:picker.values()});
  }
  const initialRecipients=picker.values();
- return {root:form,read,snapshot,get fields(){return itemEditor.entries.map(e=>e.data.field);},
+ let baseline=snapshot();
+ return {root:form,read,snapshot,isDirty:()=>baseline!==snapshot(),get fields(){return itemEditor.entries.map(e=>e.data.field);},
   clearItems(){
    while(itemEditor.entries.length>1)itemEditor.remove(itemEditor.entries[itemEditor.entries.length-1]);
    itemEditor.entries.forEach(e=>e.data.field.value="");
@@ -632,6 +633,7 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
    if(start&&end){const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
     start.dispatchEvent(new Event("input",{bubbles:true}));}
    picker.checks.forEach(c=>{c.checked=initialRecipients.includes(c.value);c.dispatchEvent(new Event("change",{bubbles:true}));});
+   baseline=snapshot();
   }};
 }
 function publicationExportText(kind,row,recipientNames=null){
@@ -900,7 +902,7 @@ for(const kind of Object.keys(publicationKinds)){
  });
 }
 function publicationDirty(){
- return Object.values(publicationState).some(s=>s.dirty);
+ return Object.values(publicationState).some(s=>s.editor?.isDirty());
 }
 async function openPublication(kind,id,version){
  const config=publicationKinds[kind];
@@ -1147,7 +1149,7 @@ document.addEventListener("click",async event=>{
   finally { settingsNavigationPending=false; }
 },true);
 window.addEventListener("beforeunload",event=>{
-  if(!hasUnsavedSettings()&&!planContent.value.trim()&&!planSave.disabled&&!publicationDirty()) return;
+  if(languageReload || (!hasUnsavedSettings()&&!planContent.value.trim()&&!planSave.disabled&&!publicationDirty())) return;
   event.preventDefault();
   event.returnValue="";
 });
@@ -4085,14 +4087,15 @@ async function startupOnce(){
 }
 startup();
 
+let languageReload=false;
 let hasTypedInput = false;
 document.addEventListener("input", event => {
-  if (me && event.target.closest("#workForm, .requestForm, #newEmployee") && event.target.matches("input, textarea, select")) hasTypedInput = true;
+  if (me && !event.target.closest(".publicationEditor") && event.target.closest("#workForm, .requestForm, #newEmployee") && event.target.matches("input, textarea, select")) hasTypedInput = true;
 });
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
   if(planSave.disabled||ownerEmailBusy){picker.value=language;return;}
-  if ((hasTypedInput||planContent.value.trim()||ownerEmailFields.some(f=>f.value)) && !await askConfirm(uiText("切换语言会刷新页面，未保存的输入将丢失。继续吗？"),{cancelLabel:uiText("不切换"),confirmLabel:uiText("切换语言"),variant:"danger"})) {
+  if ((hasTypedInput||planContent.value.trim()||publicationDirty()||hasUnsavedSettings()) && !await askConfirm(uiText("切换语言后，尚未保存的内容将丢失。")+"\n"+uiText("切换语言后，尚未保存的内容将丢失。",undefined,picker.value),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃并切换"),variant:"danger"})) {
     picker.value=language;
     return;
   }
@@ -4104,6 +4107,7 @@ $("interfaceLanguage").onchange=safe(async()=>{
       if (tab) sessionStorage.setItem("acf.languageReturnTab",tab);
     }
     rememberLanguage(picker.value);
+    languageReload=true;
     planContent.value="";planSaveAttempt=null;
     location.reload();
   } catch(e){picker.value=language;throw e;}
