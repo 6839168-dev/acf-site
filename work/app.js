@@ -1665,7 +1665,7 @@ function employeePurgeButton(id,name) {
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
-    const field=createInput({type:"text"});
+    const field=createInput("text");
     const phrase=uiText("永久删除");
     field.setAttribute("aria-label",phrase);
     if(!await confirmDialog(uiText("确认"),name+"\n"+uiText("请输入确认文字：")+phrase,{fields:[field],cancelLabel:uiText("取消删除"),confirmLabel:phrase,variant:"danger",validate:()=>field.value.trim()===phrase||uiText("确认文字不正确，请重新输入。")}))return;
