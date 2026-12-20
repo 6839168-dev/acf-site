@@ -2992,73 +2992,6 @@ async function sentTasks(business="work") {
   }
 }
 
-let delegationSeq=0;
-async function editDelegations(destination) {
-  const panel=destination instanceof HTMLElement?destination:$("workflowPanel");
-  if(!me.is_admin) return;
-  const seq=++delegationSeq,owner=me.id,actionAtOpen=activeRecordAction;
-  const current=()=>seq===delegationSeq&&me?.id===owner
-    &&(panel!==$("workflowPanel")||activeRecordAction===actionAtOpen);
-  showLoading(panel,uiText("加载中…"));
-  const people=(await allById(()=>db.from("profiles").select("*"),"id")).filter(p=>p.active&&!p.is_admin&&p.id!==me.id&&!p.retired_at);
-  if(!current())return;
-  const byId=new Map(people.map(p=>[p.id,p]));
-  const names=new Map(people.map(p=>[p.id,p.display_name]));
-  panel.replaceChildren();
-  function field(label,choices,placeholder){
-    const select=createSelect(null,[[ "",placeholder],...choices],{ariaOnly:true});
-    panel.append(createField(label,select));return select;
-  }
-  const recipient=field(uiText("获得权限的员工"),names,uiText("请选择员工"));
-  const permission=field(uiText("授权事项"),grantGroups.map(group=>[group.id,uiText(group.label)]),uiText("请选择授权事项"));
-  // Same locking as the employee card: leader-fixed groups cannot be
-  // re-granted to a leader, identity groups cannot go to ordinary
-  // employees, and administrator-only capabilities are not offered at all.
-  const syncGrantOptions=()=>{
-    const person=byId.get(recipient.value);
-    for(const option of permission.options){
-      const group=grantGroups.find(g=>g.id===option.value);
-      if(!group) continue;
-      const fixed=person?.is_leader&&group.leaderFixed;
-      const identityOnly=person&&!person.is_leader&&group.identity;
-      option.disabled=!person||Boolean(fixed||identityOnly);
-      option.textContent=uiText(group.label)+(fixed?"（"+uiText("领导自带")+"）":identityOnly?"（"+uiText("仅领导")+"）":"");
-    }
-    if(permission.selectedOptions[0]?.disabled) permission.value="";
-  };
-  const grantButton=action(uiText("授予权限"),async()=>{
-    if(!recipient.value||!permission.value)return;
-    check(await db.rpc("set_operation_grant_group",{recipient:recipient.value,grant_group:permission.value,enabled:true}));
-    await editDelegations(panel);msg(uiText("权限已保存"));
-  });
-  const syncGrantButton=()=>{grantButton.disabled=!recipient.value||!permission.value;};
-  recipient.addEventListener("change",()=>{syncGrantOptions();syncGrantButton();});
-  permission.addEventListener("change",syncGrantButton);
-  syncGrantOptions();syncGrantButton();
-  panel.append(createActionRow(grantButton));
-  const grants=check(await db.rpc("list_operation_grants"));
-  if(!current())return;
-  // Group rows by recipient and merged group; legacy administrator-only
-  // rows stay visible individually so they can be revoked here.
-  const grouped=new Map();
-  for(const grant of grants){
-    const group=grantGroupByCapability[grant.capability];
-    const key=grant.recipient+"|"+(group?group.id:grant.capability);
-    if(!grouped.has(key))grouped.set(key,{recipient:grant.recipient,display_name:grant.display_name,group,capability:grant.capability});
-  }
-  for(const entry of grouped.values()){
-    const line=node("div");line.className="uiRow";
-    const grantActions=node("div");grantActions.className="uiActions uiActions--inline";
-    const label=entry.group?uiText(entry.group.label):(reportLabels[entry.capability]||entry.capability);
-    line.append(node("span",[names.get(entry.recipient)||entry.display_name,label].join(" · ")),grantActions);
-    grantActions.append(action(uiText("收回"),async()=>{
-      if(entry.group) check(await db.rpc("set_operation_grant_group",{recipient:entry.recipient,grant_group:entry.group.id,enabled:false}));
-      else check(await db.rpc("set_operation_grant",{recipient:entry.recipient,capability:entry.capability,enabled:false}));
-      await editDelegations(panel);msg(uiText("权限已保存"));
-    }));
-    panel.append(line);
-  }
-}
 async function assignTasks(business="work") {
   if(!me||!teamPermission("can_assign_tasks"))return;
   showLoading($("workflowPanel"),uiText("加载中…"));
@@ -3246,7 +3179,6 @@ async function showRecordActions() {
   if (teamPermission("can_assign_tasks")) recordActionItems.push(
     {key:"assign",title:uiText("报表催办"),handler:assignTasks},
     {key:"sent",title:uiText("催办记录"),handler:sentTasks});
-  if (me.is_admin) recordActionItems.push({key:"delegations",title:uiText("授权员工"),handler:editDelegations});
   if (teamPermission("can_restore_reports")) recordActionItems.push(
     {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
     {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")});
