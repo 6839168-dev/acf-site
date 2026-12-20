@@ -292,9 +292,8 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
   assert.equal(calls.filter(c=>c[0]==="delete_work_reports").at(-1)[1].scope_action,
     "scope");
 
-  // Non-admin with purge permission: purge panels open directly, the
-  // own row is excluded from list queries, and purging returns to the
-  // purge panel instead of the recycle bin.
+  // Non-admin with legacy purge permission: recycle panels are blocked, the
+  // own row is excluded from list queries.
   const leader=createReportManagement({
     db,profile:()=>({id:"u9",is_admin:false}),teamPermission:()=>true,
     check:r=>{if(r.error)throw Error(r.error.message);return r.data;},
@@ -310,18 +309,12 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
   assert.ok(calls.filter(c=>c[0]==="manageable_work_reports").at(-1)[5]
     .some(([m,col,val])=>m==="neq"&&col==="user_id"&&val==="u9"),
     "non-admin list excludes own rows");
+  const before=calls.length;
   await leader.purgePanel();
-  const purgeFetches=()=>calls.filter(
-    c=>c[0]==="purgeable_recycle_entries"&&c[2]==="range").length;
-  const before=purgeFetches();
-  const box=walk(panel).find(el=>el.tagName==="INPUT"&&el.type==="checkbox"&&
-    el.getAttribute("aria-label")?.startsWith("选择 "));
-  box.checked=true;for(const fn of box.listeners?.change||[])fn();
-  pending=buttons("永久删除所选")[0].onclick();
-  await confirm();
-  await pending;
-  assert.equal(purgeFetches(),before+1,
-    "non-admin purge returns to the purge panel");
+  await leader.recycle();
+  await leader.planPurgePanel();
+  await leader.planRecycle();
+  assert.equal(calls.length,before,"Non-admin cannot load any recycle panel");
   assert.ok(changed>=5,"onChanged after each mutation");
 }
 console.log("Segmented mount, no inner toolbar,, repeat-select, loading clear, report/plan flows and batch guards passed");
