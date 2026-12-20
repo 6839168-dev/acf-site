@@ -5,7 +5,7 @@ const owner=process.env.ACF_TEST_OWNER_ID;
 async function request(path,method,body,key,token=key){
  const response=await fetch(origin+path,{method,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
  if(!response.ok)throw Error(method+" "+path+" failed ("+response.status+")");
- return response.json();
+ return response.status===204 ? null : response.json();
 }
 const initial="Test-Transaction-2026!",next="Changed-Transaction-2026!";
 const account="credential-check-"+crypto.randomUUID();
@@ -28,3 +28,34 @@ await update({email:newEmail,email_confirm:true,app_metadata:{acf_change_id:awai
 await assert.rejects(refresh(session.refresh_token));
 assert.equal((await login(newEmail,next)).user.id,user.id);
 console.log("Real local Auth credential transaction passed for password and login rename");
+
+const rpc=(name,body,token=admin.access_token)=>request("/rest/v1/rpc/"+name,"POST",body,anon,token);
+const profile=async()=> (await request("/rest/v1/profiles?id=eq."+user.id+"&select=id,active,retired_at","GET",undefined,anon,admin.access_token))[0];
+const beforeRetire=await login(newEmail,next);
+await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"});
+assert.equal((await profile()).active,false);
+assert.ok((await profile()).retired_at);
+await assert.rejects(login(newEmail,next));
+await assert.rejects(refresh(beforeRetire.refresh_token));
+const recycled=(await rpc("employee_recycle_entries",{})).find(row=>row.employee_id===user.id);
+assert.equal(recycled.can_restore,true);
+assert.equal(recycled.login_account,renamed);
+await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},beforeRetire.access_token));
+await rpc("restore_recycled_employee",{employee:user.id});
+assert.equal((await profile()).active,false);
+assert.equal((await profile()).retired_at,null);
+assert.equal((await rpc("employee_recycle_entries",{})).some(row=>row.employee_id===user.id),false);
+await rpc("set_managed_employee_status",{employee:user.id,expected:false,enabled:true});
+const staleCapabilities=await rpc("my_report_capabilities",{},beforeRetire.access_token).catch(()=>[]);
+assert.deepEqual(staleCapabilities,[]);
+const restored=await login(newEmail,next);
+assert.equal(restored.user.id,user.id);
+assert.ok((await rpc("my_report_capabilities",{},restored.access_token)).includes("can_write"));
+await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},restored.access_token));
+await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"});
+const preview=await rpc("employee_removal_preview",{employee:user.id});
+await rpc("permanently_remove_employee",{employee:user.id,expected:preview,confirmation:"永久删除"});
+assert.equal(await profile(),undefined);
+await assert.rejects(login(newEmail,next));
+await assert.rejects(rpc("restore_recycled_employee",{employee:user.id}));
+console.log("Real local Auth recoverable retirement, inactive restore, stale-session rejection and permanent purge passed");
