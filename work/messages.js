@@ -541,8 +541,6 @@ export const messages = {
   "清空当前筛选范围": ["Clear current selection", "Vaciar selección actual"],
   "移入回收站": ["Move to recycle bin", "Mover a la papelera"],
   "确认删除": ["Confirm deletion", "Confirmar eliminación"],
-  "计划永久删除": ["Permanently delete plans", "Eliminar planes definitivamente"],
-  "报表永久删除": ["Permanently delete reports", "Eliminar reportes definitivamente"],
   "已移入回收站": ["Moved to recycle bin.", "Se movió a la papelera."],
   "取消全选": ["Clear selection", "Desmarcar selección"],
   "选择 ": ["Select ", "Seleccionar "],
