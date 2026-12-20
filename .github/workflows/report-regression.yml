@@ -198,6 +198,7 @@ jobs:
             if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
             sleep 2
           done
+          node tests/employee-auth-transaction.test.mjs
           if ! node tests/owner-email-auth.test.mjs; then
             tail -60 /tmp/acf-owner-edge.log
             exit 1
