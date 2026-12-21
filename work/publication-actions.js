@@ -4,7 +4,7 @@ export function createPublicationAction(current){
  return async (mutate,refresh)=>{
   if(busy||done||!current())return;
   busy=true;
-  try{await mutate();done=true;if(current())await refresh();}
+  try{if(await mutate()===false)return;done=true;if(current())await refresh();}
   finally{busy=false;}
  };
 }

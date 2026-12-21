@@ -245,7 +245,9 @@ async function refreshPublications(kind){
   recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
   card.append(recipients);
   card.append(publicationItems(kind,draft.items));
-  const draftActions=createDraftActions(action,async()=>{
+  const current=()=>currentUser()?.id===owner&&card.isConnected&&teamPermission(publicationKinds[kind].capability);
+  const exclusive=createPublicationAction(current);
+  const draftActions=createDraftActions(action,()=>exclusive(async()=>{
     const editor=publicationEditor(kind,{candidates,initial:{...draft,recipients:draft.recipients},
      extraRecipients:draft.recipients.filter(id=>!names.has(id))
       .map(id=>({employee_id:id,display_name:uiText("已停用账号"),role:"employee",active:false}))});
@@ -255,24 +257,23 @@ async function refreshPublications(kind){
       validate:()=>{try{editor.read();return true;}catch(e){return translateError(e.message);}},
       canClose:()=>editor.snapshot()===initial
        ||askDiscard()});
-    if(!ok)return;
+    if(!ok||!current())return false;
     const {payload,recipients}=editor.read();
     check(await db.rpc("update_publication_draft",
      {draft_id:draft.id,expected_token:draft.change_token,payload,recipients}));
-    await refreshPublications(kind);
-   },async()=>{
-    if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
+    },()=>refreshPublications(kind)),()=>exclusive(async()=>{
+    if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"})||!current())return false;
     check(await db.rpc("delete_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
-    await refreshPublications(kind);
-   });
+    },()=>refreshPublications(kind)));
   const publishLabel=uiText(kind==="notice"?"发布通知":"发布工作安排");
-  const publish=action(publishLabel,async()=>{
-    if(!draft.recipients.length){msg(uiText("请选择接收人"));return;}
-    if(!await askConfirm(uiText("将「{title}」发布给 {n} 位接收人？").replace("{n}",draft.recipients.length).replace("{title}",()=>publicationSummary(kind,draft)),{cancelLabel:uiText("暂不发布"),confirmLabel:publishLabel}))return;
+  const publish=action(publishLabel,()=>exclusive(async()=>{
+    if(!draft.recipients.length){msg(uiText("请选择接收人"));return false;}
+    if(!await askConfirm(uiText("将「{title}」发布给 {n} 位接收人？").replace("{n}",draft.recipients.length).replace("{title}",()=>publicationSummary(kind,draft)),{cancelLabel:uiText("暂不发布"),confirmLabel:publishLabel})||!current())return false;
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
+    },async()=>{
     msg(uiText("已发布"));
     await refreshPublications(kind);await pending();
-   },"primary");
+   }),"primary");
   publish.classList.add("draftPrimary");
   card.append(draftActions,createActionRow(publish));
   copyCard(card,publicationExportText(kind,
