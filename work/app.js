@@ -1600,7 +1600,8 @@ async function runPlanExport(isTeam, share) {
   }
 }
 function renderCatalog() {
-  const panel=$("catalogPanel");
+  const panel=$("catalogPanel"),owner=me.id;
+  const current=()=>settingsCurrent(owner,()=>teamPermission("can_edit_catalog"))&&!$("admin").hidden;
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
   panel.replaceChildren();
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
@@ -1613,16 +1614,22 @@ function renderCatalog() {
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
     async function save(){
-      settings=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
+      if(!current()||!group.isConnected)return;
+      const saved=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
         choices:active,inactive:disabled}).single());
+      if(!current())return;
+      settings=saved;
       renderOptions();renderCatalog();
 
     }
     function controls(label,change,variant="secondary") {
       return action(label,async()=>{
+        if(settingsSaving||!current()||!group.isConnected)return;
+        settingsSaving=true;
         try {
           if(await change()!==false) await save();
-        } catch(e) {renderCatalog(); throw e;}
+        } catch(e) {if(current())renderCatalog(); throw e;}
+        finally{settingsSaving=false;}
       },variant);
     }
     for(const [enabled,values] of [[true,active],[false,disabled]]){
@@ -1646,6 +1653,9 @@ function renderCatalog() {
           }),step,label,other<0 || other>=values.length));
         }
         if (!enabled) buttons.append(action(uiText("检查并删除"), async()=>{
+          if(settingsSaving||!current()||!group.isConnected)return;
+          settingsSaving=true;
+          try{
           const args={kind:key,label:value};
           const count=check(await db.rpc("catalog_references",args));
           if (!count.text_only && Object.values(count).some(n=>n>0)) {
@@ -1654,8 +1664,10 @@ function renderCatalog() {
             return;
           }
           if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("移除"),variant:"danger"})) return;
+          if(!current()||!group.isConnected)return;
           check(await db.rpc("remove_inactive_catalog_value",args));
-          await loadAdmin();
+          }finally{settingsSaving=false;}
+          if(current())await loadAdmin();
         }, "danger"));
         buttons.append(controls(enabled?uiText("停用"):uiText("启用"),()=>{
           values.splice(index,1);(enabled?disabled:active).push(value);
@@ -3365,7 +3377,10 @@ const management = createReportManagement({
   },
   planRangeLabel,
   async reauthenticate(password, challenge, confirmation) {
-    const email = check(await db.auth.getUser()).user.email;
+    const owner=me?.id;
+    const user=check(await db.auth.getUser()).user;
+    if(!settingsCurrent(owner,()=>systemOwner)||user?.id!==owner)throw Error(uiText("登录账号已变化"));
+    const email=user.email;
     const verifier = createClient(projectUrl, publishableKey, {
       global: requestOptions,
       auth: {
@@ -3375,8 +3390,9 @@ const management = createReportManagement({
         detectSessionInUrl: false,
       },
     });
-    check(await verifier.auth.signInWithPassword({ email, password }));
+    const verified=check(await verifier.auth.signInWithPassword({ email, password }));
     try {
+      if(!settingsCurrent(owner,()=>systemOwner)||verified.user?.id!==owner)throw Error(uiText("登录账号已变化"));
       check(
         await verifier.rpc("reset_report_system", {
           challenge_id: challenge,
@@ -3401,7 +3417,9 @@ $("catalogCleanup").onclick=safe(async()=>{
   }
   $("cleanupForm").hidden=false;
 });
-$("cleanupForm").onsubmit=safe(async()=>{
+$("cleanupForm").onsubmit=settingsSubmit(async(e,owner)=>{
+  const current=()=>settingsCurrent(owner,()=>teamPermission("can_clean_test_data"))&&!$("admin").hidden;
+  if(!current())return;
   const select=$("cleanupEmployee");
   const args={employee:select.value,day:$("cleanupDay").value,field:$("cleanupKind").value,label:$("cleanupValue").value.trim()};
   const p=check(await db.rpc("preview_catalog_cleanup",args));
@@ -3410,7 +3428,7 @@ $("cleanupForm").onsubmit=safe(async()=>{
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
   if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
   const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
-  if(confirmation!==uiText("确认清理")) return;
+  if(confirmation!==uiText("确认清理")||!current()) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
 });
