@@ -222,3 +222,15 @@ assert.equal(merged.get("a").status.active,true);
 assert.equal(merged.get("a").account.login_account,"a");
 assert.equal(merged.get("b").status,undefined);
 await assert.rejects(collectScopedEmployees([["status","status"]],async()=>{throw Error("network");}),/network/);
+
+{
+ const {createOffsetPageLoader}=await import("../work/recycle.js");
+ let current=true;const offsets=[];
+ const load=createOffsetPageLoader({offset:50,current:()=>current,read:async offset=>{offsets.push(offset);return [1,2];}});
+ assert.deepEqual(await load(),{rows:[1,2],first:false});
+ assert.deepEqual(await load(),{rows:[1,2],first:false});
+ current=false;assert.equal(await load(),null);assert.deepEqual(offsets,[50,52]);
+ let resolve;current=true;
+ const pending=createOffsetPageLoader({current:()=>current,read:()=>new Promise(r=>resolve=r)});
+ const first=pending();current=false;resolve([1]);assert.equal(await first,null);
+}
