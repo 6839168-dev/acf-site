@@ -319,3 +319,14 @@ assert.match(app,/collectPlanPages\("my_plan_requests",\{status_filter:"pending"
 assert.match(app,/collectPlanPages\("my_unread_plan_results"\)/);
 assert.match(app,/db\.rpc\(rpc,\{\.\.\.args,page_size:100,page_offset:offset\}\)/);
 assert.match(app,/unreadPublications,pendingWork,pendingPlans\]\.find/);
+
+// Reminder callbacks from a previous account or refresh cannot execute.
+{
+ const {guardReminderAction}=await import("../work/reminder-actions.js");
+ let current=true,calls=0;
+ const run=guardReminderAction(()=>current,async value=>{calls++;return value;});
+ assert.equal(await run("ok"),"ok");
+ current=false;
+ assert.equal(await run("stale"),undefined);
+ assert.equal(calls,1);
+}
