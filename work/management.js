@@ -299,9 +299,7 @@ export function createReportManagement({
         field.onchange = () => refresh().catch((error) => { clearLoading(results, uiText("加载失败，请重试")); notify(errorText(error.message) ?? uiText("操作失败，请稍后重试或联系管理员。")); });
       await refresh();
     }
-    async function restore(rows) {
-      const owner=profile()?.id;
-      const current=()=>Boolean(owner&&profile()?.id===owner&&profile()?.is_admin);
+    async function restore(rows,current) {
       if(!current())return;
       if (!(await confirmation(uiText("恢复所选记录"), summary(rows), {label:uiText("恢复所选")}))) return;
       if(!current())return;
@@ -310,16 +308,25 @@ export function createReportManagement({
           targets: rows.map((row) => ({ id: row.id })),
         }),
       );
+      await refreshRecycleView(current,uiText("已恢复"));
+    }
+    async function refreshRecycleView(current,message){
       if(!current())return;
       await onChanged();
       if(!current())return;
-      notify(uiText("已恢复"));
+      if(message)notify(message);
       await recycle();
     }
-    async function reconcile(row, container) {
+    function recycleViewGuard(body){
+      const owner=profile()?.id;
+      return ()=>Boolean(owner&&profile()?.id===owner&&profile()?.is_admin&&body.isConnected);
+    }
+    async function reconcile(row, container, currentView, exclusive) {
+      if(!currentView())return;
       const current = check(
         await db.rpc(cfg.currentRpc, {entry_id: row.id}).maybeSingle(),
       );
+      if(!currentView()||!container.isConnected)return;
       container.replaceChildren(node("strong", cfg.currentTitle()));
       if (current) cfg.renderCurrent(container, current, row);
       else container.append(createEmpty(cfg.currentEmpty()));
@@ -334,7 +341,8 @@ export function createReportManagement({
       container.append(choiceList.root);
       const choices = choiceList.checks;
       container.append(createActionRow(
-        action(uiText("确认追加所选项目"), async () => {
+        action(uiText("确认追加所选项目"), () => exclusive(async () => {
+          if(!container.isConnected)return;
           const positions = choices.flatMap((field, i) =>
             field.checked ? [i] : [],
           );
@@ -350,13 +358,10 @@ export function createReportManagement({
               ],
             }),
           );
-          await onChanged();
-          await recycle();
-        })));
+          await refreshRecycleView(currentView);
+        }))));
     }
-    async function purge(rows, all = false) {
-      const owner=profile()?.id;
-      const current=()=>Boolean(owner&&profile()?.id===owner&&profile()?.is_admin);
+    async function purge(rows, all, current) {
       if (!current()) return;
       if (
         !rows.length ||
@@ -373,19 +378,18 @@ export function createReportManagement({
           clear_bin: all,
         }),
       );
-      if(!current())return;
-      await onChanged();
-      if(current())await recycle();
+      await refreshRecycleView(current);
     }
     async function purgePanel() {
       if (!profile().is_admin) return;
       const body = section(cfg.purgeTitle());
+      const current=recycleViewGuard(body),exclusive=createRecycleExclusive(current);
       const makeQuery = cfg.purgeQuery;
       const rows = await fetchPage(makeQuery, 0);
       if (!body.isConnected) return;
       const selection = selectionControls(rows, (card, row) => {
         cfg.renderPurgeCard(card, row);
-      }, [[uiText("永久删除所选"), purge, "danger"]]);
+      }, [[uiText("永久删除所选"), rows=>exclusive(()=>purge(rows,false,current)), "danger"]]);
       const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
       fill(body, selection.controls, selection.list, more);
     }
@@ -394,12 +398,15 @@ export function createReportManagement({
       const target=recycleContainer?recycleContainer(cfg.recycleKey):panel;
       if(!target)return;
       const body = section(cfg.recycleTitle(),target);
+      const current=recycleViewGuard(body),exclusive=createRecycleExclusive(current);
+      const restoreRows=rows=>exclusive(()=>restore(rows,current));
+      const purgeRows=rows=>exclusive(()=>purge(rows,false,current));
       await readEmployees();
+      if(!current())return;
       const makeQuery = cfg.recycleQuery;
       const rows = await fetchPage(makeQuery, 0);
       if (!body.isConnected) return;
-      const commands = [[uiText("恢复所选"), restore, "success"]];
-      if (profile().is_admin) commands.push([uiText("永久删除所选"), purge, "danger"]);
+      const commands = [[uiText("恢复所选"), restoreRows, "success"],[uiText("永久删除所选"), purgeRows, "danger"]];
       const selection = selectionControls(
         rows,
         (card, row) => {
@@ -417,20 +424,20 @@ export function createReportManagement({
           cfg.renderDetail(detail, row);
           const conflict = node("div");
           card.append(detail,createActionRow(
-            action(uiText("恢复"), () => restore([row]), "success"),
-            action(uiText("核对冲突"), () => reconcile(row, conflict)),
-            profile().is_admin?action(uiText("永久删除"), () => purge([row]), "danger"):null),conflict);
+            action(uiText("恢复"), () => restoreRows([row]), "success"),
+            action(uiText("核对冲突"), () => exclusive(()=>reconcile(row,conflict,current,exclusive))),
+            action(uiText("永久删除"), () => purgeRows([row]), "danger")),conflict);
         },
         commands,
       );
       const more = moreButton(makeQuery, rows, selection.appendRows, () => body.isConnected);
       fill(body, selection.controls, selection.list, more);
       if (profile().is_admin && rows.length)
-        body.append(createActionRow(action(uiText("清空回收站"), async () => {
+        body.append(createActionRow(action(uiText("清空回收站"), () => exclusive(async () => {
           const all = await pages(makeQuery);
-          if (!body.isConnected) return;
-          await purge(all, true);
-        }, "danger")));
+          if (!current()) return;
+          await purge(all,true,current);
+        }), "danger")));
     }
     return { open, recycle, purgePanel };
   }

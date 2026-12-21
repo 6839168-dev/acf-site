@@ -81,3 +81,9 @@ const appSource=await readFile(new URL("../work/app.js",import.meta.url),"utf8")
 const purgeSource=appSource.slice(appSource.indexOf("function employeePurgeButton"),appSource.indexOf("function employeeBackupButton"));
 assert.match(purgeSource,/backupBusy=true;[\s\S]*finally\{backupBusy=false;\}/);
 assert.match(purgeSource,/if\(!stillCurrent\(\)\)return;\s*check\(await db\.rpc\("permanently_remove_employee"/);
+
+assert.match(management,/const current=recycleViewGuard\(body\),exclusive=createRecycleExclusive\(current\)/);
+assert.match(management,/const restoreRows=rows=>exclusive\(\(\)=>restore\(rows,current\)\)/);
+assert.match(management,/const purgeRows=rows=>exclusive\(\(\)=>purge\(rows,false,current\)\)/);
+assert.match(management,/if\(!currentView\(\)\|\|!container.isConnected\)return;/);
+assert.match(management,/await refreshRecycleView\(currentView\)/);
