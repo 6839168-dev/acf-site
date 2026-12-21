@@ -291,6 +291,7 @@ async function refreshPublications(kind){
  const published=managed.filter(row=>row.status==="published");
  if(published.length)state.managedBox.append(node("h3",uiText("已发布")));
  for(const row of published)state.managedBox.append(managedCard(kind,row,candidates));
+ return mine;
 }
 function receivedCard(kind,row){
  const card=createRecordCard(publicationSummary(kind,row),
@@ -484,12 +485,11 @@ async function openPublication(kind,id,version){
  const config=publicationKinds[kind];
  if(!currentUser()?.active||$(config.tab).hidden)return;
  const owner=currentUser().id;
- const rows=check(await db.rpc("my_publications",{kind}));
- if(currentUser()?.id!==owner)return;
- const row=rows.find(r=>r.id===id);
  view(config.section,false);
- await refreshPublications(kind);
- if(currentUser()?.id!==owner||!row||row.read_at)return;
+ const rows=await refreshPublications(kind);
+ if(currentUser()?.id!==owner||!rows)return;
+ const row=rows.find(r=>r.id===id&&!r.hidden);
+ if(!row||row.read_at)return;
  const body=node("div");
  if(row.is_updated)body.append(publicationUpdatedBanner(kind));
  body.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)),
