@@ -182,3 +182,14 @@ assert.match(app,/const key = owner \+ ":" \+ \(activeEmployeesOnly \? "active" 
 assert.match(ui,/export function coalesceAsync\(run\)/);
 assert.match(ui,/function append\(newItems, keyOf/);
 console.log("Pagination (checkbox append/dedupe, coalescing, personal + management paging) passed");
+
+// Employee RPCs share one paging loop, including exact multiples and errors.
+const {collectEmployeePages}=await import("../work/employees.js");
+for(const size of [0,1,500,1000,1005]){
+  const input=Array.from({length:size},(_,i)=>i);
+  const calls=[];
+  const result=await collectEmployeePages(async(start,end)=>{calls.push([start,end]);return input.slice(start,end+1);});
+  assert.deepEqual(result,input);
+  assert.equal(calls.length,Math.floor(size/500)+1);
+}
+await assert.rejects(collectEmployeePages(async()=>{throw Error("network");}),/network/);
