@@ -342,3 +342,10 @@ assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)retu
  assert.match(assign,/submit.disabled = sending \|\| sent \|\|/);
  assert.match(assign,/seq===assignRenderSeq&&me\?\.id===owner/);
 }
+
+{
+ const history=app.slice(app.indexOf("async function sentTasks("),app.indexOf("let assignRenderSeq"));
+ assert.match(history,/!panel.hidden&&teamPermission\("can_assign_tasks"\)/);
+ assert.match(history,/if\(!visible\(\)\|\|!card.isConnected\|\|cancelled\|\|cancel.disabled\)return;/);
+ assert.match(history,/cancelled=true;\s*if\(visible\(\)\)await sentTasks\(business\);\s*\}finally\{cancel.disabled=cancelled;\}/);
+}
