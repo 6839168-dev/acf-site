@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const read=name=>readFile(new URL("../"+name,import.meta.url),"utf8");
-const [html,app,source]=await Promise.all(["cloud-work.html","work/app.js","work/messages.js"].map(read));
+const [html,app,source,backupModule]=await Promise.all(["cloud-work.html","work/app.js","work/messages.js","work/backup.js"].map(read));
 const {messages}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const panel=html.match(/<details\b[^>]*id="backupPanel"[^>]*>/)?.[0]??"";
 assert.match(panel,/\bhidden\b/);
@@ -13,23 +13,27 @@ const section=app.slice(app.indexOf("// Backup preflight;"),app.indexOf("let exp
 assert.ok(section.length>1500);
 assert.match(section,/createDialog\(uiText\("备份文件检查结果"\)/);
 assert.match(section,/backupFile\.value=""/);
-assert.match(section,/file\.size>10\*1024\*1024/);
-assert.match(section,/JSON\.parse\(await file\.text\(\)\)/);
+assert.match(section,/backup=await readBackupFile\(file\)/);
+assert.match(backupModule,/file\.size>10\*1024\*1024/);
+assert.match(backupModule,/JSON\.parse\(await file\.text\(\)\)/);
 assert.match(section,/db\.rpc\("preview_backup_restore",\{backup\}\)/);
 assert.match(section,/db\.rpc\("is_system_owner"\)/);
-assert.match(section,/typeof result\.restore_enabled!=="boolean"/);
+assert.match(section,/if\(!validBackupPreview\(result\)\)/);
+assert.match(backupModule,/typeof result\.restore_enabled==="boolean"/);
 assert.match(section,/showBackupDialog\(\)/);
+assert.match(section,/const restoreKind=eligibleRestoreKind\(result,backup\)/);
+assert.match(section,/const legacySections=hasLegacyBusinessSections\(result,backup\)/);
 assert.doesNotMatch(section,/localStorage|sessionStorage|\.insert\(|\.update\(|\.delete\(/);
 assert.match(section,/restoreRpc=\{business:"restore_business_backup",configuration:"restore_configuration_backup",full:"restore_full_backup"\}/);
 assert.deepEqual([...section.matchAll(/db\.rpc\("([^"]+)"/g)].map(x=>x[1]),["is_system_owner","report_generation","report_generation","preview_backup_restore","is_system_owner"]);
-assert.match(section,/result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"/);
-assert.match(section,/result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/);
-assert.match(section,/result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result\.retired_current_employees===0&&\/\^\[a-f0-9\]\{64\}\$\/\.test\(result\.current_full_checksum\|\|""\)/);
+assert.match(backupModule,/result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"/);
+assert.match(backupModule,/result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/);
+assert.match(backupModule,/result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result\.retired_current_employees===0&&\/\^\[a-f0-9\]\{64\}\$\/\.test\(result\.current_full_checksum\|\|""\)/);
 assert.match(section,/result\.kind==="full"&&result\.missing_current_employees>0/);
 assert.match(section,/缺少对应员工，无法恢复完整系统/);
 // Retired (deleted login) employees restore as historical identity in a
 // business backup (login not recreated); full restore still blocks.
-assert.match(section,/typeof result\.retired_current_employees!=="number"/);
+assert.match(backupModule,/typeof result\.retired_current_employees==="number"/);
 assert.match(section,/result\.kind==="business"&&result\.retired_current_employees>0/);
 assert.match(section,/备份含已注销登录账号的员工记录，将按历史身份恢复业务数据，不会恢复其登录账号。/);
 assert.match(section,/result\.kind==="full"&&result\.retired_current_employees>0/);

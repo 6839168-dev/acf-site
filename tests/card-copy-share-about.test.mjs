@@ -94,9 +94,10 @@ assert.match(app, /about\.id="aboutPanel"/);
 assert.match(app, /brand\.version/);
 assert.match(app, /fmtDate\(brand\.released\)/);
 
-// Backup warnings: legacy sections and expired recycle entries.
+// Backup warnings: legacy sections remain; automatic expiry was removed.
 assert.match(app, /legacySections/);
-assert.match(app, /expiredRecycle/);
+assert.doesNotMatch(app, /expiredRecycle|超期回收站记录恢复后可能被定时清理/);
+assert.match(app, /旧版备份恢复将清空当前安排\/通知与计划回收站/);
 assert.doesNotMatch(management, /expiredWarning|可在30天内恢复/);
 
 // US dates everywhere display-facing; no locale-dependent short dates left.
