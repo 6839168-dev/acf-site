@@ -3190,7 +3190,7 @@ function showAcknowledgmentDialog({title,body,owner,onRead,onRefresh=()=>{}}){
    {closeLabel:uiText("关闭"),canClose:()=>!busy,size:"lg",footer:[read]});
   show();
 }
-let pendingSeq=0;
+let pendingSeq=0,pendingRenderedSeq=0;
 // Same coalescing as the approval count: bursts of pending() after a
 // mutation collapse into the in-flight run plus one trailing rerun, so
 // reminders always settle on post-mutation state without parallel scans.
@@ -3199,7 +3199,8 @@ async function pendingOnce() {
   if(!me)return;
   const seq=++pendingSeq,owner=me.id,includePlans=!planTab.hidden;
   const current=()=>seq===pendingSeq&&me?.id===owner;
-  const reminderAction=(label,run)=>action(label,guardReminderAction(current,run));
+  const actionCurrent=()=>pendingRenderedSeq===seq&&me?.id===owner;
+  const reminderAction=(label,run)=>action(label,guardReminderAction(actionCurrent,run));
   const collectPlanPages=async(rpc,args={})=>{
     const rows=[];
     for(let offset=0;current();offset+=100){
@@ -3243,7 +3244,7 @@ async function pendingOnce() {
           (task.reason ? " · " + task.reason : ""),
         async () => {
           await openRecords(false);
-          if(!current())return;
+          if(!actionCurrent())return;
           await requestEditor(task.work_date);
         },
       ),
@@ -3257,7 +3258,7 @@ async function pendingOnce() {
     next.append(reminderAction(label, async () => {
       const owner=me.id;
       const report=check(await db.from("report_requests").select("*").eq("id",result.id).eq("user_id",owner).single());
-      if(!current()||me?.id!==owner)return;
+      if(!actionCurrent()||me?.id!==owner)return;
       const body=node("div");
       appendReport(body,uiText("申请内容"),report,report.items);
       const reason=report.return_reason||uiText(report.cancellation_reason);
@@ -3276,7 +3277,7 @@ async function pendingOnce() {
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
           if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
-          if(!current())return;
+          if(!actionCurrent())return;
           planContent.value="";
         }
         if(me?.id!==owner)return;
@@ -3319,6 +3320,7 @@ async function pendingOnce() {
   }
   if(approval.status==="rejected")throw approval.reason;
   panel.replaceChildren(...next.childNodes);
+  pendingRenderedSeq=seq;
   panel.hidden = !panel.children.length;
 }
 const management = createReportManagement({
