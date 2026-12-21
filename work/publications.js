@@ -401,19 +401,22 @@ for(const kind of Object.keys(publicationKinds)){
   await refreshPublications(kind);
  });
 }
-async function openPublicationRecycle(kind){
+async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
  const owner=currentUser()?.id;
  if(!owner||!currentUser()?.is_admin)return;
  const body=node("div");
+ if(container)container.replaceChildren(body);
+ const current=()=>currentUser()?.id===owner&&currentUser()?.is_admin&&(!container||body.isConnected);
  async function render(){
   const rows=check(await db.rpc("publication_recycle",{kind}));
-  if(currentUser()?.id!==owner)return;
+  if(!current())return;
   body.replaceChildren();
   if(!rows.length){body.append(createEmpty(uiText("暂无内容")));return;}
   async function purge(selected){
    if(!await askConfirm(uiText("永久删除所选")+ " "+selected.length+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"}))return;
-   if(currentUser()?.id!==owner)return;
+   if(!current())return;
    check(await db.rpc("purge_publications",{kind,publication_ids:selected.map(r=>r.id),expected_tokens:selected.map(r=>r.change_token)}));
+   await onChanged();
    await render();
   }
   if(currentUser().is_admin)body.append(createActionRow(action(uiText("清空回收站"),()=>purge(rows),"danger")));
@@ -425,7 +428,7 @@ async function openPublicationRecycle(kind){
   }
  }
  await render();
- if(currentUser()?.id===owner)publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
+ if(!container&&current())publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
 }
 function publicationDirty(){
  return Object.values(publicationState).some(s=>s.editor?.isDirty());

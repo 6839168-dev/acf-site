@@ -17,6 +17,7 @@ export function createReportManagement({
   notify,
   onReset,
   onChanged,
+  recycleContainer,
 }) {
   const action = bindAction(safe), reasonField = createReasonField;
   // Recycle-bin and log timestamps read in factory time, like every other
@@ -66,11 +67,11 @@ export function createReportManagement({
   };
   const employees = new Map();
   let sequence = 0;
-  function section(title) {
+  function section(title,target=panel) {
     ++sequence;
     const body = node("div");
     showLoading(body,uiText("加载中…"));
-    panel.replaceChildren(body);
+    target.replaceChildren(body);
     return body;
   }
   // Content replaces the loading placeholder instead of appending after it,
@@ -380,7 +381,9 @@ export function createReportManagement({
     }
     async function recycle() {
       if (!profile().is_admin) return;
-      const body = section(cfg.recycleTitle());
+      const target=recycleContainer?recycleContainer(cfg.recycleKey):panel;
+      if(!target)return;
+      const body = section(cfg.recycleTitle(),target);
       await readEmployees();
       const makeQuery = cfg.recycleQuery;
       const rows = await fetchPage(makeQuery, 0);
@@ -425,6 +428,7 @@ export function createReportManagement({
   }
   const reportFlow = createFlow({
     openTitle: () => uiText("报表管理"),
+    recycleKey:"reports",
     recycleTitle: () => uiText("报表回收站"),
     purgeTitle: () => uiText("永久删除回收记录"),
     dates: (row) => [row.work_date, row.work_date],
@@ -468,6 +472,7 @@ export function createReportManagement({
   });
   const planFlow = createFlow({
     openTitle: () => uiText("计划管理"),
+    recycleKey:"plans",
     recycleTitle: () => uiText("计划回收站"),
     purgeTitle: () => uiText("永久删除计划回收记录"),
     dates: (row) => [row.period_start, row.period_end],

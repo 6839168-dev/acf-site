@@ -2,6 +2,10 @@
 // use "source|context" keys picked via uiText(source, context); fragment
 // keys (leading/trailing spaces, empty translations) join dynamic values.
 export const messages = {
+  "回收站": ["Recycle bin","Papelera"],
+  "员工回收站": ["Employee recycle bin","Papelera de empleados"],
+  "管理员可从回收站恢复员工账号。": ["An administrator can restore the employee account from the recycle bin.","Un administrador puede restaurar la cuenta del empleado desde la papelera."],
+  "恢复后员工账号保持停用，需在员工管理中重新启用。": ["The restored account remains disabled until enabled in employee management.","La cuenta restaurada seguirá deshabilitada hasta que se habilite en la gestión de empleados."],
   "将「{title}」发布给 {n} 位接收人？": ["Publish “{title}” to {n} recipients?","¿Publicar «{title}» para {n} destinatarios?"],
   "您有 {n} 份工作安排尚未发布。": ["Unpublished assignments: {n}.","Asignaciones sin publicar: {n}."],
   "您有 {n} 份通知尚未发布。": ["Unpublished notices: {n}.","Avisos sin publicar: {n}."],
