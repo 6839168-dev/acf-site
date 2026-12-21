@@ -349,3 +349,19 @@ assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)retu
  assert.match(history,/if\(!visible\(\)\|\|!card.isConnected\|\|cancelled\|\|cancel.disabled\)return;/);
  assert.match(history,/cancelled=true;\s*if\(visible\(\)\)await sentTasks\(business\);\s*\}finally\{cancel.disabled=cancelled;\}/);
 }
+
+{
+ const {createPublicationAction}=await import("../work/publication-actions.js");
+ let current=true,writes=0;
+ const run=createPublicationAction(()=>current);
+ await assert.rejects(()=>run(async()=>{writes++;},async()=>{throw Error("refresh");}),/refresh/);
+ await run(async()=>{writes++;},async()=>{});
+ assert.equal(writes,1);
+ current=false;
+ await createPublicationAction(()=>current)(async()=>{writes++;},async()=>{});
+ assert.equal(writes,1);
+ const retry=createPublicationAction(()=>true);
+ await assert.rejects(()=>retry(async()=>{throw Error("write");},async()=>{}),/write/);
+ await retry(async()=>{writes++;},async()=>{});
+ assert.equal(writes,2);
+}

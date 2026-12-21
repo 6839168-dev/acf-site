@@ -1,3 +1,4 @@
+import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
@@ -291,19 +292,23 @@ function receivedCard(kind,row){
  if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
  card.append(publicationItems(kind,row.items));
+ const owner=currentUser()?.id;
+ const current=()=>Boolean(owner&&currentUser()?.id===owner&&card.isConnected);
  const receivedActions=[];
+ const exclusive=createPublicationAction(current);
  if(!row.read_at){
-  receivedActions.push(action(uiText("已阅读"),async()=>{
+  receivedActions.push(action(uiText("已阅读"),()=>exclusive(async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
-   await refreshPublications(kind);await pending();
-  },"primary"));
+  },async()=>{
+   const results=await Promise.allSettled([refreshPublications(kind),pending()]);
+   const failure=results.find(r=>r.status==="rejected");if(failure)throw failure.reason;
+  }),"primary"));
  }else{
   const done=node("p",uiText("已阅读","done")+" · "+publicationTime(row.read_at));
   done.className="uiSuccess";card.append(done);
-  const clear=action(uiText("清除这条信息"),async()=>{
+  const clear=action(uiText("清除这条信息"),()=>exclusive(async()=>{
    check(await db.rpc("hide_publication",{publication_id:row.id,version:row.version}));
-   await refreshPublications(kind);
-  });
+  },()=>refreshPublications(kind)));
   styleClearAction(clear);receivedActions.clear=clear;
  }
  card.append(createActionRow(receivedActions,publicationDownloadShare(kind,row)));
