@@ -411,25 +411,51 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
  const body=node("div");
  if(container){container.replaceChildren(body);showLoading(body,uiText("加载中…"));}
  const current=()=>currentUser()?.id===owner&&currentUser()?.is_admin&&(!container||body.isConnected);
- async function render(){
-  const rows=check(await db.rpc("publication_recycle",{kind}));
+ const pageSize=50;
+ let busy=false, cursor=null, more=null;
+ async function exclusive(handler){
+  if(busy||!current())return;
+  busy=true;
+  try{await handler();}finally{busy=false;}
+ }
+ async function page(){
+  const rows=check(await db.rpc("publication_recycle_page",{kind,before_at:cursor?.revoked_at??null,before_id:cursor?.id??null}));
   if(!current())return;
-  body.replaceChildren();
-  if(!rows.length){body.append(createEmpty(uiText("暂无内容")));return;}
-  async function purge(selected){
-   if(!await askConfirm(uiText("永久删除所选")+ " "+selected.length+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"}))return;
-   if(!current())return;
-   check(await db.rpc("purge_publications",{kind,publication_ids:selected.map(r=>r.id),expected_tokens:selected.map(r=>r.change_token)}));
-   await onChanged();
-   await render();
-  }
-  if(currentUser().is_admin)body.append(createActionRow(action(uiText("清空回收站"),()=>purge(rows),"danger")));
-  for(const row of rows){
+  more?.remove();more=null;
+  const visible=rows.slice(0,pageSize);
+  for(const row of visible){
    const card=createRecordCard(publicationSummary(kind,row),"");
    card.append(node("small",uiText("发布人：")+row.publisher_name+" · "+publicationTime(row.revoked_at)),publicationItems(kind,row.items));
-   if(currentUser().is_admin)card.append(createActionRow(action(uiText("永久删除"),()=>purge([row]),"danger")));
+   card.append(createActionRow(action(uiText("永久删除"),()=>exclusive(async()=>{
+    if(!await askConfirm(uiText("永久删除所选")+" 1"+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"})||!current())return;
+    check(await db.rpc("purge_publications",{kind,publication_ids:[row.id],expected_tokens:[row.change_token]}));
+    await onChanged();await render();
+   }),"danger")));
    body.append(card);
   }
+  if(visible.length)cursor=visible.at(-1);
+  if(rows.length>pageSize){
+   more=createActionRow(action(uiText("查看更多"),()=>exclusive(page)));
+   body.append(more);
+  }
+ }
+ async function render(){
+  const preview=check(await db.rpc("publication_recycle_preview",{kind}));
+  if(!current())return;
+  body.replaceChildren();cursor=null;more=null;
+  if(!preview?.count){body.append(createEmpty(uiText("暂无内容")));return;}
+  body.append(createActionRow(action(uiText("清空回收站"),()=>exclusive(async()=>{
+   // Preview the whole current category, not the rows already loaded.
+   const expected=check(await db.rpc("publication_recycle_preview",{kind}));
+   if(!current())return;
+   if(!expected?.count){await onChanged();await render();return;}
+   const label=publicationKinds[kind].title();
+   if(!await askConfirm(label+" · "+uiText("永久删除所选")+" "+expected.count+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"})||!current())return;
+   try{check(await db.rpc("clear_publication_recycle",{kind,expected}));}
+   catch(error){if(current()){await onChanged();await render();}throw error;}
+   await onChanged();await render();
+  }),"danger")));
+  await page();
  }
  try{await render();}catch(error){if(container&&current())body.textContent=translateError(error.message);throw error;}
  if(!container&&current())publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
