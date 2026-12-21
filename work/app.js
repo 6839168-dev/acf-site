@@ -2066,17 +2066,20 @@ function overdue(date) {
   return isOverdue(date, today(), settings.submission_deadline_days);
 }
 async function fetchDrafts(date) {
+  const owner=me?.id,current=draftSessionGuard();
   const list = [];
   for (let offset = 0; ; offset += 500) {
+    if(!current())return [];
     let query = db
       .from("work_drafts")
       .select("*")
-      .eq("user_id", me.id)
+      .eq("user_id", owner)
       .order("work_date", { ascending: false })
       .order("created_at")
       .order("id");
     if (date) query = query.eq("work_date", date);
     const page = check(await query.range(offset, offset + 499));
+    if(!current())return [];
     list.push(...page);
     if (page.length < 500) return list;
   }
@@ -2086,12 +2089,15 @@ async function saveNewDraft(item) {
 }
 $("workForm").onsubmit = safe(async () => {
   const button = $("workForm").querySelector("[type=submit]");
-  if (button.disabled) return;
+  if (button.disabled||!me?.active) return;
+  const current=draftSessionGuard();
   button.disabled = true;
   try {
     const work_date = $("date").value;
     const selectedShift = $("shift").value;
-    settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
+    const nextSettings = check(await db.from("system_settings").select("*").eq("id", 1).single());
+    if(!current())return;
+    settings=nextSettings;
     if (!work_date || work_date > today() || (!edit && overdue(work_date))) {
       syncEntryDate();
       throw Error(uiText("请选择允许录入的日期，超过期限请申请补交。"));
@@ -2101,6 +2107,7 @@ $("workForm").onsubmit = safe(async () => {
     const saved = edit
       ? check(await drafts.update(item).eq("change_token",edit).select("id").maybeSingle())
       : await saveNewDraft(item);
+    if(!current())return;
     if (!saved) {
       await refreshDaily();
       throw Error(uiText("云端草稿已变动，本次输入仍保留。请核对下方最新草稿再修改。"));
@@ -2110,7 +2117,7 @@ $("workForm").onsubmit = safe(async () => {
     $("shift").value = selectedShift;
     shiftStyle();
     await refreshDaily();
-    msg(uiText("草稿已保存"));
+    if(current())msg(uiText("草稿已保存"));
   } finally {
     button.disabled = false;
   }
@@ -2191,7 +2198,7 @@ async function refreshDaily() {
             reason.value,
             group,
           );
-          await refreshDaily();
+          if(currentSession())await refreshDaily();
         }, "primary"),
       );
     });
@@ -2221,10 +2228,10 @@ $("submitReports").onclick = safe(async () => {
       summary + "\n" + uiText("提交后不能直接修改、删除或撤回。"),
       {cancelLabel:uiText("取消"),confirmLabel:uiText("确认提交")});
     if (!ok||!current()) return;
-    check(
-      await db.rpc("submit_work_reports", {
-        tokens: list.map((row) => row.change_token),
-      }),
+    await withDraftConflictRefresh(
+      async()=>check(await db.rpc("submit_work_reports", {tokens: list.map((row) => row.change_token)})),
+      async()=>{if(current())await refreshDaily();},
+      uiText("草稿已在别处更新，列表已刷新，请核对后重试。")
     );
     if(current())msg(uiText("提交成功"));
   } finally {
@@ -2242,7 +2249,9 @@ async function effectiveReport(date) {
   );
 }
 async function sendRequest(date, revision, items, reason, drafts) {
-  check(
+  const current=draftSessionGuard();
+  if(!current())return false;
+  await withDraftConflictRefresh(async()=>check(
     await db.rpc("request_report_change", {
       target_date: date,
       expected_revision: revision,
@@ -2250,9 +2259,11 @@ async function sendRequest(date, revision, items, reason, drafts) {
       reason,
       tokens: drafts.map((row) => row.change_token),
     }),
-  );
+  ),async()=>{if(current())await refreshDaily();},uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
+  if(!current())return false;
   msg(uiText("申请已提交"));
   await pending();
+  return current();
 }
 function editItem(item, baseIds) {
   const fields = {};
@@ -2303,8 +2314,12 @@ function editItem(item, baseIds) {
   return section;
 }
 async function requestEditor(date, previous) {
+  const currentSession=draftSessionGuard();
+  if(!currentSession())return;
   const current = await effectiveReport(date);
+  if(!currentSession())return;
   const drafts = previous ? [] : await fetchDrafts(date);
+  if(!currentSession())return;
   const panel = $("workflowPanel");
   setRecordAction(previous ? "applications" : "revision");
   panel.replaceChildren();
@@ -2361,15 +2376,15 @@ async function requestEditor(date, previous) {
     if (submit.disabled) return;
     submit.disabled = cancel.disabled = true;
     try {
-      if (!await askConfirm(submit.textContent,{confirmLabel:submit.textContent})) return;
-      await sendRequest(
+      if (!currentSession()||!await askConfirm(submit.textContent,{confirmLabel:submit.textContent})||!currentSession()) return;
+      const sent=await sendRequest(
         date,
         base,
         [...items.children].map((section) => section.readItem()),
         reason.value,
         drafts,
       );
-      await applications(false);
+      if(sent&&currentSession())await applications(false);
     } finally {
       submit.disabled = cancel.disabled = false;
     }
