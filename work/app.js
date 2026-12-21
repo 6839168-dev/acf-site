@@ -2752,17 +2752,18 @@ async function sentTasks(business="work") {
   const panel=$("workflowPanel");
   showLoading(panel,uiText("加载中…"));
   const actionAtOpen=activeRecordAction;
-  const visible=()=>seq===sentTaskSeq&&me?.id===owner&&activeRecordAction===actionAtOpen&&!panel.hidden;
+  const visible=()=>seq===sentTaskSeq&&me?.id===owner&&activeRecordAction===actionAtOpen&&!panel.hidden&&teamPermission("can_assign_tasks");
   const businessSwitch=createBusinessSwitch({
     workLabel:uiText("工作记录"),
     planLabel:uiText("工作计划","plural"),
     label:uiText("催办记录"),
-    onSelect:safe(async key=>{if(key!==business)await sentTasks(key);})
+    onSelect:safe(async key=>{if(visible()&&businessSwitch.root.isConnected&&key!==business)await sentTasks(key);})
   });
   businessSwitch.select(business);
   panel.replaceChildren(businessSwitch.root);
-  for(const p of await loadEmployeeNames())names[p.id]=p.display_name;
+  const employees=await loadEmployeeNames();
   if(!visible())return;
+  for(const p of employees)names[p.id]=p.display_name;
 
   for(let offset=0;;offset+=100){
     let page;
@@ -2784,15 +2785,17 @@ async function sentTasks(business="work") {
         node("small",uiText("发送时间：")+usDateTime(task.created_at,settings.factory_timezone)));
       if(task.reason)card.append(node("p",task.reason));
       if(!task.completed_at&&!task.cancelled_at&&status!=="已取消"){
+        let cancelled=false;
         const cancel=action(uiText("取消催办"),async()=>{
-          if(!visible()||cancel.disabled)return;
+          if(!visible()||!card.isConnected||cancelled||cancel.disabled)return;
           cancel.disabled=true;
           try{
             if(!await askConfirm(uiText("取消催办")+"？",{cancelLabel:uiText("保留催办"),confirmLabel:uiText("取消催办"),variant:"danger"}))return;
-            if(!visible())return;
+            if(!visible()||!card.isConnected)return;
             check(await db.rpc(isPlan?"cancel_plan_task":"cancel_report_task",{task_id:task.id}));
+            cancelled=true;
             if(visible())await sentTasks(business);
-          }finally{cancel.disabled=false;}
+          }finally{cancel.disabled=cancelled;}
         });
         card.append(createActionRow(cancel));
       }
