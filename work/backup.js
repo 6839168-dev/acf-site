@@ -31,3 +31,23 @@ export async function readBackupFile(file){
  if(!backup||typeof backup!=="object"||Array.isArray(backup))throw Error("invalid");
  return backup;
 }
+
+// One restore request, with the checksum from the same preflight snapshot.
+export async function executeBackupRestore({kind,result,backup,rpc,unconfirmed}){
+ const restoreRpc={business:"restore_business_backup",configuration:"restore_configuration_backup",full:"restore_full_backup"}[kind];
+ const expectedChecksum={business:result.current_business_checksum,configuration:result.current_configuration_checksum,full:result.current_full_checksum}[kind];
+ if(!restoreRpc||eligibleRestoreKind(result,backup)!==kind)throw Error(unconfirmed);
+ const receipt=await rpc(restoreRpc,{backup,expected_current_checksum:expectedChecksum});
+ if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(unconfirmed);
+ return receipt;
+}
+// Stop refreshing if the original administrator or dialog is no longer current.
+export async function refreshAfterRestore(kind,{refreshGeneration,loadAdmin,refreshApprovalNotice,stillCurrent,refreshOptions}){
+ if(!stillCurrent())return;
+ if(kind!=="configuration")await refreshGeneration();
+ if(!stillCurrent())return;
+ await loadAdmin();
+ if(!stillCurrent())return;
+ if(kind!=="configuration")await refreshApprovalNotice();
+ if(kind!=="business"&&stillCurrent())refreshOptions();
+}
