@@ -89,3 +89,31 @@ export async function collectEmployeePages(readPage){
     if(page.length<500)return rows;
   }
 }
+
+// Both roles share list layout, inactive folding and incremental card rendering.
+export function renderEmployeeList(panel,rows,{isDisabled,renderEmployee,action}){
+  const active=[],disabled=[];
+  for(const row of rows)(isDisabled(row)?disabled:active).push(row);
+  function appendPages(target,group){
+    let offset=0;
+    function next(){
+      const page=group.slice(offset,offset+50);
+      offset+=page.length;
+      target.append(...page.map(renderEmployee));
+      if(offset<group.length){
+        const more=action(uiText("显示更多员工"),()=>{more.remove();next();});
+        target.append(more);
+      }
+    }
+    next();
+  }
+  const activePanel=document.createElement("div");
+  appendPages(activePanel,active);
+  const children=[activePanel];
+  if(disabled.length){
+    const folded=createFoldCard(uiText("已停用账号")+" ("+disabled.length+")");
+    appendPages(folded,disabled);
+    children.push(folded);
+  }
+  panel.replaceChildren(...children);
+}

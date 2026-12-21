@@ -193,3 +193,19 @@ for(const size of [0,1,500,1000,1005]){
   assert.equal(calls.length,Math.floor(size/500)+1);
 }
 await assert.rejects(collectEmployeePages(async()=>{throw Error("network");}),/network/);
+
+const {renderEmployeeList}=await import("../work/employees.js");
+const panel=new El("div");
+const employees=Array.from({length:103},(_,id)=>({id,disabled:id>=51}));
+renderEmployeeList(panel,employees,{isDisabled:r=>r.disabled,renderEmployee:r=>Object.assign(new El("article"),{_text:String(r.id)}),action:(label,fn)=>Object.assign(new El("button"),{_text:label,click:fn})});
+assert.equal(panel.children.length,2);
+const [active,disabled]=panel.children;
+assert.equal(active.children.length,51);
+assert.equal(disabled.open,false);
+assert.equal(disabled.children[0].textContent,"已停用账号 (52)");
+active.children.at(-1).click();
+disabled.children.at(-1).click();
+assert.equal(active.children.length,51);
+assert.equal(active.children.at(-1).textContent,"50");
+assert.equal(disabled.children.length,53);
+assert.equal(disabled.children.at(-1).textContent,"102");
