@@ -93,3 +93,6 @@ console.log("App helpers regression passed");
  await assert.rejects(saver("plan","a",1,item,()=>false),/cancelled/);
  assert.equal(calls.length,4);assert.equal(data.size,0);
 }
+
+// Shared approval presentation behaviour is exercised by the existing CI entry.
+await import("./approval-cards.test.mjs");
