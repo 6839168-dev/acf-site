@@ -87,3 +87,13 @@ assert.ok(!/\.kind=kind\b/.test(sql), "unqualified kind filter must not return")
 assert.ok(workflow.includes("20261218070000_fix_publication_kind_filter.sql")
   && workflow.includes("publication-kind-filter-test.sql"),
   "CI must apply the kind-filter migration and its regression test");
+
+// Recycle pagination and clear use server-confirmed category snapshots.
+const recyclePagination=await readFile(new URL("../supabase/migrations/20261221015712_publication_recycle_pagination.sql",import.meta.url),"utf8");
+assert.match(publications,/rpc\("publication_recycle_page",\{kind,before_at:cursor\?\.revoked_at/);
+assert.match(publications,/rows\.slice\(0,pageSize\)/);
+assert.match(publications,/rpc\("clear_publication_recycle",\{kind,expected\}\)/);
+assert.match(recyclePagination,/actual is distinct from expected/);
+assert.match(recyclePagination,/order by p\.revoked_at desc,p\.id limit 51/);
+assert.match(recyclePagination,/public\.purge_publications\(kind,ids,tokens\)/);
+assert.ok(workflow.includes("publication-recycle-pagination-test.sql"));
