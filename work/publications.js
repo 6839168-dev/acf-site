@@ -186,6 +186,11 @@ function publicationDownloadShare(kind,row,recipientNames=null){
   onShare:async()=>shareFile(publicationFile(kind,row,recipientNames),
    uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。")),safe}).root;
 }
+async function refreshPublicationAndPending(kind){
+ const results=await Promise.allSettled([refreshPublications(kind),pending()]);
+ const failure=results.find(r=>r.status==="rejected");
+ if(failure)throw failure.reason;
+}
 async function refreshPublications(kind){
  const state=publicationState[kind],owner=currentUser()?.id;
  if(!owner||$(publicationKinds[kind].tab).hidden)return;
@@ -281,7 +286,7 @@ async function refreshPublications(kind){
     check(await db.rpc("publish_publication_draft",{draft_id:draft.id,expected_token:draft.change_token}));
     },async()=>{
     msg(uiText("已发布"));
-    await refreshPublications(kind);await pending();
+    await refreshPublicationAndPending(kind);
    }),"primary");
   publish.classList.add("draftPrimary");
   card.append(draftActions,createActionRow(publish));
@@ -311,8 +316,7 @@ function receivedCard(kind,row){
   receivedActions.push(action(uiText("已阅读"),()=>exclusive(async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
   },async()=>{
-   const results=await Promise.allSettled([refreshPublications(kind),pending()]);
-   const failure=results.find(r=>r.status==="rejected");if(failure)throw failure.reason;
+   await refreshPublicationAndPending(kind);
   }),"primary"));
  }else{
   const done=node("p",uiText("已阅读","done")+" · "+publicationTime(row.read_at));
@@ -385,7 +389,7 @@ function managedCard(kind,row,candidates){
      {publication_id:row.id,expected_token:row.change_token,payload,recipients:chosen}));
     },async()=>{
     msg(uiText("已保存"));
-    await refreshPublications(kind);await pending();
+    await refreshPublicationAndPending(kind);
    })));
  }
  if(row.status==="published"&&canDelete){
@@ -395,7 +399,7 @@ function managedCard(kind,row,candidates){
     check(await db.rpc("revoke_publication",{publication_id:row.id,expected_token:row.change_token}));
     },async()=>{
     msg(uiText("已移入回收站"));
-    await refreshPublications(kind);await pending();
+    await refreshPublicationAndPending(kind);
    }),"danger"));
  }
  card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null,
