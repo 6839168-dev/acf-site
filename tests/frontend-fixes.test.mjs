@@ -152,9 +152,10 @@ assert.match(app,/mountEmployeePermissionEditor\(\{[^\n]*refresh:\(\)=>loadAdmin
 const permissionEditor=await read("work/employee-permissions.js");
 assert.match(permissionEditor,/await db\.rpc\("save_employee_permissions",[\s\S]*?await refresh\(\)/,
   "permission save must await the injected refresh");
-assert.match(app,/editEmployeeProfile\(u.id,u.display_name,[\s\S]*?\(\)=>loadAdmin\(true\)\)/);
+assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*refresh:\(\)=>loadAdmin\(true\)/);
 assert.match(app,/async function editEmployeeProfile[\s\S]*?canSubmit:changed[\s\S]*?await manage\(data\)[\s\S]*?await refresh\(\)/);
-assert.match(app,/editEmployeeProfile\(id,item.name,item.account.login_account,[\s\S]*?loadScopedEmployees\)/);
+assert.match(app,/activeEmployeeActions\(id,item.name,\{[^}]*refresh:loadScopedEmployees/);
+assert.match(app,/editEmployeeProfile\(id,name,account,canName,canAccount,refresh\)/);
 assert.match(app,/employeePurgeButton\(row\.employee_id,row\.display_name,refresh\)/,
   "recycle purge must refresh the hub and employee list");
 
@@ -206,8 +207,8 @@ assert.ok(!app.includes("createDialog(title,[body,read]"),
 
 // Employee password reset is shared by both roles and uses the common field.
 assert.match(app,/function employeeResetPasswordButton\(id\)[\s\S]*?createPasswordField\(null,[\s\S]*?onConfirm:async\(\)=>[\s\S]*?manage\(\{action:"reset",id,password:field.input.value\}\)/);
-assert.match(app,/scopedActions.push\(employeeResetPasswordButton\(id\)\)/);
-assert.match(app,/accountActions.append\(employeeResetPasswordButton\(u.id\)\)/);
+assert.match(app,/if\(canReset\)buttons.push\(employeeResetPasswordButton\(id\)\)/);
+assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:true/);
 
 // Exercise the extracted account actions without a browser or live database.
 {

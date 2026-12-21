@@ -1670,7 +1670,7 @@ function employeeBackupButton(id) {
     }finally{backupBusy=false;}
   },safe);
 }
-const {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile} = createEmployeeActions({
+const {retireButton, employeeStatusButton, employeeCard, employeeDetails, employeeCardHeader, activeEmployeeActions} = createEmployeeActions({
   db,action,check,askInput,askConfirm,askDiscard,manage,translateError,msg,loadAdmin,refreshRecycleCounts
 });
 // Guard native disclosure changes before the browser closes an edited card.
@@ -1709,9 +1709,10 @@ async function loadScopedEmployees() {
   await collect("employee_admin_targets","account");
   if(me?.id!==owner||me.is_admin)return;
   function renderEmployee([id,item]){
-    const card=employeeCard(item.name);
-    if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
-    if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
+    const {card}=employeeCardHeader(item.name,{
+      status:item.status?uiText(item.status.active?"已启用":"已停用"):null,
+      account:item.account?.login_account||null
+    });
     if(item.status?.active===false || item.retire){
       card.append(createActionRow(
         item.status && employeeStatusButton(id,item.name,false,loadScopedEmployees),
@@ -1719,14 +1720,11 @@ async function loadScopedEmployees() {
       return card;
     }
     const details=employeeDetails(card);
-    const scopedActions=[];
-    if(item.status) scopedActions.push(employeeStatusButton(id,item.name,true,loadScopedEmployees));
-    if(item.account?.rename_name||item.account?.rename_account)
-      scopedActions.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,item.name,item.account.login_account,
-        item.account.rename_name,item.account.rename_account,loadScopedEmployees)));
-    if(item.account?.reset_password)
-      scopedActions.push(employeeResetPasswordButton(id));
-    details.append(createActionRow(scopedActions));
+    details.append(createActionRow(activeEmployeeActions(id,item.name,{
+      account:item.account?.login_account,canStatus:Boolean(item.status),
+      canName:item.account?.rename_name,canAccount:item.account?.rename_account,
+      canReset:item.account?.reset_password,refresh:loadScopedEmployees
+    })));
     return card;
   }
   renderEmployeeList(panel,[...people],{isDisabled:([,item])=>item.status?.active===false||Boolean(item.retire),renderEmployee,action});
@@ -1817,11 +1815,10 @@ async function loadEmployeeManagementContent(){
   const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
   const users=employees.filter(u=>!u.retired_at);
   function renderEmployee(u) {
-      const a = employeeCard(u.display_name);
-      const summary = document.createElement("div");
-      summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
-      a.append(summary);
-      if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
+      const {card:a,summary}=employeeCardHeader(u.display_name,{
+        status:uiText(accountRole(u,false))+" · "+uiText(u.active?"启用":"停用"),
+        account:accounts.has(u.id)?accounts.get(u.id):null
+      });
       if(!u.active){
         a.append(createActionRow(employeeStatusButton(u.id,u.display_name,false),retireButton(u.id,u.display_name)));
         // Read-only administrator backup is separate from account actions.
@@ -1834,10 +1831,10 @@ async function loadEmployeeManagementContent(){
         const accountActions = node("div");
         accountActions.className = "employeeAccountActions uiActions uiActionRow";
         details.append(accountActions);
-        accountActions.append(employeeStatusButton(u.id,u.display_name,true));
-        accountActions.append(action(uiText("修改资料"),()=>editEmployeeProfile(u.id,u.display_name,
-          accounts.get(u.id),true,accounts.has(u.id),()=>loadAdmin(true))));
-        accountActions.append(employeeResetPasswordButton(u.id));
+        accountActions.append(...activeEmployeeActions(u.id,u.display_name,{
+          account:accounts.get(u.id),canStatus:true,canName:true,canAccount:accounts.has(u.id),
+          canReset:true,refresh:()=>loadAdmin(true)
+        }));
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       return a;
