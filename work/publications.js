@@ -405,7 +405,7 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
  const owner=currentUser()?.id;
  if(!owner||!currentUser()?.is_admin)return;
  const body=node("div");
- if(container)container.replaceChildren(body);
+ if(container){container.replaceChildren(body);showLoading(body,uiText("加载中…"));}
  const current=()=>currentUser()?.id===owner&&currentUser()?.is_admin&&(!container||body.isConnected);
  async function render(){
   const rows=check(await db.rpc("publication_recycle",{kind}));
@@ -427,7 +427,7 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
    body.append(card);
   }
  }
- await render();
+ try{await render();}catch(error){if(container&&current())body.textContent=translateError(error.message);throw error;}
  if(!container&&current())publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
 }
 function publicationDirty(){

@@ -153,8 +153,10 @@ assert.match(app, /async function loadEmployeesOnDemand\(force=false\)/);
 assert.match(app, /if\(!force\)return employeeLoadPromise;/);
 assert.ok(!app.includes("if(adminLoadPromise)return adminLoadPromise;"),
   "loadAdmin must not skip the employee list while a load is in flight");
-assert.ok((app.match(/await loadAdmin\(true\)/g) || []).length >= 5,
+assert.ok((app.match(/await (?:loadAdmin|loadEmployeesOnDemand)\(true\)/g) || []).length >= 5,
   "employee save paths force a fresh list");
+assert.match(app,/employeePurgeButton\(row\.employee_id,row\.display_name,refresh\)/,
+  "recycle purge must refresh the hub and employee list");
 
 // 2026-12-19 dialog unification: one fixed width, lg variant, submission
 // confirm folded into confirmDialog, approval copy names the object.

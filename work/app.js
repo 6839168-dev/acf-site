@@ -1682,7 +1682,7 @@ function retireButton(id,name) {
     const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
-    await loadAdmin(true);msg(uiText("登录账号已删除，历史记录已保留"));
+    await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
   }, "danger");
 }
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
@@ -3240,8 +3240,9 @@ function recycleContainer(key){
 async function refreshRecycleCounts(hub=recycleHub){
   if(!hub||hub!==recycleHub||!hub.content.isConnected||!me?.is_admin||me.id!==hub.owner)return;
   try{
+    const request=(hub.countRequest||0)+1;hub.countRequest=request;
     const counts=check(await db.rpc("recycle_category_counts"));
-    if(hub!==recycleHub||!hub.content.isConnected||me?.id!==hub.owner)return;
+    if(request!==hub.countRequest||hub!==recycleHub||!hub.content.isConnected||me?.id!==hub.owner)return;
     for(const item of hub.items)hub.nav.buttons.get(item.key).textContent=item.title+" ("+(counts?.[item.key]??"?")+")";
   }catch(error){if(hub===recycleHub&&hub.content.isConnected)msg(translateError(error.message));}
 }

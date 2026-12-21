@@ -158,7 +158,10 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
     for(const item of items){const el=new El("div");
       el.className="recordItem";el.textContent=label(item);container.append(el);}};
   const {createReportManagement}=await import("../work/management.js");
+  const hubContent=new El("div"), hubNav=new El("div");
+  let activeHubKey=null;
   const mgmt=createReportManagement({
+    recycleContainer:key=>activeHubKey===null?panel:key===activeHubKey?hubContent:null,
     db,profile:()=>({id:"admin",is_admin:true}),
     teamPermission:()=>true,
     check:r=>{if(r.error)throw Error(r.error.message);return r.data;},
@@ -291,6 +294,21 @@ assert.ok(migration.includes("operation_grant_group_is_leader_fixed")
     "scope clear must page the full set");
   assert.equal(calls.filter(c=>c[0]==="delete_work_reports").at(-1)[1].scope_action,
     "scope");
+
+  // Recycle flows mount inside the hub without replacing its navigation.
+  panel.replaceChildren(hubNav,hubContent);
+  activeHubKey="reports";
+  await mgmt.recycle();
+  assert.equal(panel.children[0],hubNav);
+  assert.ok(hubContent.textContent.includes("Boss 删除于 "));
+  activeHubKey="plans";
+  await mgmt.planRecycle();
+  assert.equal(panel.children[0],hubNav);
+  assert.ok(hubContent.textContent.includes("已删除员工 删除于 "));
+  const prior=hubContent.children[0];
+  await mgmt.recycle(); // late refresh from a different category
+  assert.equal(hubContent.children[0],prior,"obsolete category must not replace active content");
+  activeHubKey=null;
 
   // Non-admin with legacy purge permission: recycle panels are blocked, the
   // own row is excluded from list queries.
