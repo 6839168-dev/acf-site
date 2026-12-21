@@ -333,7 +333,11 @@ assert.match(app,/unreadPublications,pendingWork,pendingPlans\]\.find/);
 
 assert.match(app,/await onRead\(\);\s*dialog.close\(\);\s*if\(me\?\.id===owner\)\{\s*const results=await Promise.allSettled/);
 assert.match(app,/onRefresh:\(\)=>refreshPublications\(kind\)/);
-assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)return;/);
+assert.match(app,/const rows=await refreshPublications\(kind\);\s*if\(currentUser\(\)\?\.id!==owner\|\|!rows\)return;\s*const row=rows.find\(r=>r.id===id&&!r.hidden\);\s*if\(!row\|\|row.read_at\)return;/);
+{
+ const open=app.slice(app.indexOf("async function openPublication(kind,id,version)"),app.indexOf("function discardPublicationEdits()"));
+ assert.doesNotMatch(open,/db.rpc\("my_publications"/);
+}
 
 {
  const assign=app.slice(app.indexOf("async function assignTasks("),app.indexOf("let activeRecordAction"));
