@@ -559,6 +559,9 @@ function personalSettingsSnapshot() {
   ]);
 }
 let savedPersonalSettings = null;
+let settingsSaving=false;
+function settingsCurrent(owner,permission=()=>true){return me?.id===owner&&me.active&&permission();}
+function settingsSubmit(fn){return safe(async e=>{if(settingsSaving||!me?.active)return;settingsSaving=true;try{await fn(e,me.id);}finally{settingsSaving=false;}});}
 $("preferencesTab").onclick = () => {
   for (const section of $("preferences").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
@@ -577,11 +580,11 @@ $("copyWords").onclick = () => {
   $("customWords").value = settings.quick_words.join("\n");
   wordMode();
 };
-$("prefForm").onsubmit = safe(async (e) => {
+$("prefForm").onsubmit = settingsSubmit(async (e,owner) => {
   e.preventDefault();
   try {
     const submittedSettings = personalSettingsSnapshot();
-    prefs = check(
+    const saved = check(
       await db
         .from("user_preferences")
         .upsert({
@@ -596,6 +599,8 @@ $("prefForm").onsubmit = safe(async (e) => {
         .select()
         .single(),
     );
+    if(!settingsCurrent(owner))return;
+    prefs=saved;
     renderOptions();
     applyPersonalNavigation();
     savedPersonalSettings = submittedSettings;
@@ -604,12 +609,15 @@ $("prefForm").onsubmit = safe(async (e) => {
     msg(translateError(e.message));
   }
 });
-$("systemForm").onsubmit = safe(async (e) => {
+$("systemForm").onsubmit = settingsSubmit(async (e,owner) => {
   e.preventDefault();
   try {
-    settings = check(
+    if(!settingsCurrent(owner,()=>teamPermission("can_set_deadline")))return;
+    const saved = check(
       await db.rpc("set_factory_deadline",{days:Number($("deadline").value)||null}).single(),
     );
+    if(!settingsCurrent(owner))return;
+    settings=saved;
     renderOptions();
     syncEntryDate();
     msg(uiText("系统设置已保存"));
@@ -649,16 +657,21 @@ function systemConfigDirty() {
   const values=systemConfigValues();
   return configFields.some(([,key])=>values[key]!==settings[key]);
 }
-$("systemConfigForm").onsubmit=safe(async(e)=>{
+$("systemConfigForm").onsubmit=settingsSubmit(async(e,owner)=>{
   e.preventDefault();
   try {
+    if(!settingsCurrent(owner,()=>me.is_admin))return;
     const values=systemConfigValues();
     // Changing the factory time zone re-bases every civil-date rule.
     if(values.factory_timezone!==settings.factory_timezone
       && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("修改时区"),variant:"danger"}))return;
-    settings=check(await db.rpc("save_system_configuration",{config:values}).single());
+    if(!settingsCurrent(owner,()=>me.is_admin)||$("admin").hidden)return;
+    const saved=check(await db.rpc("save_system_configuration",{config:values}).single());
+    if(!settingsCurrent(owner))return;
+    const unchanged=JSON.stringify(systemConfigValues())===JSON.stringify(values);
+    settings=saved;
     applyDisplayConfig(settings,language);
-    syncSystemConfigForm();
+    if(unchanged)syncSystemConfigForm();
     syncEntryDate();
     msg(uiText("系统设置已保存"));
   } catch (error) {
@@ -725,7 +738,7 @@ let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
   const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#arrangementsTab,#noticesTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
-  if(ownerEmailBusy){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(ownerEmailBusy||settingsSaving){event.preventDefault();event.stopImmediatePropagation();return;}
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   const dirtyPublication=publicationDirty()
     &&!Object.values(publicationKinds).some(c=>target.id===c.tab&&!$(c.section).hidden);
@@ -1804,13 +1817,16 @@ async function loadAdmin(forceEmployees=false){
   if(employeeManagement.open)await loadEmployeesOnDemand(forceEmployees);
 }
 async function loadAdminContent() {
+  const owner=me.id;
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
   $("employeeManagement").hidden=false;
   $("backupPanel").hidden=!systemOwner;
 
-  settings=check(await db.from("system_settings").select("*").eq("id",1).single());
+  const latest=check(await db.from("system_settings").select("*").eq("id",1).single());
+  if(!settingsCurrent(owner)||$("admin").hidden||settingsSaving)return;
+  settings=latest;
   $("deadline").value=settings.submission_deadline_days ?? "";
   $("systemForm").closest("details").hidden=!(teamPermission("can_set_deadline")||me.is_admin);
   $("systemForm").hidden=!teamPermission("can_set_deadline");
@@ -1918,7 +1934,8 @@ $("newEmployee").onsubmit = safe(async () => {
   } finally {button.disabled=false;}
 });
 $("changePassword").onclick = safe(async () => {
-  if(ownerEmailBusy)return;
+  if(ownerEmailBusy||!me?.active)return;
+  const owner=me.id;
   clearOwnerEmailForm();$("ownerEmailPanel").open=false;
   const form=node("form");
   const fields=[];
@@ -1950,6 +1967,7 @@ $("changePassword").onclick = safe(async () => {
     let signedIn=false;
     try{
       const user=check(await db.auth.getUser()).user;
+      if(!settingsCurrent(owner)||user?.id!==owner)return;
       const result=await verifier.auth.signInWithPassword({email:user.email,password:oldPassword});
       if(result.error){
         error.textContent=uiText(result.error.code==="invalid_credentials"?"原密码不正确":"暂时无法验证原密码，请稍后重试");
@@ -1957,6 +1975,7 @@ $("changePassword").onclick = safe(async () => {
       }
       signedIn=true;
       if(result.data.user?.id!==user.id)throw Error(uiText("暂时无法验证原密码，请稍后重试"));
+      if(!settingsCurrent(owner))return;
       check(await verifier.auth.updateUser({password}));
       dialog.close();msg(uiText("密码已修改"));
     // translateError always yields localized text (weak-password, network
@@ -2012,7 +2031,8 @@ ownerEmailPanel.addEventListener("toggle",()=>{
  }else if(!ownerEmailBusy)clearOwnerEmailForm();
 });
 ownerEmailForm.onsubmit=async event=>{
- event.preventDefault();if(ownerEmailBusy||!systemOwner)return;
+ event.preventDefault();if(ownerEmailBusy||!systemOwner||!me?.active)return;
+ const owner=me.id;
  ownerEmailError.textContent="";
  const body=Object.fromEntries(ownerEmailFields.map(f=>[f.name,f.value]));
  for(const key of ["oldEmail","newEmail","confirmEmail"])body[key]=body[key].trim().toLowerCase();
@@ -2026,6 +2046,7 @@ ownerEmailForm.onsubmit=async event=>{
  const controls=[...ownerEmailForm.querySelectorAll("input,button")];controls.forEach(f=>f.disabled=true);
  try{
   if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。"),{confirmLabel:uiText("确认更换")}))return;
+  if(!settingsCurrent(owner,()=>systemOwner))return;
   const result=await invokeAccountFunction("change-owner-email",body);
   if(result?.ok!==true)throw Error("更换结果暂不明确，请联系维护人员");
   clearOwnerEmailForm();
