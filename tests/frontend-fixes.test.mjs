@@ -154,7 +154,10 @@ assert.match(permissionEditor,/await db\.rpc\("save_employee_permissions",[\s\S]
   "permission save must await the injected refresh");
 assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*refresh:\(\)=>loadAdmin\(true\)/);
 assert.match(app,/async function editEmployeeProfile[\s\S]*?canSubmit:changed[\s\S]*?await manage\(data\)[\s\S]*?await refresh\(\)/);
-assert.match(app,/activeEmployeeActions\(id,item.name,\{[^}]*refresh:loadScopedEmployees/);
+assert.match(app,/activeEmployeeActions\(id,item.name,\{[^}]*refresh:\(\)=>loadEmployeesOnDemand\(true\)/);
+assert.match(app,/employeeStatusButton\(id,item.name,false,\(\)=>loadEmployeesOnDemand\(true\)\)/);
+assert.match(app,/while\(employeeLoadPromise&&employeeLoadOwner===owner\)/);
+assert.match(app,/if\(adminLoadPromise\)await adminLoadPromise;\s*if\(!canLoad\(\)\)return;/);
 assert.match(app,/editEmployeeProfile\(id,name,account,canName,canAccount,refresh\)/);
 assert.match(app,/employeePurgeButton\(row\.employee_id,row\.display_name,refresh\)/,
   "recycle purge must refresh the hub and employee list");
