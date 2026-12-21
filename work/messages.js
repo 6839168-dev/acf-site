@@ -751,8 +751,6 @@ export const messages = {
   "状态：": ["Status: ", "Estado: "],
   "⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。": ["⚠ This is an older backup without arrangement/notice and plan recycle-bin data. Restoring will clear all current arrangements/notices (including read records) and the plan recycle bin. Confirm before restoring.", "⚠ Esta es una copia antigua sin datos de asignaciones/avisos ni de la papelera de planes. Al restaurarla se borrarán todas las asignaciones/avisos actuales (incluidos los registros de lectura) y la papelera de planes. Confirme antes de restaurar."],
   "旧版备份恢复将清空当前安排/通知与计划回收站。": ["This older backup will clear current arrangements/notices and the plan recycle bin.", "Esta copia antigua borrará las asignaciones/avisos actuales y la papelera de planes."],
-  " 条超期回收站记录恢复后可能被定时清理。": [" expired recycle-bin entries may be removed by scheduled cleanup after restoring.", " registros vencidos de la papelera pueden eliminarse en la limpieza programada tras restaurar."],
-  "其中 ": ["Of these, ", "De estos, "],
   "催办": ["Reminder", "Recordatorio"],
   "催办人": ["Reminder sender", "Remitente del recordatorio"],
   "这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。": ["This is an older backup without the newer settings such as system name and time zone. Restoring resets those settings to defaults.", "Esta es una copia antigua sin los ajustes nuevos como el nombre del sistema y la zona horaria. Al restaurarla, esos ajustes vuelven a los valores predeterminados."],

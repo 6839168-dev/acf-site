@@ -1,4 +1,4 @@
-import {jsonBackupFile,validSystemBackup} from "./backup.js";
+import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
 import {createPublications} from "./publications.js";
@@ -1388,11 +1388,7 @@ function showBackupPreview(filename,result,backup,owner){
   warning(uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
  // Old-format business/full backups predate the publication and plan
  // recycle sections: absent sections restore as empty, wiping current data.
- const businessData=result.kind==="full"?backup.data?.business
-  :result.kind==="business"?backup.data:null;
- const legacySections=businessData&&["plan_recycle_bin","publication_drafts","publications",
-  "publication_versions","publication_recipients","publication_reads",
-  "publication_hides","publication_audit"].some(key=>!(key in businessData));
+ const legacySections=hasLegacyBusinessSections(result,backup);
  if(legacySections)
   warning(uiText("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。"));
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
@@ -1419,9 +1415,7 @@ function showBackupPreview(filename,result,backup,owner){
  if(result.kind==="full"&&result.retired_current_employees>0)
   dialog.append(node("p",uiText("备份员工已注销登录账号，无法恢复完整系统。已删除的登录账号不能通过恢复找回。")));
  // Full restore needs the preview concurrency token current_full_checksum; without it the button stays hidden.
- const restoreKind=result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")?"configuration":
-  result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":
-  result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result.retired_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_full_checksum||"")?"full":null;
+ const restoreKind=eligibleRestoreKind(result,backup);
  if(result.kind==="full"&&result.missing_current_employees===0&&result.retired_current_employees===0&&!restoreKind)
   dialog.append(node("p",uiText("完整系统恢复暂未启用，请重新检查备份。")));
  if(restoreKind){
@@ -1438,9 +1432,7 @@ function showBackupPreview(filename,result,backup,owner){
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");backupFooter.before(status);
    try{
-    const confirmExtra=[legacySections?uiText("旧版备份恢复将清空当前安排/通知与计划回收站。"):"",
-     expiredRecycle?uiText("其中 ")+expiredRecycle+uiText(" 条超期回收站记录恢复后可能被定时清理。"):""]
-     .filter(Boolean).join("\n");
+    const confirmExtra=legacySections?uiText("旧版备份恢复将清空当前安排/通知与计划回收站。"):"";
     if(!await askConfirm(uiText(restoreText.confirm)+(confirmExtra?"\n\n"+confirmExtra:""),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
@@ -1481,17 +1473,17 @@ backupFile.onchange=safe(async()=>{
  const owner=me.id;
  preflightBusy=true;backupChoose.disabled=true;backupChoose.setAttribute("aria-busy","true");
  try{
-  if(!/\.json$/i.test(file.name))throw Error(uiText("备份格式无效"));
-  if(file.size>10*1024*1024)throw Error(uiText("备份文件过大，请联系维护人员。"));
   let backup;
-  try{backup=JSON.parse(await file.text());}catch{throw Error(uiText("备份格式无效"));}
-  if(!backup||typeof backup!=="object"||Array.isArray(backup))throw Error(uiText("备份格式无效"));
-  if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
+  try{backup=await readBackupFile(file);}catch(error){
+   throw Error(error.message==="too-large"?uiText("备份文件过大，请联系维护人员。"):uiText("备份格式无效"));
+  }
+  const stillCurrent=()=>me?.id===owner&&me.active&&systemOwner&&!$("admin").hidden&&$("backupPanel").open;
+  if(!stillCurrent())return;
   msg(uiText("检查中"),true);
   const result=check(await db.rpc("preview_backup_restore",{backup}));
-  if(me?.id!==owner||!systemOwner||$("admin").hidden||!$("backupPanel").open)return;
-  if(!check(await db.rpc("is_system_owner"))||me?.id!==owner||$("admin").hidden||!$("backupPanel").open)return;
-  if(result?.checksum_valid!==true||typeof result.restore_enabled!=="boolean"||typeof result.missing_current_employees!=="number"||typeof result.retired_current_employees!=="number"||!["business","configuration","full"].includes(result.kind))throw Error(uiText("备份格式无效"));
+  if(!stillCurrent())return;
+  if(!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
+  if(!validBackupPreview(result))throw Error(uiText("备份格式无效"));
   showBackupPreview(file.name,result,backup,owner);
  }finally{
   msg("");preflightBusy=false;backupChoose.disabled=false;backupChoose.removeAttribute("aria-busy");
