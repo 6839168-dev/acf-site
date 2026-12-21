@@ -1,3 +1,4 @@
+import {jsonBackupFile,validSystemBackup} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
 import {createPublications} from "./publications.js";
@@ -1342,20 +1343,15 @@ for(const [id,rpc,kind,label] of backupActions){
     backupBusy=true;
     backupButtons.forEach(b=>b.disabled=true);
     try{
-    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消下载"),confirmLabel:uiText("继续下载")}))return;
-    if(preflightBusy||restoreBusy||!systemOwner||me?.id!==owner)return;
-    backupButtons.forEach(b=>{b.disabled=true;b.setAttribute("aria-busy","true");});
-    try{
+      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消下载"),confirmLabel:uiText("继续下载")}))return;
+      if(preflightBusy||restoreBusy||!systemOwner||me?.id!==owner||!me.active)return;
+      backupButtons.forEach(b=>b.setAttribute("aria-busy","true"));
       const data=check(await db.rpc(rpc));
-      if(me?.id!==owner||!systemOwner)return;
-      if(data?.format!=="openaa-"+kind+"-backup-v1"||data.schema_version!==1||!data.data||!/^[a-f0-9]{64}$/.test(data.checksum||""))throw Error(uiText("备份格式无效"));
-      if(!check(await db.rpc("is_system_owner"))||me?.id!==owner)return;
-      downloadFile(new File([JSON.stringify(data,null,2)],"acf-"+kind+"-backup-"+today()+".json",{type:"application/json"}));
+      if(me?.id!==owner||!systemOwner||!me.active)return;
+      if(!validSystemBackup(data,kind))throw Error(uiText("备份格式无效"));
+      if(!check(await db.rpc("is_system_owner"))||me?.id!==owner||!systemOwner||!me.active)return;
+      downloadFile(jsonBackupFile(data,"acf-"+kind+"-backup-"+today()+".json"));
       msg(uiText("备份文件已生成，请妥善保存。"));
-    }finally{
-      backupBusy=false;
-      backupButtons.forEach(b=>{b.disabled=false;b.removeAttribute("aria-busy");});
-    }
     }finally{
       backupBusy=false;
       backupButtons.forEach(b=>{b.disabled=false;b.removeAttribute("aria-busy");});
@@ -1648,7 +1644,7 @@ function employeePurgeButton(id,name,refresh=()=>loadAdmin(true)) {
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
     const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"],["publication_drafts","安排通知草稿"],["grants_given","授予他人的额外授权"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
-    downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
+    downloadFile(jsonBackupFile(data,"employee-"+id+"-backup.json"));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
     const field=createInput("text");
     const phrase=uiText("永久删除");
@@ -1661,12 +1657,17 @@ function employeePurgeButton(id,name,refresh=()=>loadAdmin(true)) {
 }
 function employeeBackupButton(id) {
   return createDownloadAction(uiText("下载员工数据备份"),async()=>{
-    if(backupBusy)return;backupBusy=true;
+    if(backupBusy||preflightBusy||restoreBusy||!me?.active||!me.is_admin)return;
+    const owner=me.id;
+    const stillCurrent=()=>me?.id===owner&&me.active&&me.is_admin;
+    backupBusy=true;
     try{
-    if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工数据备份")}))return;
-    const data=check(await db.rpc("employee_removal_backup",{employee:id}));
-    downloadFile(new File([JSON.stringify(data,null,2)],"employee-"+id+"-backup.json",{type:"application/json"}));
-    msg(uiText("备份文件已生成，请妥善保存。"));
+      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工数据备份")}))return;
+      if(!stillCurrent())return;
+      const data=check(await db.rpc("employee_removal_backup",{employee:id}));
+      if(!stillCurrent())return;
+      downloadFile(jsonBackupFile(data,"employee-"+id+"-backup.json"));
+      msg(uiText("备份文件已生成，请妥善保存。"));
     }finally{backupBusy=false;}
   },safe);
 }

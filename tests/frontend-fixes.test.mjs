@@ -244,3 +244,21 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
   typed="删除账号";await retire.run();
   assert.deepEqual(calls,[["retire_employee_account",{employee:"employee",confirmation:"删除账号"}],["refresh",true],["recycle"]]);
 }
+
+// Backup generation retains the original envelope, bytes and MIME type.
+{
+  const {jsonBackupFile,validSystemBackup}=await import("../work/backup.js");
+  for(const kind of ["business","configuration","full"]){
+    const data={format:"openaa-"+kind+"-backup-v1",schema_version:1,data:{name:"测试"},checksum:"a".repeat(64)};
+    assert.equal(validSystemBackup(data,kind),true);
+    for(const bad of [null,{...data,format:"wrong"},{...data,schema_version:2},{...data,data:null},{...data,checksum:"bad"}])
+      assert.equal(validSystemBackup(bad,kind),false);
+    const filename="acf-"+kind+"-backup.json";
+    const file=jsonBackupFile(data,filename);
+    assert.equal(file.name,filename);
+    assert.equal(file.type,"application/json");
+    assert.equal(await file.text(),JSON.stringify(data,null,2));
+  }
+  assert.match(app,/if\(!validSystemBackup\(data,kind\)\)throw Error/);
+  assert.match(app,/if\(!stillCurrent\(\)\)return;\s*downloadFile\(jsonBackupFile\(data,"employee-"/);
+}
