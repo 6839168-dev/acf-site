@@ -1,4 +1,4 @@
-import {createRecycleCountRefresh,createRecycleExclusive} from "./recycle.js";
+import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
 import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
@@ -3034,17 +3034,19 @@ async function renderRecycledEmployees(container){
     await refreshRecycleCounts();
     if(current())await renderRecycledEmployees(container);
   };
-  let offset=0;
   const exclusive=createRecycleExclusive(current);
+  const loadPage=createOffsetPageLoader({
+    current,read:async offset=>check(await db.rpc("employee_recycle_entries").order("deleted_at",{ascending:false}).order("employee_id").range(offset,offset+49))
+  });
   async function next(){
-    const rows=check(await db.rpc("employee_recycle_entries").order("deleted_at",{ascending:false}).order("employee_id").range(offset,offset+49));
-    if(!current())return;
-    if(!offset){body.replaceChildren();if(!rows.length)body.append(createEmpty(uiText("暂无内容")));}
-    offset+=rows.length;
+    const page=await loadPage();
+    if(!page||!current())return;
+    const {rows,first}=page;
+    if(first){body.replaceChildren();if(!rows.length)body.append(createEmpty(uiText("暂无内容")));}
     for(const row of rows){
       const card=employeeCard(row.display_name);
       if(row.login_account)card.append(node("small",uiText("登录账号：")+row.login_account));
-      card.append(node("small",(row.deleted_by_name||uiText("已删除员工"))+uiText(" 删除于 ")+usDateTime(row.deleted_at,settings.factory_timezone)));
+      card.append(node("small",recycleDeletionText(row,value=>usDateTime(value,settings.factory_timezone))));
       card.append(node("small",uiText("账号已删除 · 历史记录保留")));
       if(!row.can_restore)card.append(node("small",uiText("旧版注销账号无法直接恢复")));
       card.append(createActionRow(

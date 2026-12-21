@@ -1,3 +1,4 @@
+import {createRecycleExclusive,createOffsetPageLoader,recycleDeletionText} from "./recycle.js";
 import { node, bindAction, createInput, createPasswordField, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
 import { uiText, errorText } from "./i18n.js";
 import { monthRange, usDate, usDateTime } from "./dates.js";
@@ -102,15 +103,15 @@ export function createReportManagement({
   const fetchPage = async (makeQuery, offset) =>
     check(await makeQuery().range(offset, offset + PAGE_SIZE - 1));
   function moreButton(makeQuery, firstPage, appendRows, isCurrent = () => true) {
-    let offset = firstPage.length;
-    const button = action(uiText("加载更多"), async () => {
-      const page = await fetchPage(makeQuery, offset);
-      if (!isCurrent()) return;
-      offset += page.length;
-      appendRows(page);
-      button.hidden = page.length < PAGE_SIZE;
+    const loadPage=createOffsetPageLoader({offset:firstPage.length,current:isCurrent,read:offset=>fetchPage(makeQuery,offset)});
+    const exclusive=createRecycleExclusive(isCurrent);
+    const button = action(uiText("加载更多"), () => exclusive(async () => {
+      const page=await loadPage();
+      if(!page||!isCurrent())return;
+      appendRows(page.rows);
+      button.hidden = page.rows.length < PAGE_SIZE;
       row.hidden = button.hidden;
-    });
+    }));
     const row = createActionRow(button);
     button.hidden = firstPage.length < PAGE_SIZE;
     row.hidden = button.hidden;
@@ -397,9 +398,7 @@ export function createReportManagement({
             node("strong", cfg.cardHead(row)),
             node(
               "small",
-              (row.deleted_by_name === "已删除员工" || !row.deleted_by_name ? uiText("已删除员工") : row.deleted_by_name) +
-                uiText(" 删除于 ") +
-                dateTime(row.deleted_at),
+              recycleDeletionText(row,dateTime),
             ),
           );
           if (row.deletion_reason)

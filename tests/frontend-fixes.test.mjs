@@ -35,8 +35,20 @@ assert.deepEqual(messages["操作失败，请稍后重试或联系管理员。"]
 
 // 3. Management recycle-bin/log timestamps use factory time, not device time.
 assert.match(management, /const dateTime = \(value\) => usDateTime\(value, factoryTimeZone\?\.\(\) \|\| "America\/New_York"\);/);
-// Shared recycle flow (both bins) + logEntry = 2 source sites.
-assert.equal((management.match(/dateTime\(row\.(deleted_at|occurred_at)\)/g) || []).length, 2);
+// Recycle metadata uses the same factory-time formatter as log entries.
+const recycleSource=await read("work/recycle.js");
+assert.match(management,/recycleDeletionText\(row,dateTime\)/);
+assert.match(management,/dateTime\(row\.occurred_at\)/);
+assert.match(recycleSource,/dateTime\(row\.deleted_at\)/);
+assert.match(app,/recycleDeletionText\(row,value=>usDateTime\(value,settings\.factory_timezone\)\)/);
+{
+ const {recycleDeletionText}=await import("../work/recycle.js");
+ const row={deleted_by_name:"Test",deleted_at:"2026-12-21T15:00:00Z"};
+ const calls=[];
+ const label=recycleDeletionText(row,value=>{calls.push(value);return "12/21/2026 10:00";});
+ assert.deepEqual(calls,[row.deleted_at]);
+ assert.ok(label.startsWith("Test")&&label.endsWith("12/21/2026 10:00"));
+}
 assert.ok(!/usDateTime\(row\./.test(management), "device-zone timestamp left in management");
 assert.match(app, /createReportManagement\(\{[\s\S]*?factoryTimeZone,/);
 assert.ok(!management.includes("new Date(year"), "month bounds must use shared monthRange");
