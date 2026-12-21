@@ -1,4 +1,4 @@
-import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile} from "./backup.js";
+import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
 import {createPublications} from "./publications.js";
@@ -1424,8 +1424,6 @@ function showBackupPreview(filename,result,backup,owner){
    configuration:{button:"恢复系统配置",confirm:"确认覆盖当前系统配置？系统会自动保留恢复前的配置，不影响员工账号及业务记录。",unconfirmed:"恢复结果无法确认，请重新检查当前配置。",done:"系统配置已恢复。",refresh:"系统配置已恢复，请刷新页面。"},
    full:{button:"恢复完整系统",confirm:"确认整批覆盖当前完整系统？业务数据、系统配置、员工身份设置与授权将一并恢复，系统会自动保留恢复前的数据；总管理员身份及登录账号密码不变。",unconfirmed:"恢复结果无法确认，请重新检查当前完整系统。",done:"完整系统已恢复。",refresh:"完整系统已恢复，请刷新页面。"}
   }[restoreKind];
-  const restoreRpc={business:"restore_business_backup",configuration:"restore_configuration_backup",full:"restore_full_backup"}[restoreKind];
-  const expectedChecksum={business:result.current_business_checksum,configuration:result.current_configuration_checksum,full:result.current_full_checksum}[restoreKind];
   const stillCurrent=()=>dialog.open&&me?.id===owner&&me.active&&systemOwner&&!$("admin").hidden&&$("backupPanel").open;
   const restore=action(uiText(restoreText.button),async()=>{
    if(restoring||restoreBusy||backupBusy||preflightBusy||!stillCurrent())return;
@@ -1436,15 +1434,16 @@ function showBackupPreview(filename,result,backup,owner){
     if(!await askConfirm(uiText(restoreText.confirm)+(confirmExtra?"\n\n"+confirmExtra:""),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
-    const receipt=check(await db.rpc(restoreRpc,{backup,expected_current_checksum:expectedChecksum}));
-    if(receipt?.restored!==true||receipt.restored_checksum!==backup.checksum)throw Error(uiText(restoreText.unconfirmed));
+    await executeBackupRestore({kind:restoreKind,result,backup,
+      rpc:async(name,args)=>check(await db.rpc(name,args)),unconfirmed:uiText(restoreText.unconfirmed)});
     if(!stillCurrent())return;
     restore.remove();
     status.textContent=uiText(restoreText.done);
     try{
-     if(restoreKind==="business"){generation=check(await db.rpc("report_generation"));await loadAdmin();await refreshApprovalNotice();}
-     else if(restoreKind==="full"){generation=check(await db.rpc("report_generation"));await loadAdmin();await refreshApprovalNotice();if(stillCurrent()){renderOptions();syncEntryDate();}}
-     else{await loadAdmin();if(stillCurrent()){renderOptions();syncEntryDate();}}
+     await refreshAfterRestore(restoreKind,{
+      refreshGeneration:async()=>{const next=check(await db.rpc("report_generation"));if(stillCurrent())generation=next;},
+      loadAdmin,refreshApprovalNotice,stillCurrent,refreshOptions:()=>{renderOptions();syncEntryDate();}
+     });
     }catch(error){status.textContent=uiText(restoreText.refresh);}
    }catch(error){
     status.textContent=translateError(error.message);
