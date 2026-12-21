@@ -152,7 +152,7 @@ assert.ok(workflow.includes("20261218040000_my_plan_versions_pagination.sql")
   "CI must apply the pagination migration and run its SQL cases");
 // Personal plans: 100-row list with dedupe, 200-row export loop,
 // exact-period loop (asserted in frontend-fixes too).
-assert.match(app,/personalPlanLoaded\.has\(key\)\)continue;/);
+assert.match(app,/personalPlanPages=createPlanPageState\(v=>v.period_start\+"\|"\+v.period_end\)/);
 assert.ok(!app.includes('db.rpc("my_plan_versions",{from_date:from,to_date:to})'),
   "unpaginated personal plan call left behind");
 // Management: every list pages at 100 through moreButton; scope actions
@@ -236,8 +236,25 @@ await assert.rejects(collectScopedEmployees([["status","status"]],async()=>{thro
 }
 
 // Team pages deduplicate by employee AND period, not period alone.
-assert.match(app,/const key=v\.user_id\+"\|"\+v\.period_start\+"\|"\+v\.period_end;/);
-assert.match(app,/if\(teamPlanLoaded\.has\(key\)\)continue;/);
-assert.match(app,/if\(!append\)\{teamPlanLoaded\.clear\(\);teamPlanList\.replaceChildren\(\);\}/);
+assert.match(app,/teamPlanPages=createPlanPageState\(v=>v.user_id\+"\|"\+v.period_start\+"\|"\+v.period_end\)/);
+assert.match(app,/teamPlanPages.accept\(request,me\?\.id,versions\)/);
+assert.match(app,/if\(!append\)teamPlanList.replaceChildren\(\)/);
 assert.match(app,/const card=createPlanVersionCard\(v\);/);
 assert.match(app,/const card=createPlanVersionCard\(v,name\);/);
+
+{
+ const {createPlanPageState}=await import("../work/plan-pages.js");
+ const state=createPlanPageState(v=>v.id,2);
+ const first=state.begin("a","month");
+ assert.deepEqual(state.accept(first,"a",[{id:1},{id:2}]),{rows:[{id:1},{id:2}],hasMore:true});
+ const next=state.begin("a","month",true);assert.equal(next.offset,2);
+ assert.deepEqual(state.accept(next,"a",[{id:2},{id:3}]),{rows:[{id:3}],hasMore:true});
+ const old=state.begin("a","month",true);assert.equal(old.offset,4);
+ const fresh=state.begin("a","day",true);assert.equal(fresh.offset,0);assert.equal(fresh.append,false);
+ assert.equal(state.accept(old,"a",[{id:4}]),null);
+ assert.equal(state.accept(fresh,"b",[{id:1}]),null);
+ state.reset();assert.equal(state.accept(fresh,"a",[]),null);
+ const newOwner=state.begin("b","day",true);assert.equal(newOwner.offset,0);
+ assert.deepEqual(state.accept(newOwner,"b",[{id:1}]),{rows:[{id:1}],hasMore:false});
+ assert.equal(state.accept(newOwner,"b",[]),null);
+}

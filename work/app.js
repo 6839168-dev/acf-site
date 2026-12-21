@@ -1,3 +1,4 @@
+import {createPlanPageState} from "./plan-pages.js";
 import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
 import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
@@ -224,25 +225,21 @@ $("entry").before(personalSwitch.root);
 personalSwitch.buttons.get("work").id="workRecordsSwitch";
 const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
-let personalPlanSeq=0,personalPlanOffset=0;
-const personalPlanLoaded=new Set();
+const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
 async function refreshPersonalPlans(append=false){
- const seq=++personalPlanSeq,owner=me?.id;
- const bounds=personalPlanQuery.read();if(!bounds){personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
+ const owner=me?.id;
+ const bounds=personalPlanQuery.read();if(!owner||!bounds){personalPlanPages.reset();personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
  const {start:from,end:to}=bounds;
- const offset=append?personalPlanOffset:0;
+ const request=personalPlanPages.begin(owner,JSON.stringify([from,to]),append);
+ const {offset}=request;append=request.append;
  personalPlanMore.hidden=true;
  if(!append)showLoading(personalPlanList,uiText("加载中…"),{preserveExisting:true});
  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to,page_size:100,page_offset:offset}));
- if(seq!==personalPlanSeq||me?.id!==owner)return;
- if(!append){personalPlanLoaded.clear();personalPlanList.replaceChildren();}
- if(!offset&&!versions.length){personalPlanList.textContent=uiText("暂无正式计划");personalPlanOffset=0;return;}
- for(const v of versions){
-  // Appended pages deduplicate by period: an insert shifting offsets
-  // between pages must not render the same period twice.
-  const key=v.period_start+"|"+v.period_end;
-  if(personalPlanLoaded.has(key))continue;
-  personalPlanLoaded.add(key);
+ const page=personalPlanPages.accept(request,me?.id,versions);
+ if(!page)return;
+ if(!append)personalPlanList.replaceChildren();
+ if(!offset&&!versions.length)personalPlanList.textContent=uiText("暂无正式计划");
+ for(const v of page.rows){
   const card=createPlanVersionCard(v);
   const modify=action(uiText("申请修改"),async()=>{
     const itemEditor=createItemListEditor({
@@ -282,8 +279,7 @@ async function refreshPersonalPlans(append=false){
   copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
   personalPlanList.append(card);
  }
- personalPlanOffset=offset+versions.length;
- personalPlanMore.hidden=versions.length<100;
+ personalPlanMore.hidden=!page.hasMore;
 }
 
 let planDraftSeq=0;
@@ -477,31 +473,31 @@ const teamPlanActions=createDownloadShareActions({downloadLabel:uiText("下载�
 const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.share;
 teamPlanExport.hidden=teamPlanShare.hidden=true;
 teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanActions.root,teamPlanList,teamPlanMore);
-let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
-const teamPlanLoaded=new Set();
+let teamPlanNames=new Map();
+const teamPlanPages=createPlanPageState(v=>v.user_id+"|"+v.period_start+"|"+v.period_end);
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
  teamPlanExport.hidden=teamPlanShare.hidden=!teamPermission("can_export_reports");
- const seq=++teamPlanSeq,owner=me.id;
- const bounds=teamPlanQuery.read();if(!bounds){teamPlanList.replaceChildren();teamPlanMore.hidden=true;return;}
+ const owner=me.id;
+ const bounds=teamPlanQuery.read();if(!bounds){teamPlanPages.reset();teamPlanList.replaceChildren();teamPlanMore.hidden=true;return;}
  const {start:from,end:to}=bounds;
- const offset=append?teamPlanOffset:0;
+ const request=teamPlanPages.begin(owner,JSON.stringify([from,to,teamPlanEmployee.value]),append);
+ const {offset}=request;append=request.append;
  teamPlanMore.hidden=true;
  if(!append)showLoading(teamPlanList,uiText("加载中…"),{preserveExisting:true});
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
- if(seq!==teamPlanSeq||me?.id!==owner)return;
- if(!append){teamPlanLoaded.clear();teamPlanList.replaceChildren();}
+ if(!teamPermission("can_view_team_reports"))return;
+ const page=teamPlanPages.accept(request,me?.id,versions);
+ if(!page)return;
+ if(!append)teamPlanList.replaceChildren();
  if(!offset&&!versions.length)teamPlanList.textContent=uiText("暂无正式计划");
- for(const v of versions){
-  const key=v.user_id+"|"+v.period_start+"|"+v.period_end;
-  if(teamPlanLoaded.has(key))continue;
-  teamPlanLoaded.add(key);
+ for(const v of page.rows){
   const name=teamPlanNames.get(v.user_id)||uiText("员工");
   const card=createPlanVersionCard(v,name);
   copyCard(card,planCopyText(name,v.period_start,v.period_end,v.items));
   teamPlanList.append(card);
  }
- teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
+ teamPlanMore.hidden=!page.hasMore;
 }
 teamPlanEmployee.onchange=safe(()=>refreshTeamPlans());
 teamPlanTab.onclick=safe(async()=>{
