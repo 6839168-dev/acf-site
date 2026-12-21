@@ -1,5 +1,5 @@
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
-import {createEmployeeActions,collectEmployeePages} from "./employees.js";
+import {createEmployeeActions,collectEmployeePages,renderEmployeeList} from "./employees.js";
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
@@ -1693,6 +1693,7 @@ $("admin").addEventListener("click",async event=>{
   } catch(error) { msg(translateError(error.message)); }
 });
 async function loadScopedEmployees() {
+  const owner=me.id;
   const panel=$("scopedEmployees");
   const people=new Map();
   async function collect(rpc,kind) {
@@ -1706,11 +1707,8 @@ async function loadScopedEmployees() {
   if(teamPermission("can_retire_accounts")) await collect("retirable_accounts","retire");
   if(teamPermission("can_set_employee_status")) await collect("employee_status_targets","status");
   await collect("employee_admin_targets","account");
-  // Replace only once the fresh list is complete (silent refresh).
-  panel.replaceChildren();
-  const disabled=[...people.values()].filter(item=>item.status?.active===false).length;
-  const inactivePanel=disabled?createFoldCard(uiText("已停用账号")+" ("+disabled+")"):null;
-  for(const [id,item] of people){
+  if(me?.id!==owner||me.is_admin)return;
+  function renderEmployee([id,item]){
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
     if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
@@ -1718,8 +1716,7 @@ async function loadScopedEmployees() {
       card.append(createActionRow(
         item.status && employeeStatusButton(id,item.name,false,loadScopedEmployees),
         item.retire && retireButton(id,item.name)));
-      (inactivePanel||panel).append(card);
-      continue;
+      return card;
     }
     const details=employeeDetails(card);
     const scopedActions=[];
@@ -1730,9 +1727,9 @@ async function loadScopedEmployees() {
     if(item.account?.reset_password)
       scopedActions.push(employeeResetPasswordButton(id));
     details.append(createActionRow(scopedActions));
-    panel.append(card);
+    return card;
   }
-  if(inactivePanel)panel.append(inactivePanel);
+  renderEmployeeList(panel,[...people],{isDisabled:([,item])=>item.status?.active===false||Boolean(item.retire),renderEmployee,action});
 }
 async function allById(query,column) {
   const rows=[];
@@ -1819,7 +1816,6 @@ async function loadEmployeeManagementContent(){
   }
   const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
   const users=employees.filter(u=>!u.retired_at);
-  $("users").replaceChildren();
   function renderEmployee(u) {
       const a = employeeCard(u.display_name);
       const summary = document.createElement("div");
@@ -1846,28 +1842,7 @@ async function loadEmployeeManagementContent(){
       }
       return a;
   }
-  function appendEmployeePages(target,group){
-    let offset=0;
-    function next(){
-      const page=group.slice(offset,offset+50);
-      offset+=page.length;
-      target.append(...page.map(renderEmployee));
-      if(offset<group.length){
-        const more=action(uiText("显示更多员工"),()=>{more.remove();next();});
-        target.append(more);
-      }
-    }
-    next();
-  }
-  const activePanel=node("div");
-  $("users").append(activePanel);
-  appendEmployeePages(activePanel,users.filter(u=>u.active));
-  const disabled=users.filter(u=>!u.active);
-  if(disabled.length){
-    const folded=createFoldCard(uiText("已停用账号")+" ("+disabled.length+")");
-    $("users").append(folded);
-    appendEmployeePages(folded,disabled);
-  }
+  renderEmployeeList($("users"),users,{isDisabled:u=>!u.active,renderEmployee,action});
 }
 $("adminTab").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");
