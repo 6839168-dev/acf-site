@@ -209,3 +209,16 @@ assert.equal(active.children.length,51);
 assert.equal(active.children.at(-1).textContent,"50");
 assert.equal(disabled.children.length,53);
 assert.equal(disabled.children.at(-1).textContent,"102");
+
+const {collectScopedEmployees}=await import("../work/employees.js");
+const pending=new Map();
+const scoped=collectScopedEmployees([["status","status"],["account","account"]],rpc=>new Promise(resolve=>pending.set(rpc,resolve)));
+assert.equal(pending.size,2,"independent RPCs must start concurrently");
+pending.get("account")([{employee_id:"b",display_name:"B"},{employee_id:"a",display_name:"A",login_account:"a"}]);
+pending.get("status")([{employee_id:"a",display_name:"A",active:true}]);
+const merged=await scoped;
+assert.deepEqual([...merged.keys()],["a","b"]);
+assert.equal(merged.get("a").status.active,true);
+assert.equal(merged.get("a").account.login_account,"a");
+assert.equal(merged.get("b").status,undefined);
+await assert.rejects(collectScopedEmployees([["status","status"]],async()=>{throw Error("network");}),/network/);

@@ -131,3 +131,18 @@ export function renderEmployeeList(panel,rows,{isDisabled,renderEmployee,action}
   }
   panel.replaceChildren(...children);
 }
+
+// Independent permission-scoped RPCs run concurrently. Merge in source order
+// to retain the original deterministic card order regardless of latency.
+export async function collectScopedEmployees(sources,readPage){
+  const lists=await Promise.all(sources.map(([rpc])=>collectEmployeePages((start,end)=>readPage(rpc,start,end))));
+  const people=new Map();
+  for(const [index,[,kind]] of sources.entries()){
+    for(const person of lists[index]){
+      const item=people.get(person.employee_id)||{name:person.display_name};
+      item[kind]=person;
+      people.set(person.employee_id,item);
+    }
+  }
+  return people;
+}

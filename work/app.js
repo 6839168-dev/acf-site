@@ -1,5 +1,5 @@
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
-import {createEmployeeActions,collectEmployeePages,renderEmployeeList} from "./employees.js";
+import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
@@ -1695,18 +1695,11 @@ $("admin").addEventListener("click",async event=>{
 async function loadScopedEmployees() {
   const owner=me.id;
   const panel=$("scopedEmployees");
-  const people=new Map();
-  async function collect(rpc,kind) {
-    const rows=await collectEmployeePages(async(start,end)=>check(await db.rpc(rpc).order("employee_id").range(start,end)));
-    for(const person of rows){
-      const item=people.get(person.employee_id)||{name:person.display_name};
-      item[kind]=person;
-      people.set(person.employee_id,item);
-    }
-  }
-  if(teamPermission("can_retire_accounts")) await collect("retirable_accounts","retire");
-  if(teamPermission("can_set_employee_status")) await collect("employee_status_targets","status");
-  await collect("employee_admin_targets","account");
+  const sources=[];
+  if(teamPermission("can_retire_accounts"))sources.push(["retirable_accounts","retire"]);
+  if(teamPermission("can_set_employee_status"))sources.push(["employee_status_targets","status"]);
+  sources.push(["employee_admin_targets","account"]);
+  const people=await collectScopedEmployees(sources,async(rpc,start,end)=>check(await db.rpc(rpc).order("employee_id").range(start,end)));
   if(me?.id!==owner||me.is_admin)return;
   function renderEmployee([id,item]){
     const {card}=employeeCardHeader(item.name,{
@@ -1715,7 +1708,7 @@ async function loadScopedEmployees() {
     });
     if(item.status?.active===false || item.retire){
       card.append(createActionRow(
-        item.status && employeeStatusButton(id,item.name,false,loadScopedEmployees),
+        item.status && employeeStatusButton(id,item.name,false,()=>loadEmployeesOnDemand(true)),
         item.retire && retireButton(id,item.name)));
       return card;
     }
@@ -1723,7 +1716,7 @@ async function loadScopedEmployees() {
     details.append(createActionRow(activeEmployeeActions(id,item.name,{
       account:item.account?.login_account,canStatus:Boolean(item.status),
       canName:item.account?.rename_name,canAccount:item.account?.rename_account,
-      canReset:item.account?.reset_password,refresh:loadScopedEmployees
+      canReset:item.account?.reset_password,refresh:()=>loadEmployeesOnDemand(true)
     })));
     return card;
   }
@@ -1744,16 +1737,17 @@ async function allById(query,column) {
 let adminLoadPromise=null,employeeLoadPromise=null,employeeLoadOwner=null;
 const employeeManagement=$("employeeManagement");
 async function loadEmployeesOnDemand(force=false){
-  if(!me?.active||$("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
+  const owner=me?.id;
+  const canLoad=()=>Boolean(owner&&me?.id===owner&&me.active&&!$("admin").hidden&&!employeeManagement.hidden&&employeeManagement.open);
+  if(!canLoad())return;
   if(adminLoadPromise)await adminLoadPromise;
-  if($("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
-  const owner=me.id;
-  if(employeeLoadPromise&&employeeLoadOwner===owner){
+  if(!canLoad())return;
+  while(employeeLoadPromise&&employeeLoadOwner===owner){
     if(!force)return employeeLoadPromise;
     // A load started before a save would render pre-save state; wait it
     // out, then fetch fresh so the list updates immediately after saving.
     await employeeLoadPromise.catch(()=>{});
-    if(me?.id!==owner||$("admin").hidden||employeeManagement.hidden||!employeeManagement.open)return;
+    if(!canLoad())return;
   }
   const panel=$(me.is_admin?"users":"scopedEmployees");
   showLoading(panel,uiText("加载中…"),{preserveExisting:true});panel.setAttribute("aria-busy","true");
