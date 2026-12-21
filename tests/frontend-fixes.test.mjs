@@ -330,3 +330,7 @@ assert.match(app,/unreadPublications,pendingWork,pendingPlans\]\.find/);
  assert.equal(await run("stale"),undefined);
  assert.equal(calls,1);
 }
+
+assert.match(app,/await onRead\(\);\s*dialog.close\(\);\s*if\(me\?\.id===owner\)\{\s*const results=await Promise.allSettled/);
+assert.match(app,/onRefresh:\(\)=>refreshPublications\(kind\)/);
+assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)return;/);

@@ -469,7 +469,7 @@ async function openPublication(kind,id,version){
  const row=rows.find(r=>r.id===id);
  view(config.section,false);
  await refreshPublications(kind);
- if(!row||row.read_at)return;
+ if(currentUser()?.id!==owner||!row||row.read_at)return;
  const body=node("div");
  if(row.is_updated)body.append(publicationUpdatedBanner(kind));
  body.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)),
@@ -477,8 +477,7 @@ async function openPublication(kind,id,version){
  showAcknowledgmentDialog({title:publicationSummary(kind,row),body,owner,
   onRead:async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
-   await refreshPublications(kind);
-  }});
+  },onRefresh:()=>refreshPublications(kind)});
 }
 
 
