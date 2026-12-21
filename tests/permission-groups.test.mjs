@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const read=name=>readFile(new URL("../"+name,import.meta.url),"utf8");
 const [app,messagesSource,permissionsSource,migration]=await Promise.all([
- "work/app.js","work/messages.js","work/permissions.js",
- "supabase/migrations/20261217060000_permission_groups_and_audit_fixes.sql"].map(read));
+ ["work/app.js","work/employee-permissions.js"],"work/messages.js","work/permissions.js",
+ "supabase/migrations/20261217060000_permission_groups_and_audit_fixes.sql"].map(path=>Array.isArray(path)?Promise.all(path.map(read)).then(parts=>parts.join("\n")):read(path)));
 const {messages}=await import("data:text/javascript;base64,"+Buffer.from(messagesSource).toString("base64"));
 const {grantGroups,grantGroupChecked,teamPermissions,administrationPermissions}=
  await import("data:text/javascript;base64,"+Buffer.from(permissionsSource).toString("base64"));

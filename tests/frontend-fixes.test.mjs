@@ -143,8 +143,15 @@ assert.match(app, /async function loadEmployeesOnDemand\(force=false\)/);
 assert.match(app, /if\(!force\)return employeeLoadPromise;/);
 assert.ok(!app.includes("if(adminLoadPromise)return adminLoadPromise;"),
   "loadAdmin must not skip the employee list while a load is in flight");
-assert.ok((app.match(/await (?:loadAdmin|loadEmployeesOnDemand)\(true\)/g) || []).length >= 4,
-  "employee save paths force a fresh list");
+// Three direct refresh paths remain; the permission editor now receives
+// the fourth as a callback. Verify both ends rather than counting it twice.
+assert.ok((app.match(/await (?:loadAdmin|loadEmployeesOnDemand)\(true\)/g) || []).length >= 3,
+  "direct employee save paths force a fresh list");
+assert.match(app,/mountEmployeePermissionEditor\(\{[^\n]*refresh:\(\)=>loadAdmin\(true\)\}\)/,
+  "permission editor must receive a forced employee refresh");
+const permissionEditor=await read("work/employee-permissions.js");
+assert.match(permissionEditor,/await db\.rpc\("save_employee_permissions",[\s\S]*?await refresh\(\)/,
+  "permission save must await the injected refresh");
 assert.match(app,/editEmployeeProfile\(u.id,u.display_name,[\s\S]*?\(\)=>loadAdmin\(true\)\)/);
 assert.match(app,/async function editEmployeeProfile[\s\S]*?canSubmit:changed[\s\S]*?await manage\(data\)[\s\S]*?await refresh\(\)/);
 assert.match(app,/editEmployeeProfile\(id,item.name,item.account.login_account,[\s\S]*?loadScopedEmployees\)/);
