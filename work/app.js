@@ -2808,15 +2808,17 @@ async function sentTasks(business="work") {
   }
 }
 
+let assignRenderSeq=0;
 async function assignTasks(business="work") {
   if(!me||!teamPermission("can_assign_tasks"))return;
   showLoading($("workflowPanel"),uiText("加载中…"));
-  const owner=me.id;
+  const owner=me.id, seq=++assignRenderSeq;
+  const current=()=>seq===assignRenderSeq&&me?.id===owner&&activeRecordAction==="assign"&&teamPermission("can_assign_tasks");
   const people=[];
   for(let start=0;;start+=500){
     const page=check(await db.rpc("task_recipients").order("display_name").order("employee_id").range(start,start+499));
     people.push(...page);
-    if(me?.id!==owner||activeRecordAction!=="assign")return;
+    if(!current())return;
     if(page.length<500) break;
   }
   if(!people.length){
@@ -2847,7 +2849,7 @@ async function assignTasks(business="work") {
     closeRecordAction();
   }, "secondary");
   const submit = action(uiText("发送通知"), async () => {
-    if (sending) return;
+    if (sending || sent || !current() || !form.isConnected) return;
     const chosen = checks.filter(field=>field.checked).map(field=>field.value);
     const inputs = dateInputs(), values = inputs.map(input=>input.value);
     if (!chosen.length || !inputs.every(input=>input.reportValidity())) return;
@@ -2864,6 +2866,7 @@ async function assignTasks(business="work") {
         // duplicate send is reported instead of silently doing nothing.
         const open=check(await db.from("report_tasks").select("user_id,work_date")
           .in("user_id",chosen).in("work_date",values).is("completed_at",null));
+        if(!current()||!form.isConnected)return;
         const existing=new Set(open.map(t=>t.user_id+"|"+t.work_date));
         total=chosen.length*values.length;
         added=total-existing.size;
@@ -2871,7 +2874,9 @@ async function assignTasks(business="work") {
       }
       sent = true;
       // Stay in 管理/报表催办 with a fresh form; never bounce to 团队报表.
+      if(!current()||!form.isConnected)return;
       await assignTasks(business);
+      if(me?.id!==owner||activeRecordAction!=="assign")return;
       msg(uiText(added===0?"该催办已存在，未重复发送"
         :added<total?"已通知员工，部分催办已存在，未重复发送":"已通知员工"));
     } finally { sending = false; sync(); }
@@ -2882,7 +2887,7 @@ async function assignTasks(business="work") {
     const inputs = dateInputs(), values = inputs.map(input=>input.value);
     const duplicate = !isPlan && new Set(values).size!==values.length;
     duplicateHint.textContent = duplicate ? uiText("日期不能重复，请删除重复日期") : "";
-    submit.disabled = sending || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : duplicate);
+    submit.disabled = sending || sent || !checks.some(field=>field.checked) || !inputs.every(input=>input.validity.valid) || (isPlan ? values.length!==2||values[1]<values[0] : duplicate);
     dates.querySelectorAll("button").forEach(button=>button.hidden=inputs.length===1);
   }
   const dateEditor=createItemListEditor({
