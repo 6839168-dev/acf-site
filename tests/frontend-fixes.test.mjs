@@ -101,8 +101,12 @@ for (const label of [...grantGroups.map((g) => g.label),
 // error copy, pending-duplicate copy, report delete conflict refresh,
 // and the overdue date-lock explanation.
 assert.match(app, /该计划已超过提交期限，不能直接提交，须申请审批，审批通过后生效。/);
-assert.equal((app.match(/withDraftConflictRefresh\(/g) || []).length, 4,
-  "plan edit/delete/request/submit all refresh on draft conflict");
+assert.match(app,/const mutate=run=>withDraftConflictRefresh\(run,refresh,/);
+for(const rpc of ["update_plan_draft","delete_plan_draft","request_plan_drafts","submit_plan_drafts"])
+  assert.ok(app.includes(`await mutate(async()=>check(await db.rpc("${rpc}"`),rpc+" must use shared conflict refresh");
+assert.match(app,/if\(seq!==planDraftSeq\|\|!current\(\)\)return;/);
+assert.match(app,/if \(seq !== dailySeq \|\| !currentSession\(\)\) return;/);
+assert.match(app,/if \(!ok\|\|!current\(\)\) return;\s*check\(\s*await db.rpc\("submit_work_reports"/);
 assert.match(app, /createDateRange\(\{startLabel:planLabels\[0\],endLabel:planLabels\[1\],\s*startValue:d\.period_start,endValue:d\.period_end/);
 assert.match(app, /item:\{period_start:bounds\.start,period_end:bounds\.end,content:field\.value\.trim\(\)\}/);
 assert.match(app, /isWorkPlanOverdue\(item\.period_start,item\.period_end,today\(\)\)[\s\S]*?该计划已超期，保存后只能申请补交/);

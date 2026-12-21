@@ -302,10 +302,13 @@ function createPlanVersionCard(version,employeeName=null){
  return card;
 }
 async function refreshPlanDrafts(){
- const seq=++planDraftSeq,owner=me?.id;
+ if(!me?.active)return;
+ const seq=++planDraftSeq,current=draftSessionGuard();
  showLoading(planDraftList,uiText("加载中…"),{preserveExisting:true});
  const [drafts,tasks]=await Promise.all([db.rpc("my_plan_drafts").then(check),db.rpc("my_plan_tasks").then(check)]);
- if(seq!==planDraftSeq||me?.id!==owner)return;
+ if(seq!==planDraftSeq||!current())return;
+ const refresh=async()=>{if(current())await refreshPlanDrafts();if(current())await pending();};
+ const mutate=run=>withDraftConflictRefresh(run,refresh,uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
  planDraftList.replaceChildren();
  planDraftNotice.hidden=!drafts.length;
  planDraftNotice.textContent=uiText("未提交草稿")+"："+drafts.length;
@@ -320,6 +323,7 @@ async function refreshPlanDrafts(){
   for(const [i,d] of group.entries()){
    const row=planRecordItem(d.content,i);
    const editDraft=async()=>{
+    if(!current())return;
     const field=document.createElement("textarea");field.value=d.content;field.required=true;field.maxLength=10000;
     field.setAttribute("aria-label",uiText("修改计划内容"));
     const range=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
@@ -330,21 +334,17 @@ async function refreshPlanDrafts(){
      canClose:()=>(field.value===d.content&&range.start.value===d.period_start&&range.end.value===d.period_end)||askDiscard(),
      validate:()=>{try{workPlanRange(range.start.value,range.end.value);}catch{return uiText("请选择有效日期范围");}
       if(!field.value.trim()){return uiText("计划内容不能为空");}return true;}});
-    if(!ok)return;
+    if(!ok||!current())return;
     const bounds=workPlanRange(range.start.value,range.end.value);
-    await withDraftConflictRefresh(
-     async()=>check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:bounds.start,period_end:bounds.end,content:field.value.trim()}})),
-     async()=>{await refreshPlanDrafts();await pending();},
-     uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
-    await refreshPlanDrafts();
+    await mutate(async()=>check(await db.rpc("update_plan_draft",{draft_id:d.id,expected_token:d.change_token,item:{period_start:bounds.start,period_end:bounds.end,content:field.value.trim()}})));
+    if(current())await refreshPlanDrafts();
    };
    const deleteDraft=async()=>{
+    if(!current())return;
     if(!await askConfirm(uiText("删除这条草稿？"),{cancelLabel:uiText("保留草稿"),confirmLabel:uiText("删除草稿"),variant:"danger"}))return;
-    await withDraftConflictRefresh(
-     async()=>check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token})),
-     async()=>{await refreshPlanDrafts();await pending();},
-     uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
-    await refreshPlanDrafts();await pending();
+    if(!current())return;
+    await mutate(async()=>check(await db.rpc("delete_plan_draft",{draft_id:d.id,expected_token:d.change_token})));
+    await refresh();
    };
    row.append(createDraftActions(action,editDraft,deleteDraft));card.append(row);
   }
@@ -360,17 +360,20 @@ async function refreshPlanDrafts(){
   }
   if(matchingTask)card.append(node("p",uiText(matchingTask.task_type==="revision"?"要求修改：":"要求补交：")+(matchingTask.reason||"")));
   const submit=action(needsReview?reviewLabel:uiText("提交计划"),async()=>{
+    if(!current())return;
     const reason=document.createElement("textarea");
     reason.placeholder=uiText("原因（选填）");
     if(needsReview){
       if(!await confirmDialog(reviewLabel,uiText("将本日期范围草稿提交审批？"),{fields:[reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交审批"),canClose:()=>!reason.value.trim()||askDiscard()}))return;
     }else if(!await askConfirm(uiText("提交本日期范围全部草稿？提交后不能直接修改。"),{confirmLabel:uiText("提交审批")}))return;
+    if(!current())return;
     const tokens=group.map(d=>d.change_token);
     const latestTasks=check(await db.rpc("my_plan_tasks"));
+    if(!current())return;
     const latestTask=latestTasks.find(t=>t.period_start===first.period_start&&t.period_end===first.period_end);
     if(late!==isWorkPlanOverdue(first.period_start,first.period_end,today())||latestTask?.id!==matchingTask?.id){
-      await refreshPlanDrafts();await pending();
-      msg(uiText("日期或催办状态已变化，请重新确认"));return;
+      await refresh();
+      if(current())msg(uiText("日期或催办状态已变化，请重新确认"));return;
     }
     if(needsReview){
      // A one-day intersection query also finds the exact range, without
@@ -380,23 +383,21 @@ async function refreshPlanDrafts(){
      let exact=null;
      for(let offset=0;!exact;offset+=100){
       const page=check(await db.rpc("my_plan_versions",{from_date:first.period_start,to_date:first.period_start,page_size:100,page_offset:offset}));
+      if(!current())return;
       exact=page.find(v=>v.period_start===first.period_start&&v.period_end===first.period_end);
       if(page.length<100)break;
      }
-     await withDraftConflictRefresh(
-      async()=>check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null})),
-      async()=>{await refreshPlanDrafts();await pending();},
-      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
+     await mutate(async()=>check(await db.rpc("request_plan_drafts",{tokens,expected_revision:exact?.revision||0,reason:reason.value.trim()||null})));
     }else{
-     await withDraftConflictRefresh(
-      async()=>check(await db.rpc("submit_plan_drafts",{tokens})),
-      async()=>{await refreshPlanDrafts();await pending();},
-      uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
+     await mutate(async()=>check(await db.rpc("submit_plan_drafts",{tokens})));
     }
+    if(!current())return;
     await refreshPlanDrafts();
+    if(!current())return;
     await refreshPersonalPlans();
+    if(!current())return;
     await pending();
-    msg(needsReview?uiText("已提交审批"):uiText("计划已提交"));
+    if(current())msg(needsReview?uiText("已提交审批"):uiText("计划已提交"));
   });
   card.append(createActionRow(submit));
   copyCard(card,planCopyText(me.display_name,first.period_start,first.period_end,group,
@@ -413,14 +414,16 @@ const draftSaver=createDraftSaver({
  cancelled:()=>Error(uiText("已保留当前输入")),
  save:async(kind,id,item)=>check(await db.rpc(kind==="work"?"save_new_work_draft":"save_new_plan_draft",{request_id:id,item}))
 });
-function saveDraftAttempt(kind,item){
+function draftSessionGuard(){
  const owner=me?.id,version=generation;
- return draftSaver(kind,owner,version,item,()=>Boolean(owner&&me?.id===owner&&me.active&&generation===version));
+ return ()=>Boolean(owner&&me?.id===owner&&me.active&&generation===version);
+}
+function saveDraftAttempt(kind,item){
+ return draftSaver(kind,me?.id,generation,item,draftSessionGuard());
 }
 planForm.onsubmit=safe(async()=>{
  if(planSave.disabled||!me?.active||planTab.hidden)return;
- const owner=me.id,version=generation;
- const current=()=>me?.id===owner&&me.active&&generation===version;
+ const current=draftSessionGuard();
  planSave.disabled=true;
  try{
   const range=workPlanRange(planStart.value,planEnd.value);
@@ -2114,13 +2117,13 @@ $("workForm").onsubmit = safe(async () => {
 });
 async function refreshDaily() {
   if (!me?.active) return;
-  const seq = ++dailySeq;
+  const seq = ++dailySeq,currentSession=draftSessionGuard();
   eligibleDrafts = [];
   $("submitReports").disabled = true;
   showLoading($("dailyItems"),uiText("加载中…"),{preserveExisting:true});
   try {
     const list = await fetchDrafts();
-    if (seq !== dailySeq) return;
+    if (seq !== dailySeq || !currentSession()) return;
     eligibleDrafts = list.filter((row) => !overdue(row.work_date));
     $("submitReports").disabled = !eligibleDrafts.length;
     $("draftNotice").textContent = list.some((row) => overdue(row.work_date))
@@ -2144,8 +2147,9 @@ async function refreshDaily() {
       card.querySelectorAll(".recordItem").forEach((element, i) => {
         const draft = group[i];
         element.append(createDraftActions(action,
-          () => editRecord(draft),
+          () => {if(currentSession())editRecord(draft);},
           async () => {
+            if(!currentSession())return;
             const deleted = check(
               await db
                 .from("work_drafts")
@@ -2154,6 +2158,7 @@ async function refreshDaily() {
                 .select("id")
                 .maybeSingle(),
             );
+            if(!currentSession())return;
             if (!deleted) {
               await refreshDaily();
               throw Error(uiText("草稿已在别处更新，列表已刷新，请核对后重试。"));
@@ -2171,8 +2176,11 @@ async function refreshDaily() {
         badge,
         reason,
         action(uiText("申请补交"), async () => {
+          if(!currentSession())return;
           if (!await askConfirm(uiText("确认申请补交 ") + fmtDate(date) + uiText(" 的报表？"),{confirmLabel:uiText("确认申请")})) return;
+          if(!currentSession())return;
           const current = await effectiveReport(date);
+          if(!currentSession())return;
           await sendRequest(
             date,
             current?.revision ?? 0,
@@ -2188,7 +2196,7 @@ async function refreshDaily() {
       );
     });
   } catch (error) {
-    if (seq !== dailySeq) return;
+    if (seq !== dailySeq || !currentSession()) return;
     eligibleDrafts = [];
     $("submitReports").disabled = true;
     $("dailyItems").textContent = translateError(error.message);
@@ -2196,7 +2204,8 @@ async function refreshDaily() {
 }
 $("submitReports").onclick = safe(async () => {
   const button = $("submitReports");
-  if (button.disabled || !eligibleDrafts.length) return;
+  if (button.disabled || !eligibleDrafts.length || !me?.active) return;
+  const current=draftSessionGuard();
   const list = eligibleDrafts.slice();
   const dates = [...new Set(list.map((row) => fmtDate(row.work_date)))];
   const summary =
@@ -2211,15 +2220,15 @@ $("submitReports").onclick = safe(async () => {
     const ok = await confirmDialog(uiText("提交报表"),
       summary + "\n" + uiText("提交后不能直接修改、删除或撤回。"),
       {cancelLabel:uiText("取消"),confirmLabel:uiText("确认提交")});
-    if (!ok) return;
+    if (!ok||!current()) return;
     check(
       await db.rpc("submit_work_reports", {
         tokens: list.map((row) => row.change_token),
       }),
     );
-    msg(uiText("提交成功"));
+    if(current())msg(uiText("提交成功"));
   } finally {
-    await refreshDaily();
+    if(current())await refreshDaily();
   }
 });
 async function effectiveReport(date) {
