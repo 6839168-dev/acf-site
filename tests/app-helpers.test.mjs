@@ -79,3 +79,17 @@ await assert.rejects(
 assert.equal(refreshed, 1, "non-conflict errors must not refresh");
 
 console.log("App helpers regression passed");
+
+{
+ const {createDraftSaver}=await import("../work/draft-save.js");
+ const data=new Map(),calls=[];let n=0,fail=true,allow=false;
+ const saver=createDraftSaver({digest:async item=>JSON.stringify(item),newId:()=>String(++n),storage:()=>({getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}),confirmNew:async()=>allow,cancelled:()=>Error("cancelled"),save:async(kind,id,item)=>{calls.push([kind,id,item]);if(fail)throw Error("network");return id;}});
+ const item={content:"a"},current=()=>true;
+ await assert.rejects(saver("plan","a",1,item,current),/network/);
+ await assert.rejects(saver("plan","a",1,{content:"b"},current),/cancelled/);
+ fail=false;assert.equal(await saver("plan","a",1,item,current),"1");
+ assert.equal(await saver("work","a",1,item,current),"2");
+ assert.equal(await saver("plan","b",1,item,current),"3");
+ await assert.rejects(saver("plan","a",1,item,()=>false),/cancelled/);
+ assert.equal(calls.length,4);assert.equal(data.size,0);
+}
