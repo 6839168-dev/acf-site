@@ -262,3 +262,30 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
   assert.match(app,/if\(!validSystemBackup\(data,kind\)\)throw Error/);
   assert.match(app,/if\(!stillCurrent\(\)\)return;\s*downloadFile\(jsonBackupFile\(data,"employee-"/);
 }
+
+// Preflight and restore eligibility: all three formats, missing identities,
+// retired identities, legacy sections, checksum tokens and malformed files.
+{
+ const {eligibleRestoreKind,validBackupPreview,hasLegacyBusinessSections,readBackupFile}=await import("../work/backup.js");
+ for(const kind of ["business","configuration","full"]){
+  const backup={format:"openaa-"+kind+"-backup-v1",data:{}};
+  const result={kind,checksum_valid:true,restore_enabled:true,missing_current_employees:0,retired_current_employees:0,["current_"+kind+"_checksum"]:"a".repeat(64)};
+  assert.equal(validBackupPreview(result),true);
+  assert.equal(eligibleRestoreKind(result,backup),kind);
+  assert.equal(eligibleRestoreKind({...result,["current_"+kind+"_checksum"]:"bad"},backup),null);
+  assert.equal(eligibleRestoreKind(result,{...backup,format:"wrong"}),null);
+  if(kind!=="configuration")assert.equal(eligibleRestoreKind({...result,missing_current_employees:1},backup),null);
+  if(kind==="full"){
+   assert.equal(eligibleRestoreKind({...result,retired_current_employees:1},backup),null);
+   assert.equal(eligibleRestoreKind({...result,restore_enabled:false},backup),null);
+  }
+  assert.equal(validBackupPreview({...result,checksum_valid:false}),false);
+ }
+ assert.equal(hasLegacyBusinessSections({kind:"business"},{data:{}}),true);
+ assert.equal(hasLegacyBusinessSections({kind:"configuration"},{data:{}}),false);
+ assert.deepEqual(await readBackupFile(new File(['{"data":1}'],"test.json")),{data:1});
+ for(const [name,body] of [["test.txt","{}"],["test.json","[]"],["test.json","null"],["test.json","broken"]])
+  await assert.rejects(readBackupFile(new File([body],name)),/invalid/);
+ await assert.rejects(readBackupFile({name:"test.json",size:10*1024*1024+1}),/too-large/);
+ assert.ok(!app.includes("expiredRecycle"),"obsolete expiry reference must not block restore");
+}
