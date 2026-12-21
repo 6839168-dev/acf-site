@@ -79,3 +79,13 @@ export function createEmployeeActions({db,action,check,askInput,askConfirm,askDi
   }
   return {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile};
 }
+
+// Ordered employee RPC paging: fetch all rows without the server row cap.
+export async function collectEmployeePages(readPage){
+  const rows=[];
+  for(let start=0;;start+=500){
+    const page=await readPage(start,start+499);
+    rows.push(...page);
+    if(page.length<500)return rows;
+  }
+}

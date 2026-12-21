@@ -1,4 +1,4 @@
-import {createEmployeeActions} from "./employees.js";
+import {createEmployeeActions,collectEmployeePages} from "./employees.js";
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions, grantGroups, grantGroupByCapability, grantGroupChecked } from "./permissions.js";
@@ -1695,14 +1695,11 @@ async function loadScopedEmployees() {
   const panel=$("scopedEmployees");
   const people=new Map();
   async function collect(rpc,kind) {
-    for(let start=0;;start+=500){
-      const page=check(await db.rpc(rpc).order("employee_id").range(start,start+499));
-      for(const person of page){
-        const item=people.get(person.employee_id)||{name:person.display_name};
-        item[kind]=person;
-        people.set(person.employee_id,item);
-      }
-      if(page.length<500) break;
+    const rows=await collectEmployeePages(async(start,end)=>check(await db.rpc(rpc).order("employee_id").range(start,end)));
+    for(const person of rows){
+      const item=people.get(person.employee_id)||{name:person.display_name};
+      item[kind]=person;
+      people.set(person.employee_id,item);
     }
   }
   if(teamPermission("can_retire_accounts")) await collect("retirable_accounts","retire");
@@ -1808,12 +1805,8 @@ async function loadEmployeeManagementContent(){
   const owner=me.id;
   if(!me.is_admin)return loadScopedEmployees();
   const readAccounts=async()=>{
-    const accounts=new Map();
-    for(let start=0;;start+=500){
-      const page=check(await db.rpc("employee_login_accounts").order("employee_id").range(start,start+499));
-      for(const row of page)accounts.set(row.employee_id,row.login_account);
-      if(page.length<500)return accounts;
-    }
+    const rows=await collectEmployeePages(async(start,end)=>check(await db.rpc("employee_login_accounts").order("employee_id").range(start,end)));
+    return new Map(rows.map(row=>[row.employee_id,row.login_account]));
   };
   const [profiles,accounts,grants]=await Promise.all([allById(()=>db.from("profiles").select("*"),"id"),readAccounts(),
     db.rpc("list_operation_grants").then(check)]);
