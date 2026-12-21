@@ -205,16 +205,21 @@ async function refreshPublications(kind){
  // Editor (publishers only); rebuilt only when absent so typing survives.
  if(canPublish&&!state.editor){
   let attempt=null;
-  state.editor=publicationEditor(kind,{candidates,submitLabel:uiText("保存草稿"),
+  const current=()=>currentUser()?.id===owner&&state.editor===editor&&editor.root.isConnected&&teamPermission(publicationKinds[kind].capability);
+  const editor=publicationEditor(kind,{candidates,submitLabel:uiText("保存草稿"),
    onSubmit:async({payload,recipients})=>{
+    if(!current())return;
+    const snapshot=editor.snapshot();
     const body=JSON.stringify([payload,recipients]);
     if(attempt?.body!==body)attempt={body,id:crypto.randomUUID()};
     check(await db.rpc("save_publication_draft",{kind,payload,recipients,request_id:attempt.id}));
     attempt=null;
-    state.editor.clearItems();
+    if(!current())return;
+    if(editor.snapshot()===snapshot)editor.clearItems();
     msg(uiText("草稿已保存"));
     await refreshPublications(kind);
    }});
+  state.editor=editor;
   state.editorBox.replaceChildren(node("h3",uiText(kind==="notice"?"写通知":"写工作安排")),state.editor.root);
  }
  if(!canPublish){state.editor=null;state.editorBox.replaceChildren();}

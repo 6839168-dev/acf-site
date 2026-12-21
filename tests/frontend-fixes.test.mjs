@@ -385,3 +385,10 @@ assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)retu
  assert.match(managed,/if\(!ok\|\|!canEdit\(\)\)return false;/);
  assert.match(managed,/\|\|!canRemove\(\)\)return false;\s*check\(await db.rpc\("revoke_publication"/);
 }
+
+{
+ const save=app.slice(app.indexOf("if(canPublish&&!state.editor)"),app.indexOf("if(!canPublish){state.editor"));
+ assert.match(save,/state.editor===editor&&editor.root.isConnected&&teamPermission/);
+ assert.match(save,/if\(!current\(\)\)return;\s*const snapshot=editor.snapshot\(\)/);
+ assert.match(save,/attempt=null;\s*if\(!current\(\)\)return;\s*if\(editor.snapshot\(\)===snapshot\)editor.clearItems\(\)/);
+}
