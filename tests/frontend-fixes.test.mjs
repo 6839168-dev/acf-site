@@ -396,3 +396,5 @@ assert.match(app,/const rows=await refreshPublications\(kind\);\s*if\(currentUse
  assert.match(save,/if\(!current\(\)\)return;\s*const snapshot=editor.snapshot\(\)/);
  assert.match(save,/attempt=null;\s*if\(!current\(\)\)return;\s*if\(editor.snapshot\(\)===snapshot\)editor.clearItems\(\)/);
 }
+
+assert.match(app,/if\(!canEdit\(\)\)return;\s*const history=check\(await db.rpc\("publication_history",\{publication_id:row.id\}\)\);\s*if\(!canEdit\(\)\)return;/);
