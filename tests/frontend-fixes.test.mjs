@@ -405,3 +405,6 @@ assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==
 assert.match(app,/const actionCurrent=\(\)=>pendingRenderedSeq===seq&&me\?\.id===owner/);
 assert.match(app,/guardReminderAction\(actionCurrent,run\)/);
 assert.match(app,/panel.replaceChildren\(\.\.\.next.childNodes\);\s*pendingRenderedSeq=seq;/);
+
+assert.match(app,/async function refreshPublicationAndPending\(kind\)\{\s*const results=await Promise.allSettled\(\[refreshPublications\(kind\),pending\(\)\]\)/);
+assert.doesNotMatch(app,/await refreshPublications\(kind\);await pending\(\);/);
