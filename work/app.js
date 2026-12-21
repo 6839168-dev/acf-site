@@ -1,3 +1,4 @@
+import {createDraftSaver} from "./draft-save.js";
 import {createPlanPageState} from "./plan-pages.js";
 import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
 import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
@@ -404,23 +405,37 @@ async function refreshPlanDrafts(){
  }
 }
 
-let planSaveAttempt=null;
+const draftSaver=createDraftSaver({
+ digest:async item=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(item)))),byte=>byte.toString(16).padStart(2,"0")).join(""),
+ newId:()=>crypto.randomUUID(),
+ storage:()=>sessionStorage,
+ confirmNew:()=>askConfirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"),{cancelLabel:uiText("继续核对"),confirmLabel:uiText("保存为新项")}),
+ cancelled:()=>Error(uiText("已保留当前输入")),
+ save:async(kind,id,item)=>check(await db.rpc(kind==="work"?"save_new_work_draft":"save_new_plan_draft",{request_id:id,item}))
+});
+function saveDraftAttempt(kind,item){
+ const owner=me?.id,version=generation;
+ return draftSaver(kind,owner,version,item,()=>Boolean(owner&&me?.id===owner&&me.active&&generation===version));
+}
 planForm.onsubmit=safe(async()=>{
- if(planSave.disabled||!me||planTab.hidden)return;
- const range=workPlanRange(planStart.value,planEnd.value);
- const item={period_start:range.start,period_end:range.end,content:planContent.value.trim()};
- if(!item.content)return;
- if(isWorkPlanOverdue(item.period_start,item.period_end,today())
-  && !await askConfirm(uiText("该计划已超期，保存后只能申请补交，审批通过后生效。确定保存吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存草稿")}))return;
- const payload=JSON.stringify(item);
- if(!planSaveAttempt||planSaveAttempt.payload!==payload)planSaveAttempt={payload,id:crypto.randomUUID()};
+ if(planSave.disabled||!me?.active||planTab.hidden)return;
+ const owner=me.id,version=generation;
+ const current=()=>me?.id===owner&&me.active&&generation===version;
  planSave.disabled=true;
  try{
-  check(await db.rpc("save_new_plan_draft",{request_id:planSaveAttempt.id,item}));
-  planSaveAttempt=null;planContent.value="";
+  const range=workPlanRange(planStart.value,planEnd.value);
+  const item={period_start:range.start,period_end:range.end,content:planContent.value.trim()};
+  if(!item.content)return;
+  if(isWorkPlanOverdue(item.period_start,item.period_end,today())
+   && !await askConfirm(uiText("该计划已超期，保存后只能申请补交，审批通过后生效。确定保存吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("保存草稿")}))return;
+  if(!current())return;
+  await saveDraftAttempt("plan",item);
+  if(!current())return;
+  if(planContent.value.trim()===item.content&&planStart.value===item.period_start&&planEnd.value===item.period_end)planContent.value="";
   await refreshPlanDrafts();
+  if(!current())return;
   await pending();
-  msg(uiText("草稿已保存"));
+  if(current())msg(uiText("草稿已保存"));
  }finally{planSave.disabled=false;}
 });
 planTab.onclick=safe(async()=>{
@@ -722,7 +737,7 @@ document.addEventListener("click",async event=>{
     }
     if(dirtyPlan){
       if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
-      planContent.value="";planSaveAttempt=null;
+      planContent.value="";
       if(!hasUnsavedSettings()){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.isSaving?.())) return;
@@ -2063,27 +2078,8 @@ async function fetchDrafts(date) {
     if (page.length < 500) return list;
   }
 }
-let pendingDraftSave = null;
 async function saveNewDraft(item) {
-  const storageKey = "acf.pendingDraft."+me.id+"."+generation;
-  const bytes = new TextEncoder().encode(JSON.stringify(item));
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
-    byte=>byte.toString(16).padStart(2,"0")).join("");
-  let attempt = pendingDraftSave?.key === storageKey ? pendingDraftSave : null;
-  if (!attempt) {
-    try { attempt=JSON.parse(sessionStorage.getItem(storageKey)); } catch {}
-  }
-  if (attempt && attempt.digest !== digest &&
-      !await askConfirm(uiText("上一次保存尚未确认。请核对草稿列表，确定要把当前内容作为新的一项保存吗？"),{cancelLabel:uiText("继续核对"),confirmLabel:uiText("保存为新项")})) {
-    throw Error(uiText("已保留当前输入"));
-  }
-  if (!attempt || attempt.digest !== digest) attempt={key:storageKey,digest,id:crypto.randomUUID()};
-  pendingDraftSave=attempt;
-  try { sessionStorage.setItem(storageKey,JSON.stringify(attempt)); } catch {}
-  const id=check(await db.rpc("save_new_work_draft",{request_id:attempt.id,item}));
-  pendingDraftSave=null;
-  try { sessionStorage.removeItem(storageKey); } catch {}
-  return id;
+  return saveDraftAttempt("work",item);
 }
 $("workForm").onsubmit = safe(async () => {
   const button = $("workForm").querySelector("[type=submit]");
@@ -3254,7 +3250,7 @@ async function pendingOnce() {
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
           if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
-          planContent.value="";planSaveAttempt=null;
+          planContent.value="";
         }
         if(me?.id!==owner)return;
         // Use the same navigation path as the normal tab; it guards unsaved settings.
@@ -3514,7 +3510,7 @@ $("interfaceLanguage").onchange=safe(async()=>{
     }
     rememberLanguage(picker.value);
     languageReload=true;
-    planContent.value="";planSaveAttempt=null;
+    planContent.value="";
     location.reload();
   } catch(e){picker.value=language;throw e;}
 });
