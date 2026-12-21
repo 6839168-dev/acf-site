@@ -200,6 +200,9 @@ async function refreshPublications(kind){
   canPublish?db.rpc("publication_recipient_candidates").then(check):Promise.resolve([])
  ]);
  if(seq!==state.seq||currentUser()?.id!==owner)return;
+ if(state.editorOwner!==owner){state.editor=null;state.editorBox.replaceChildren();state.editorOwner=owner;}
+ const candidateKey=JSON.stringify(candidates);
+ if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorBox.replaceChildren();}
  state.candidates=candidates;
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
@@ -220,6 +223,7 @@ async function refreshPublications(kind){
     await refreshPublications(kind);
    }});
   state.editor=editor;
+  state.candidateKey=candidateKey;
   state.editorBox.replaceChildren(node("h3",uiText(kind==="notice"?"写通知":"写工作安排")),state.editor.root);
  }
  if(!canPublish){state.editor=null;state.editorBox.replaceChildren();}
