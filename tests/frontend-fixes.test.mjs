@@ -196,3 +196,8 @@ assert.match(app, /\{closeLabel:uiText\("关闭"\),canClose:\(\)=>!busy,size:"lg
 assert.match(app, /backupFooter=createDialogActions\(/);
 assert.ok(!app.includes("createDialog(title,[body,read]"),
   "acknowledgment read button belongs in the dialog footer");
+
+// Employee password reset is shared by both roles and uses the common field.
+assert.match(app,/function employeeResetPasswordButton\(id\)[\s\S]*?createPasswordField\(null,[\s\S]*?onConfirm:async\(\)=>[\s\S]*?manage\(\{action:"reset",id,password:field.input.value\}\)/);
+assert.match(app,/scopedActions.push\(employeeResetPasswordButton\(id\)\)/);
+assert.match(app,/accountActions.append\(employeeResetPasswordButton\(u.id\)\)/);
