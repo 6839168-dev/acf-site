@@ -3186,10 +3186,10 @@ async function pendingOnce() {
   if(!me)return;
   const seq=++pendingSeq,owner=me.id,includePlans=!planTab.hidden;
   const current=()=>seq===pendingSeq&&me?.id===owner;
-  const planResults=async()=>{
+  const collectPlanPages=async(rpc,args={})=>{
     const rows=[];
     for(let offset=0;current();offset+=100){
-      const page=check(await db.rpc("my_unread_plan_results",{page_size:100,page_offset:offset}));
+      const page=check(await db.rpc(rpc,{...args,page_size:100,page_offset:offset}));
       rows.push(...page);if(page.length<100)break;
     }
     return rows;
@@ -3203,13 +3203,13 @@ async function pendingOnce() {
       .order("reviewed_at",{ascending:false}).limit(50).then(check),
     includePlans?db.rpc("my_plan_tasks").then(check):Promise.resolve([]),
     includePlans?db.rpc("my_plan_drafts").then(check):Promise.resolve([]),
-    includePlans?planResults():Promise.resolve([]),
+    includePlans?collectPlanPages("my_unread_plan_results"):Promise.resolve([]),
     db.rpc("my_unread_publications").then(check),
     db.from("report_requests").select("work_date").eq("user_id",owner).eq("status","pending").then(check),
-    includePlans?db.rpc("my_plan_requests",{status_filter:"pending",page_size:100,page_offset:0}).then(check):Promise.resolve([])
+    includePlans?collectPlanPages("my_plan_requests",{status_filter:"pending"}):Promise.resolve([])
   ]);
   if(!current())return;
-  const failure=[workTasks,workResults,planTasks,planDrafts,unreadPlans,unreadPublications].find(r=>r.status==="rejected");
+  const failure=[workTasks,workResults,planTasks,planDrafts,unreadPlans,unreadPublications,pendingWork,pendingPlans].find(r=>r.status==="rejected");
   // Retain the previous reminder panel if a query fails; never represent failure as zero reminders.
   if(failure)throw failure.reason;
   // A reminder already answered by a pending makeup/revision request is
