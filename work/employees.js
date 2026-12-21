@@ -1,5 +1,5 @@
 import {uiText} from "./i18n.js";
-import {createCard,createFoldCard,createInput,createField,createPasswordField,confirmDialog} from "./ui.js";
+import {node,createCard,createFoldCard,createInput,createField,createPasswordField,confirmDialog} from "./ui.js";
 
 // Shared employee actions. The app owns session state and list refresh;
 // this module owns the dialogs, cards and account mutations.
@@ -77,7 +77,21 @@ export function createEmployeeActions({db,action,check,askInput,askConfirm,askDi
     msg(uiText("已保存"));
     try{await refresh();}catch{msg(uiText("已保存，列表刷新失败。"));}
   }
-  return {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile};
+  function employeeCardHeader(name,{status=null,account=null}={}){
+    const card=employeeCard(name);
+    const summary=status===null?null:node("div",status);
+    if(summary)card.append(summary);
+    if(account!==null)card.append(node("small",uiText("登录账号：")+account));
+    return {card,summary};
+  }
+  function activeEmployeeActions(id,name,{account,canStatus,canName,canAccount,canReset,refresh}){
+    const buttons=[];
+    if(canStatus)buttons.push(employeeStatusButton(id,name,true,refresh));
+    if(canName||canAccount)buttons.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,name,account,canName,canAccount,refresh)));
+    if(canReset)buttons.push(employeeResetPasswordButton(id));
+    return buttons;
+  }
+  return {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile,employeeCardHeader,activeEmployeeActions};
 }
 
 // Ordered employee RPC paging: fetch all rows without the server row cap.
