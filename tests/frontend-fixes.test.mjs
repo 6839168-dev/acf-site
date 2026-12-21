@@ -5,7 +5,7 @@ import {grantGroups} from "../work/permissions.js";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 const [app, management, ui] = await Promise.all([
-  Promise.all([read("work/app.js"),read("work/publications.js")]).then(parts=>parts.join("\n")), read("work/management.js"), read("work/ui.js"),
+  Promise.all([read("work/app.js"),read("work/publications.js"),read("work/employees.js")]).then(parts=>parts.join("\n")), read("work/management.js"), read("work/ui.js"),
 ]);
 
 // 1. my_plan_versions is paginated server-side: the personal list pages
@@ -201,3 +201,27 @@ assert.ok(!app.includes("createDialog(title,[body,read]"),
 assert.match(app,/function employeeResetPasswordButton\(id\)[\s\S]*?createPasswordField\(null,[\s\S]*?onConfirm:async\(\)=>[\s\S]*?manage\(\{action:"reset",id,password:field.input.value\}\)/);
 assert.match(app,/scopedActions.push\(employeeResetPasswordButton\(id\)\)/);
 assert.match(app,/accountActions.append\(employeeResetPasswordButton\(u.id\)\)/);
+
+// Exercise the extracted account actions without a browser or live database.
+{
+  const {createEmployeeActions}=await import("../work/employees.js");
+  const calls=[];
+  let confirmed=false, typed=null;
+  const actions=createEmployeeActions({
+    db:{rpc:async(name,args)=>{calls.push([name,args]);return {data:true};}},
+    action:(label,run)=>({label,run}),check:r=>r.data,
+    askConfirm:async()=>confirmed,askInput:async()=>typed,
+    loadAdmin:async(force)=>calls.push(["refresh",force]),
+    refreshRecycleCounts:async()=>calls.push(["recycle"]),msg:()=>{}
+  });
+  const disable=actions.employeeStatusButton("employee","Test",true);
+  await disable.run();assert.deepEqual(calls,[]);
+  confirmed=true;await disable.run();
+  assert.deepEqual(calls.splice(0),[["set_managed_employee_status",{employee:"employee",expected:true,enabled:false}],["refresh",true]]);
+  await actions.employeeStatusButton("employee","Test",false).run();
+  assert.deepEqual(calls.splice(0),[["set_managed_employee_status",{employee:"employee",expected:false,enabled:true}],["refresh",true]]);
+  const retire=actions.retireButton("employee","Test");
+  await retire.run();assert.deepEqual(calls,[]);
+  typed="删除账号";await retire.run();
+  assert.deepEqual(calls,[["retire_employee_account",{employee:"employee",confirmation:"删除账号"}],["refresh",true],["recycle"]]);
+}
