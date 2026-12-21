@@ -3162,7 +3162,7 @@ $("approvalNotice").onclick = safe(async () => {
   await applications(true);
 });
 // Shared acknowledgment dialog: opening and closing never mark a notice as read.
-function showAcknowledgmentDialog({title,body,owner,onRead}){
+function showAcknowledgmentDialog({title,body,owner,onRead,onRefresh=()=>{}}){
   if(me?.id!==owner)return;
   let busy=false;
   const read=action(uiText("已阅读"),async()=>{
@@ -3171,7 +3171,11 @@ function showAcknowledgmentDialog({title,body,owner,onRead}){
     try{
       await onRead();
       dialog.close();
-      if(me?.id===owner)await pending();
+      if(me?.id===owner){
+        const results=await Promise.allSettled([Promise.resolve().then(onRefresh),pending()]);
+        const failure=results.find(r=>r.status==="rejected");
+        if(failure)throw failure.reason;
+      }
     }finally{busy=false;}
   },"primary");
   const {dialog,show}=createDialog(title,body,
