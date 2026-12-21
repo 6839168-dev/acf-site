@@ -334,3 +334,11 @@ assert.match(app,/unreadPublications,pendingWork,pendingPlans\]\.find/);
 assert.match(app,/await onRead\(\);\s*dialog.close\(\);\s*if\(me\?\.id===owner\)\{\s*const results=await Promise.allSettled/);
 assert.match(app,/onRefresh:\(\)=>refreshPublications\(kind\)/);
 assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)return;/);
+
+{
+ const assign=app.slice(app.indexOf("async function assignTasks("),app.indexOf("let activeRecordAction"));
+ assert.match(assign,/if \(sending \|\| sent \|\| !current\(\) \|\| !form.isConnected\) return;/);
+ assert.match(assign,/if\(!current\(\)\|\|!form.isConnected\)return;\s*const existing/);
+ assert.match(assign,/submit.disabled = sending \|\| sent \|\|/);
+ assert.match(assign,/seq===assignRenderSeq&&me\?\.id===owner/);
+}
