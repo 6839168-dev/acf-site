@@ -313,3 +313,9 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
  await assert.rejects(readBackupFile({name:"test.json",size:10*1024*1024+1}),/too-large/);
  assert.ok(!app.includes("expiredRecycle"),"obsolete expiry reference must not block restore");
 }
+
+// Pending reminder suppression must use all plan request pages and retain the old panel on lookup errors.
+assert.match(app,/collectPlanPages\("my_plan_requests",\{status_filter:"pending"\}\)/);
+assert.match(app,/collectPlanPages\("my_unread_plan_results"\)/);
+assert.match(app,/db\.rpc\(rpc,\{\.\.\.args,page_size:100,page_offset:offset\}\)/);
+assert.match(app,/unreadPublications,pendingWork,pendingPlans\]\.find/);
