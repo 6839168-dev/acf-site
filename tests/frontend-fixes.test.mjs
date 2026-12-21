@@ -22,18 +22,8 @@ for (const text of ["计划已达1000条上限", "导出文件可能不完整", 
   assert.ok(!app.includes(text) && !Object.hasOwn(messages, text),
     "dead truncation copy left behind: " + text);
 
-// Shared warning component behaviour.
-globalThis.document = {createElement: (tag) => ({
-  tagName: tag.toUpperCase(), attributes: {},
-  setAttribute(k, v) { this.attributes[k] = v; },
-})};
-const {createWarning} = await import("../work/ui.js");
-const warning = createWarning("⚠ test");
-assert.equal(warning.className, "uiWarning");
-assert.equal(warning.attributes.role, "alert");
-assert.equal(warning.textContent, "⚠ test");
-assert.ok(!app.includes("createWarning"), "app no longer renders the truncation warning");
-assert.match(ui, /export function createWarning\(text\)/);
+// The removed truncation warning must not return as unused UI code.
+assert.ok(!app.includes("createWarning") && !ui.includes("createWarning"));
 
 // 2. Password change errors are never blank: the catch goes through the
 // shared translateError, whose fallback is localized in all three languages.
@@ -206,3 +196,8 @@ assert.match(app, /\{closeLabel:uiText\("关闭"\),canClose:\(\)=>!busy,size:"lg
 assert.match(app, /backupFooter=createDialogActions\(/);
 assert.ok(!app.includes("createDialog(title,[body,read]"),
   "acknowledgment read button belongs in the dialog footer");
+
+// Employee password reset is shared by both roles and uses the common field.
+assert.match(app,/function employeeResetPasswordButton\(id\)[\s\S]*?createPasswordField\(null,[\s\S]*?onConfirm:async\(\)=>[\s\S]*?manage\(\{action:"reset",id,password:field.input.value\}\)/);
+assert.match(app,/scopedActions.push\(employeeResetPasswordButton\(id\)\)/);
+assert.match(app,/accountActions.append\(employeeResetPasswordButton\(u.id\)\)/);

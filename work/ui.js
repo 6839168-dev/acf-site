@@ -390,12 +390,6 @@ export function createEmpty(text){
   p.className="uiEmpty";p.textContent=text;
   return p;
 }
-// Shared inline warning line (same .uiWarning styling used across panels).
-export function createWarning(text){
-  const p=document.createElement("p");
-  p.className="uiWarning";p.setAttribute("role","alert");p.textContent=text;
-  return p;
-}
 // Shared loading placeholder: every async panel shows this instead of a
 // blank area while its first request is in flight. Refresh callers pass
 // preserveExisting so already-rendered content stays on screen until the

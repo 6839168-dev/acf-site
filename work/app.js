@@ -46,11 +46,10 @@ const askConfirm=(message,options={})=>{
 const askDiscard=(message)=>askConfirm(
   message||uiText("有未保存的修改，确定放弃吗？"),
   {cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃修改"),variant:"danger"});
-async function askInput(message, initial="", type="text", options={}){
+async function askInput(message, initial="", options={}){
   const field=document.createElement("input");
-  field.type=type;field.value=initial??"";field.required=true;
+  field.type="text";field.value=initial??"";field.required=true;
   field.setAttribute("aria-label",message);
-  if(type==="password"){field.autocomplete="new-password";field.minLength=6;}
   const ok=await confirmDialog(uiText("确认"),message,{fields:[field],
     cancelLabel:options.cancelLabel||uiText("取消"),
     confirmLabel:options.confirmLabel||uiText("保存"),
@@ -1569,14 +1568,6 @@ async function runPlanExport(isTeam, share) {
     teamPlanActions.setBusy(false);
   }
 }
-const reportLabels = {
-  can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
-  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除业务记录"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除员工"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
-  can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),can_publish_arrangements:uiText("发布工作安排"),can_publish_notices:uiText("发布通知公告"),
-};
-// Extra grants are the ten merged groups from permissions.js. Leaders hold
-// the first five by role: shown checked+locked, never written as extra
-// grants. Identity groups (4-5) cannot be granted to ordinary employees.
 function renderCatalog() {
   const panel=$("catalogPanel");
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
@@ -1679,7 +1670,7 @@ function employeeBackupButton(id) {
 }
 function retireButton(id,name) {
   return action(uiText("删除员工"),async()=>{
-    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
+    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
     await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
@@ -1691,6 +1682,22 @@ function employeeStatusButton(id,name,active,refresh=()=>loadAdmin(true)) {
     if(!await askConfirm(verb+uiText("员工「")+name+"」？",{confirmLabel:verb,variant:active?"danger":"primary"}))return;
     check(await db.rpc("set_managed_employee_status",{employee:id,expected:active,enabled:!active}));
     await refresh();
+  });
+}
+// Both manager roles use the same credential reset action.
+function employeeResetPasswordButton(id) {
+  return action(uiText("重置密码"),async()=>{
+    const field=createPasswordField(null,{autocomplete:"new-password",minLength:6,
+      showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
+    field.input.setAttribute("aria-label",uiText("输入至少6位新密码"));
+    const saved=await confirmDialog(uiText("重置密码"),uiText("输入至少6位新密码"),{
+      fields:[field.root],cancelLabel:uiText("取消"),confirmLabel:uiText("重置密码"),
+      onConfirm:async()=>{
+        try{await manage({action:"reset",id,password:field.input.value});return true;}
+        catch(error){return translateError(error.message);}
+      }
+    });
+    if(saved)msg(uiText("密码已重置"));
   });
 }
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
@@ -1757,12 +1764,7 @@ async function loadScopedEmployees() {
       scopedActions.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,item.name,item.account.login_account,
         item.account.rename_name,item.account.rename_account,loadScopedEmployees)));
     if(item.account?.reset_password)
-      scopedActions.push(action(uiText("重置密码"),async()=>{
-        const password=await askInput(uiText("重置密码"),"","password",{confirmLabel:uiText("重置密码")});
-        if(password===null)return;
-        await manage({action:"reset",id,password});
-        await loadScopedEmployees();msg(uiText("已保存"));
-      }));
+      scopedActions.push(employeeResetPasswordButton(id));
     details.append(createActionRow(scopedActions));
     panel.append(card);
   }
@@ -1986,13 +1988,7 @@ async function loadEmployeeManagementContent(){
         accountActions.append(employeeStatusButton(u.id,u.display_name,true));
         accountActions.append(action(uiText("修改资料"),()=>editEmployeeProfile(u.id,u.display_name,
           accounts.get(u.id),true,accounts.has(u.id),()=>loadAdmin(true))));
-        const reset = action(uiText("重置密码"), async () => {
-          const password = await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
-          if (password === null) return;
-          await manage({ action: "reset", id: u.id, password });
-          msg(uiText("密码已重置"));
-        });
-        accountActions.append(reset);
+        accountActions.append(employeeResetPasswordButton(u.id));
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.dataset.employeeEditor="true";
@@ -3580,7 +3576,7 @@ $("cleanupForm").onsubmit=safe(async()=>{
   const impact=select.selectedOptions[0].text+" · "+fmtDate(args.day)+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
   if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
-  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"","text",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
+  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
   if(confirmation!==uiText("确认清理")) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
