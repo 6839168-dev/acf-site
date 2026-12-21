@@ -222,6 +222,14 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
     loadAdmin:async(force)=>calls.push(["refresh",force]),
     refreshRecycleCounts:async()=>calls.push(["recycle"]),msg:()=>{}
   });
+  // No unauthorized buttons, and the allowed actions retain their order.
+  const labels=flags=>actions.activeEmployeeActions("employee","Test",flags).map(b=>b.label);
+  assert.deepEqual(labels({}),[]);
+  assert.deepEqual(labels({canStatus:true}),["停用"]);
+  assert.deepEqual(labels({canName:true}),["修改资料"]);
+  assert.deepEqual(labels({canAccount:true}),["修改资料"]);
+  assert.deepEqual(labels({canReset:true}),["重置密码"]);
+  assert.deepEqual(labels({canStatus:true,canName:true,canAccount:true,canReset:true}),["停用","修改资料","重置密码"]);
   const disable=actions.employeeStatusButton("employee","Test",true);
   await disable.run();assert.deepEqual(calls,[]);
   confirmed=true;await disable.run();
