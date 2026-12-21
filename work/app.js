@@ -994,7 +994,7 @@ async function openRecords(isTeam) {
     $("items").replaceChildren();
     if (teamPermission("can_approve_reports")) { view("admin"); setRecordAction("approval"); showApprovalPanel(); return applications(true); }
     if (teamPermission("can_manage_reports")) return openManagement("open");
-    if (me.is_admin) return openManagement("recycle");
+    if (me.is_admin) return openRecycleHub();
     if (teamPermission("can_read_logs")) return openManagement("logs");
     if (teamPermission("can_assign_tasks")) { view("admin"); setRecordAction("sent"); return sentTasks(); }
     if (teamPermission("can_export_reports")) {
@@ -1650,7 +1650,7 @@ function renderCatalog() {
   }
 }
 
-function employeePurgeButton(id,name) {
+function employeePurgeButton(id,name,refresh=()=>loadAdmin(true)) {
   return action(uiText("完全删除员工及个人数据"),async()=>{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
     const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"],["publication_drafts","安排通知草稿"],["grants_given","授予他人的额外授权"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
@@ -1662,7 +1662,7 @@ function employeePurgeButton(id,name) {
     field.setAttribute("aria-label",phrase);
     if(!await confirmDialog(uiText("确认"),name+"\n"+uiText("请输入确认文字：")+phrase,{fields:[field],cancelLabel:uiText("取消删除"),confirmLabel:phrase,variant:"danger",validate:()=>field.value.trim()===phrase||uiText("确认文字不正确，请重新输入。")}))return;
     check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation:"永久删除"}));
-    await loadAdmin(true);
+    await refresh();
     msg(uiText("员工及个人数据已删除"));
   },"danger");
 }
@@ -1678,11 +1678,11 @@ function employeeBackupButton(id) {
   },safe);
 }
 function retireButton(id,name) {
-  return action(uiText("删除登录账号"),async()=>{
-    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
+  return action(uiText("移入回收站"),async()=>{
+    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
-    await loadAdmin(true);msg(uiText("登录账号已删除，历史记录已保留"));
+    await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
   }, "danger");
 }
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
@@ -1729,6 +1729,8 @@ async function loadScopedEmployees() {
   await collect("employee_admin_targets","account");
   // Replace only once the fresh list is complete (silent refresh).
   panel.replaceChildren();
+  const disabled=[...people.values()].filter(item=>item.status?.active===false).length;
+  const inactivePanel=disabled?createFoldCard(uiText("已停用账号")+" ("+disabled+")"):null;
   for(const [id,item] of people){
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
@@ -1759,8 +1761,9 @@ async function loadScopedEmployees() {
     }
     if(item.retire) scopedActions.push(retireButton(id,item.name));
     details.append(createActionRow(scopedActions));
-    panel.append(card);
+    (item.status?.active===false?inactivePanel:panel).append(card);
   }
+  if(inactivePanel)panel.append(inactivePanel);
 }
 async function allById(query,column) {
   const rows=[];
@@ -1851,19 +1854,8 @@ async function loadEmployeeManagementContent(){
   }
   const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
   const users=employees.filter(u=>!u.retired_at);
-  const retired=employees.filter(u=>u.retired_at);
-  const retiredPanel=retired.length?createFoldCard(uiText("已删除账号")+" ("+retired.length+")"):null;
-  if(retiredPanel)for(const u of retired){
-    const card=employeeCard(u.display_name);
-    card.append(node("small",uiText("账号已删除 · 历史记录保留")),createActionRow(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name)));
-    retiredPanel.append(card);
-  }
   $("users").replaceChildren();
-  let visibleCount=0;
-  function showNextEmployees() {
-    const start=visibleCount;
-    visibleCount=Math.min(start+50,users.length);
-    for (const u of users.slice(start,visibleCount)) {
+  function renderEmployee(u) {
       const a = employeeCard(u.display_name);
       const summary = document.createElement("div");
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
@@ -2007,7 +1999,7 @@ async function loadEmployeeManagementContent(){
         const retire = retireButton(u.id,u.display_name);
         styleButton(retire, "danger");
         accountActions.append(reset,retire);
-        if(me.is_admin) accountActions.append(employeeBackupButton(u.id),employeePurgeButton(u.id,u.display_name));
+        if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.dataset.employeeEditor="true";
       details.hasUnsavedChanges=()=>saving
@@ -2019,15 +2011,30 @@ async function loadEmployeeManagementContent(){
         if(!details.open) { if(!saving) resetFields(); return; }
         // Native named details keeps employee editors mutually exclusive.
       };
-      $("users").append(a);
-    }
-    if(visibleCount<users.length) {
-      const more=action(uiText("显示更多员工"),()=>{more.remove();showNextEmployees();});
-      $("users").append(more);
-    }
-    if(retiredPanel)$("users").append(retiredPanel);
+      return a;
   }
-  showNextEmployees();
+  function appendEmployeePages(target,group){
+    let offset=0;
+    function next(){
+      const page=group.slice(offset,offset+50);
+      offset+=page.length;
+      target.append(...page.map(renderEmployee));
+      if(offset<group.length){
+        const more=action(uiText("显示更多员工"),()=>{more.remove();next();});
+        target.append(more);
+      }
+    }
+    next();
+  }
+  const activePanel=node("div");
+  $("users").append(activePanel);
+  appendEmployeePages(activePanel,users.filter(u=>u.active));
+  const disabled=users.filter(u=>!u.active);
+  if(disabled.length){
+    const folded=createFoldCard(uiText("已停用账号")+" ("+disabled.length+")");
+    $("users").append(folded);
+    appendEmployeePages(folded,disabled);
+  }
 }
 $("adminTab").onclick = safe(async () => {
   const form = $("workflowPanel").querySelector(".requestForm");
@@ -3182,10 +3189,7 @@ async function showRecordActions() {
     {key:"assign",title:uiText("报表催办"),handler:assignTasks},
     {key:"sent",title:uiText("催办记录"),handler:sentTasks});
   if (me.is_admin) recordActionItems.push(
-    {key:"recycle",title:uiText("报表回收站"),handler:()=>openManagement("recycle")},
-    {key:"planRecycle",title:uiText("计划回收站"),handler:()=>openManagement("planRecycle")},
-    {key:"arrangementRecycle",title:uiText("工作安排回收站"),handler:()=>openPublicationRecycle("arrangement")},
-    {key:"noticeRecycle",title:uiText("通知回收站"),handler:()=>openPublicationRecycle("notice")});
+    {key:"recycleHub",title:uiText("回收站"),handler:()=>openRecycleHub()});
   if (teamPermission("can_read_logs")) recordActionItems.push(
     {key:"logs",title:uiText("操作日志"),handler:()=>openManagement("logs")});
   if (teamPermission("can_manage_reports")) recordActionItems.push(
@@ -3227,6 +3231,90 @@ async function openManagement(section) {
   setRecordAction(section);
   await showRecordActions();
   await management[section]();
+}
+let recycleHub=null;
+function recycleContainer(key){
+  return me?.is_admin && activeRecordAction==="recycleHub" &&
+    recycleHub?.key===key && recycleHub.content.isConnected ? recycleHub.content : null;
+}
+async function refreshRecycleCounts(hub=recycleHub){
+  if(!hub||hub!==recycleHub||!hub.content.isConnected||!me?.is_admin||me.id!==hub.owner)return;
+  try{
+    const request=(hub.countRequest||0)+1;hub.countRequest=request;
+    const counts=check(await db.rpc("recycle_category_counts"));
+    if(request!==hub.countRequest||hub!==recycleHub||!hub.content.isConnected||me?.id!==hub.owner)return;
+    for(const item of hub.items)hub.nav.buttons.get(item.key).textContent=item.title+" ("+(counts?.[item.key]??"?")+")";
+  }catch(error){if(hub===recycleHub&&hub.content.isConnected)msg(translateError(error.message));}
+}
+async function renderRecycledEmployees(container){
+  const owner=me.id, body=node("div");
+  body.setAttribute("role","region");body.setAttribute("aria-label",uiText("已删除账号"));
+  container.replaceChildren(body);showLoading(body,uiText("加载中…"));
+  const current=()=>body.isConnected&&me?.id===owner&&me.is_admin;
+  const refresh=async()=>{
+    await loadEmployeesOnDemand(true);
+    await refreshRecycleCounts();
+    if(current())await renderRecycledEmployees(container);
+  };
+  let offset=0;
+  async function next(){
+    const rows=check(await db.rpc("employee_recycle_entries").order("deleted_at",{ascending:false}).order("employee_id").range(offset,offset+49));
+    if(!current())return;
+    if(!offset){body.replaceChildren();if(!rows.length)body.append(createEmpty(uiText("暂无内容")));}
+    offset+=rows.length;
+    for(const row of rows){
+      const card=employeeCard(row.display_name);
+      if(row.login_account)card.append(node("small",uiText("登录账号：")+row.login_account));
+      card.append(node("small",(row.deleted_by_name||uiText("已删除员工"))+uiText(" 删除于 ")+usDateTime(row.deleted_at,settings.factory_timezone)));
+      card.append(node("small",uiText("账号已删除 · 历史记录保留")));
+      if(!row.can_restore)card.append(node("small",uiText("旧版注销账号无法直接恢复")));
+      card.append(createActionRow(
+        row.can_restore?action(uiText("恢复"),async()=>{
+          if(!current()||!await askConfirm(row.display_name+"\n"+uiText("恢复后员工账号保持停用，需在员工管理中重新启用。"),{confirmLabel:uiText("恢复")}))return;
+          if(!current())return;
+          check(await db.rpc("restore_recycled_employee",{employee:row.employee_id}));
+          await refresh();msg(uiText("已恢复"));
+        },"success"):null,
+        employeeBackupButton(row.employee_id),
+        employeePurgeButton(row.employee_id,row.display_name,refresh)));
+      body.append(card);
+    }
+    if(rows.length===50){
+      const more=action(uiText("显示更多员工"),async()=>{await next();more.remove();});
+      body.append(more);
+    }
+  }
+  try{await next();}catch(error){if(current())body.textContent=translateError(error.message);throw error;}
+}
+async function openRecycleHub(){
+  if(!me?.is_admin)return;
+  team=true;view("admin");
+  $("recordList").hidden=true;
+  $("workflowPanel").replaceChildren();
+  const panel=$("managementPanel");panel.hidden=false;
+  setRecordAction("recycleHub");
+  await showRecordActions();
+  if(!me?.is_admin||activeRecordAction!=="recycleHub")return;
+  const items=[
+    {key:"reports",title:uiText("报表回收站")},
+    {key:"plans",title:uiText("计划回收站")},
+    {key:"arrangements",title:uiText("工作安排回收站")},
+    {key:"notices",title:uiText("通知回收站")},
+    {key:"employees",title:uiText("员工回收站")}
+  ];
+  const content=node("div"),hub={owner:me.id,items,content,key:null,nav:null};
+  async function select(key){
+    if(hub!==recycleHub||!content.isConnected||me?.id!==hub.owner||!me.is_admin)return;
+    hub.key=key;hub.nav.select(key);content.replaceChildren();
+    if(key==="reports")return management.recycle();
+    if(key==="plans")return management.planRecycle();
+    if(key==="arrangements"||key==="notices")return openPublicationRecycle(key==="arrangements"?"arrangement":"notice",content,()=>refreshRecycleCounts(hub));
+    if(key==="employees")return renderRecycledEmployees(content);
+  }
+  hub.nav=createSegmentedNav(items.map(item=>({...item,title:item.title+" (?)"})),{label:uiText("回收站"),onSelect:safe(select)});
+  recycleHub=hub;
+  panel.replaceChildren(hub.nav.root,content);
+  await Promise.all([refreshRecycleCounts(hub),select("reports")]);
 }
 let approvalRefresh = 0, approvalCount = 0, approvalOwner = null;
 // Coalesced with a trailing rerun (see coalesceAsync): the 30s timer, page
@@ -3452,7 +3540,8 @@ const management = createReportManagement({
       await verifier.auth.signOut({ scope: "local" });
     }
   },
-  onChanged: async () => { if(team && teamPermission("can_view_team_reports")) await load(); await pending(); },
+  recycleContainer,
+  onChanged: async () => { if(team && teamPermission("can_view_team_reports")) await load(); await pending(); await refreshRecycleCounts(); },
   onReset: () => location.reload(),
 });
 $("catalogCleanup").onclick=safe(async()=>{

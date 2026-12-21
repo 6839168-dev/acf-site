@@ -9,7 +9,11 @@ const {messages} = await import(
 // Admin and record-action entries for plan management and the plan bin.
 for (const id of ["managePlanReports", "managePlanRecycle"])
   assert.ok(!html.includes('id="' + id + '"'), "duplicate static entry must stay deleted: " + id);
-assert.match(app, /openManagement\("planRecycle"\)/);
+assert.match(app, /management\.planRecycle\(\)/);
+assert.match(app, /recycle_category_counts/);
+assert.match(app, /employee_recycle_entries/);
+assert.match(app, /restore_recycled_employee/);
+assert.match(app, /createFoldCard\(uiText\("已停用账号"\)/);
 assert.match(app, /openManagement\("openPlans"\)/);
 assert.match(app, /uiText\("计划回收站"\)/);
 assert.match(app, /uiText\("报表回收站"\)/);
