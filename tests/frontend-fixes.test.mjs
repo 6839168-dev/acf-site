@@ -408,3 +408,10 @@ assert.match(app,/panel.replaceChildren\(\.\.\.next.childNodes\);\s*pendingRende
 
 assert.match(app,/async function refreshPublicationAndPending\(kind\)\{\s*const results=await Promise.allSettled\(\[refreshPublications\(kind\),pending\(\)\]\)/);
 assert.doesNotMatch(app,/await refreshPublications\(kind\);await pending\(\);/);
+
+assert.match(app,/function settingsSubmit\(fn\).*if\(settingsSaving\|\|!me\?\.active\)return/);
+assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>me.is_admin\)\|\|\$\("admin"\).hidden\)return;\s*const saved=check\(await db.rpc\("save_system_configuration"/);
+assert.match(app,/if\(unchanged\)syncSystemConfigForm\(\)/);
+assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction\("change-owner-email"/);
+assert.match(app,/if\(confirmation!==uiText\("确认清理"\)\|\|!current\(\)\) return;/);
+assert.match(app,/verified.user\?\.id!==owner/);
