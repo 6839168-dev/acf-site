@@ -200,8 +200,9 @@ assert.match(app, /confirmDialog\(uiText\("提交报表"\)/);
 assert.match(ui, /size==="lg"\?" uiDialog--lg":""/);
 assert.ok((app.match(/size:"lg"/g) || []).length >= 3,
   "history/backup/read dialogs use the lg variant");
-assert.match(app, /verb\+" "\+\(names\[application\.user_id\]\|\|me\.display_name\)\+" "\+fmtDate\(application\.work_date\)\+" "\+kind\+uiText\("？"\)/);
-assert.match(app, /verb\+" "\+\(names\[q\.user_id\]\|\|me\.display_name\)\+" "\+planRangeLabel\(q\.period_start,q\.period_end\)/);
+assert.match(app, /verb\+" "\+name\+" "\+date\+" "\+kind\+uiText\("？"\)/);
+assert.match(app, /confirmApprovalDecision\(decision,names\[application\.user_id\]\|\|me\.display_name,fmtDate\(application\.work_date\),kind\)/);
+assert.match(app, /confirmApprovalDecision\(decision,names\[q\.user_id\]\|\|me\.display_name,planRangeLabel\(q\.period_start,q\.period_end\),uiText\(q\.base_revision\?"修改":"补交"\)\)/);
 assert.ok(messages["？"]?.every((v) => v.trim()), "missing trilingual question mark");
 
 // 2026-12-19 site-wide component unification.

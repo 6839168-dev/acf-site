@@ -1,3 +1,4 @@
+import {createApprovalOperation} from "./approval-operations.js";
 import {createApprovalGroup,createFoldedApprovalCard,appendApprovalReasons,appendApprovalClear} from "./approval-cards.js";
 import {createDraftSaver} from "./draft-save.js";
 import {createPlanPageState} from "./plan-pages.js";
@@ -2314,13 +2315,13 @@ function editItem(item, baseIds) {
   });
   return section;
 }
-async function requestEditor(date, previous) {
+async function requestEditor(date, previous, originCurrent=()=>true) {
   const currentSession=draftSessionGuard();
-  if(!currentSession())return;
+  if(!currentSession()||!originCurrent())return;
   const current = await effectiveReport(date);
-  if(!currentSession())return;
+  if(!currentSession()||!originCurrent())return;
   const drafts = previous ? [] : await fetchDrafts(date);
-  if(!currentSession())return;
+  if(!currentSession()||!originCurrent())return;
   const panel = $("workflowPanel");
   setRecordAction(previous ? "applications" : "revision");
   panel.replaceChildren();
@@ -2374,10 +2375,10 @@ async function requestEditor(date, previous) {
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
   panel.append(form);
   form.onsubmit = safe(async () => {
-    if (submit.disabled) return;
+    if (submit.disabled||!form.isConnected) return;
     submit.disabled = cancel.disabled = true;
     try {
-      if (!currentSession()||!await askConfirm(submit.textContent,{confirmLabel:submit.textContent})||!currentSession()) return;
+      if (!currentSession()||!await askConfirm(submit.textContent,{confirmLabel:submit.textContent})||!currentSession()||!form.isConnected) return;
       const sent=await sendRequest(
         date,
         base,
@@ -2452,18 +2453,26 @@ function appendApprovalControls(container,decide){
   if(busy)return;
   if(decision==="returned"&&!reason.value.trim()){msg(uiText("请填写退回原因"));reason.focus();return;}
   busy=true;controls.forEach(b=>b.disabled=true);reason.disabled=true;
-  try{await decide(decision,decision==="returned"?reason.value.trim():null);}
-  finally{busy=false;controls.forEach(b=>b.disabled=false);reason.disabled=false;}
+  let committed=false;
+  try{committed=await decide(decision,decision==="returned"?reason.value.trim():null);}
+  finally{busy=false;if(!committed&&!decide.isCommitted()){controls.forEach(b=>b.disabled=false);reason.disabled=false;}}
  };
  controls.push(action(uiText("同意"),()=>run("approved"),"success"),action(uiText("退回"),()=>run("returned"),"danger"));
  container.append(reason,createActionRow(controls));
+}
+function confirmApprovalDecision(decision,name,date,kind){
+ const verb=uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请");
+ return askConfirm(verb+" "+name+" "+date+" "+kind+uiText("？"),{cancelLabel:uiText("返回"),confirmLabel:verb,variant:decision==="approved"?"success":"danger"});
 }
 let applicationRenderSeq = 0;
 async function applications(review, filter = "", requestId = null, business = "work") {
   const seq = ++applicationRenderSeq;
   const owner = me.id;
+  const session=draftSessionGuard();
   setRecordAction(review ? "approval" : "applications");
+  const current = () => seq === applicationRenderSeq && session() && activeRecordAction === (review ? "approval" : "applications") && !$("recordActionGroup").hidden && (!review||teamPermission("can_approve_reports"));
   const panel = $("workflowPanel");
+  if(!current())return;
   showLoading(panel,uiText("加载中…"));
   let query = db
     .from("report_requests")
@@ -2472,18 +2481,18 @@ async function applications(review, filter = "", requestId = null, business = "w
     .order("id");
   query = review
     ? query.eq("status", "pending")
-    : query.eq("user_id", me.id).is("applicant_hidden_at", null);
-  if (review && !(systemOwner || me.is_admin)) query=query.neq("user_id",me.id);
+    : query.eq("user_id", owner).is("applicant_hidden_at", null);
+  if (review && !(systemOwner || me.is_admin)) query=query.neq("user_id",owner);
   if (requestId) query = query.eq("id", requestId);
   if (!review && filter) query = query.eq("status", filter);
   const list = [];
   if(business==="work") for (let offset = 0; ; offset += 500) {
     const page = check(await query.range(offset, offset + 499));
+    if(!current())return;
     list.push(...page);
     if (page.length < 500) break;
   }
   const people = review ? await loadEmployeeNames() : [];
-  const current = () => seq === applicationRenderSeq && me?.id === owner && activeRecordAction === (review ? "approval" : "applications");
   if (!current()) return;
   for (const p of people) names[p.id] = p.display_name;
   panel.replaceChildren();
@@ -2549,35 +2558,20 @@ async function applications(review, filter = "", requestId = null, business = "w
       application,
       application.items,
     );
-    let deciding = false;
-    const decide = async (decision, reason = null) => {
-      if (deciding) return;
-      deciding = true;
-      const controls = [...card.querySelectorAll("button")].filter(button => !button.disabled);
-      controls.forEach(button => button.disabled = true);
-      let committed = false;
-      try {
-        const verb=uiText(decision==="approved"?"同意":decision==="returned"?"退回":"取消申请");
-        if (!(await askConfirm(verb+" "+(names[application.user_id]||me.display_name)+" "+fmtDate(application.work_date)+" "+kind+uiText("？"),{cancelLabel:uiText("返回"),confirmLabel:verb,variant:decision==="approved"?"success":"danger"}))) return;
-        check(
-          await db.rpc("decide_report_request", {
-            request_id: application.id,
-            decision,
-            reason,
-          }),
-        );
-        committed = true;
+    const decide=createApprovalOperation({
+      current,
+      controls:()=>card.querySelectorAll("button"),
+      confirm:decision=>confirmApprovalDecision(decision,names[application.user_id]||me.display_name,fmtDate(application.work_date),kind),
+      commit:async(decision,reason=null)=>check(await db.rpc("decide_report_request",{request_id:application.id,decision,reason})),
+      refresh:async()=>{
         await showRecordActions();
-        await applications(review, filter);
+        if(!current())return;
+        await applications(review,filter);
+        if(!session())return;
         await load();
-        await pending();
-      } finally {
-        if (!committed) {
-          controls.forEach(button => button.disabled = false);
-          deciding = false;
-        }
-      }
-    };
+        if(session())await pending();
+      },
+    });
     if (review) {
       appendApprovalControls(card,decide);
     } else if (application.status === "pending")
@@ -2585,7 +2579,7 @@ async function applications(review, filter = "", requestId = null, business = "w
     else if (application.items.length && ["returned", "cancelled"].includes(application.status))
       card.append(createActionRow(
         action(uiText("修改后重新申请"), () =>
-          requestEditor(application.work_date, application),
+          current()&&requestEditor(application.work_date, application, current),
         ),
       ));
     copyCard(card,workRequestCopyText(application,names[application.user_id]||me.display_name,kind));
@@ -2654,15 +2648,20 @@ async function applications(review, filter = "", requestId = null, business = "w
       details.append(renderPlanComparison(q));
       appendApprovalReasons(details,[["原因：",q.reason],["退回原因：",q.review_note]]);
       if(review&&q.status==="pending"){
-        appendApprovalControls(details,async(decision,reason)=>{
-          const verb=uiText(decision==="approved"?"同意":"退回");
-          if(!await askConfirm(verb+" "+(names[q.user_id]||me.display_name)+" "+planRangeLabel(q.period_start,q.period_end)+" "+uiText(q.base_revision?"修改":"补交")+uiText("？"),{cancelLabel:uiText("返回"),confirmLabel:verb,variant:decision==="approved"?"success":"danger"}))return;
-          check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:reason}));
-          await applications(true,"",null,"plan");await pending();
-        });
+        appendApprovalControls(details,createApprovalOperation({
+          current,
+          controls:()=>details.querySelectorAll("button"),
+          confirm:decision=>confirmApprovalDecision(decision,names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),uiText(q.base_revision?"修改":"补交")),
+          commit:async(decision,reason)=>check(await db.rpc("decide_plan_request",{request_id:q.id,decision,note:reason})),
+          refresh:async()=>{await applications(true,"",null,"plan");if(session())await pending();},
+        }));
       }
       if(!review&&q.status==="returned"){
-        card.append(createActionRow(action(uiText("修改后重新申请"),async()=>{
+        let proposed,requestReason;
+        const reapply=createApprovalOperation({
+          current,
+          controls:()=>card.querySelectorAll("button"),
+          confirm:async()=>{
           const itemEditor=createItemListEditor({
             createField:(value="")=>{
               const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
@@ -2689,13 +2688,19 @@ async function applications(review, filter = "", requestId = null, business = "w
              canClose:()=>(JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),
              validate:()=>{if(!fields().length||fields().some(f=>!f.value.trim())){
                return uiText("计划内容不能为空");}return true;}});
-          if(!ok)return;
-          const proposed=fields().map(f=>({content:f.value.trim()}));
-          check(await db.rpc("request_plan_change",{starts:q.period_start,ends:q.period_end,
-            expected_revision:q.base_revision,proposed,reason:reason.value.trim()||null}));
-          msg(uiText("已提交审批"));
-          await applications(false,filter,null,"plan");await pending();
-        })));
+          if(!ok)return false;
+          proposed=fields().map(f=>({content:f.value.trim()}));
+          requestReason=reason.value.trim()||null;
+          return true;
+          },
+          commit:async()=>check(await db.rpc("request_plan_change",{starts:q.period_start,ends:q.period_end,
+            expected_revision:q.base_revision,proposed,reason:requestReason})),
+          refresh:async()=>{
+            msg(uiText("已提交审批"));
+            await applications(false,filter,null,"plan");if(session())await pending();
+          },
+        });
+        card.append(createActionRow(action(uiText("修改后重新申请"),()=>reapply())));
       }
       if(!review&&["approved","returned"].includes(q.status)){
         appendApprovalClear(card,action,async()=>{
