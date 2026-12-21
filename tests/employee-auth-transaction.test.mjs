@@ -2,9 +2,18 @@ import assert from "node:assert/strict";
 const origin="http://127.0.0.1:54321";
 const anon=process.env.ACF_TEST_ANON_KEY, service=process.env.ACF_TEST_SERVICE_KEY;
 const owner=process.env.ACF_TEST_OWNER_ID;
+let reportGeneration;
 async function request(path,method,body,key,token=key){
- const response=await fetch(origin+path,{method,headers:{apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
- if(!response.ok)throw Error(method+" "+path+" failed ("+response.status+")");
+ const headers={apikey:key,Authorization:"Bearer "+token,"Content-Type":"application/json"};
+ if(reportGeneration&&path.startsWith("/rest/"))headers["x-report-generation"]=reportGeneration;
+ const response=await fetch(origin+path,{method,headers,body:JSON.stringify(body)});
+ if(!response.ok){
+  // Only log the local REST error code/message, never Auth responses or credentials.
+  const details=path.startsWith("/rest/")?await response.json().catch(()=>({})):{};
+  const error=new Error(method+" "+path+" failed ("+response.status+")"+(details.code?" "+details.code:"")+(details.message?" "+details.message:""));
+  error.status=response.status;
+  throw error;
+ }
  return response.status===204 ? null : response.json();
 }
 const initial="Test-Transaction-2026!",next="Changed-Transaction-2026!";
@@ -46,7 +55,10 @@ assert.equal((await profile()).active,false);
 assert.equal((await profile()).retired_at,null);
 assert.equal((await rpc("employee_recycle_entries",{})).some(row=>row.employee_id===user.id),false);
 await rpc("set_managed_employee_status",{employee:user.id,expected:false,enabled:true});
-const staleCapabilities=await rpc("my_report_capabilities",{},beforeRetire.access_token).catch(()=>[]);
+const staleCapabilities=await rpc("my_report_capabilities",{},beforeRetire.access_token).catch(error=>{
+ if(error.status===401||error.status===403)return [];
+ throw error;
+});
 assert.deepEqual(staleCapabilities,[]);
 const restored=await login(newEmail,next);
 assert.equal(restored.user.id,user.id);
@@ -54,7 +66,14 @@ assert.ok((await rpc("my_report_capabilities",{},restored.access_token)).include
 await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},restored.access_token));
 await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"});
 const preview=await rpc("employee_removal_preview",{employee:user.id});
-await rpc("permanently_remove_employee",{employee:user.id,expected:preview,confirmation:"永久删除"});
+const purgeArgs={employee:user.id,expected:preview,confirmation:"永久删除"};
+// The browser supplies this generation header for destructive report writes.
+// Missing generation must reject the entire transaction, even when drafts are empty.
+await assert.rejects(rpc("permanently_remove_employee",purgeArgs),/报表系统已重置或页面版本已更新/);
+assert.ok((await profile()).retired_at);
+reportGeneration=await rpc("report_generation",{});
+assert.match(reportGeneration,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+await rpc("permanently_remove_employee",purgeArgs);
 assert.equal(await profile(),undefined);
 await assert.rejects(login(newEmail,next));
 await assert.rejects(rpc("restore_recycled_employee",{employee:user.id}));
