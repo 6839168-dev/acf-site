@@ -365,3 +365,15 @@ assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)retu
  await retry(async()=>{writes++;},async()=>{});
  assert.equal(writes,2);
 }
+
+{
+ const {createPublicationAction}=await import("../work/publication-actions.js");
+ const run=createPublicationAction(()=>true);
+ let writes=0,refreshes=0;
+ await run(async()=>false,async()=>{refreshes++;});
+ assert.equal(refreshes,0);
+ await run(async()=>{writes++;},async()=>{refreshes++;});
+ await run(async()=>{writes++;},async()=>{refreshes++;});
+ assert.equal(writes,1);
+ assert.equal(refreshes,1);
+}
