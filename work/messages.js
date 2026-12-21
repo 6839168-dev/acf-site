@@ -2,6 +2,10 @@
 // use "source|context" keys picked via uiText(source, context); fragment
 // keys (leading/trailing spaces, empty translations) join dynamic values.
 export const messages = {
+  "回收站": ["Recycle bin","Papelera"],
+  "员工回收站": ["Employee recycle bin","Papelera de empleados"],
+  "管理员可从回收站恢复员工账号。": ["An administrator can restore the employee account from the recycle bin.","Un administrador puede restaurar la cuenta del empleado desde la papelera."],
+  "恢复后员工账号保持停用，需在员工管理中重新启用。": ["The restored account remains disabled until enabled in employee management.","La cuenta restaurada seguirá deshabilitada hasta que se habilite en la gestión de empleados."],
   "将「{title}」发布给 {n} 位接收人？": ["Publish “{title}” to {n} recipients?","¿Publicar «{title}» para {n} destinatarios?"],
   "您有 {n} 份工作安排尚未发布。": ["Unpublished assignments: {n}.","Asignaciones sin publicar: {n}."],
   "您有 {n} 份通知尚未发布。": ["Unpublished notices: {n}.","Avisos sin publicar: {n}."],
@@ -912,4 +916,7 @@ export const messages = {
   "该日期已超过提交期限，列表已刷新，请改用申请补交。": ["That date is past the submission deadline. The list has been refreshed; use a late-submission request instead.", "Esa fecha superó el plazo de envío. La lista se actualizó; use una solicitud de envío tardío."],
   "已有待审批申请，请在“我的申请”查看，不要重复提交。": ["A request is already pending approval. Check \u201cMy requests\u201d instead of submitting again.", "Ya hay una solicitud pendiente de aprobación. Revise \u201cMis solicitudes\u201d en lugar de enviarla otra vez."],
   "该草稿已逾期，日期不能修改；保存内容后请申请补交。": ["This draft is overdue, so its date cannot be changed. Save the content, then request a late submission.", "Este borrador está vencido y su fecha no puede cambiarse. Guarde el contenido y solicite un envío tardío."],
+  "无权恢复员工": ["You do not have permission to restore employees.","No tiene permiso para restaurar empleados."],
+  "员工不在回收站": ["The employee is not in the recycle bin.","El empleado no está en la papelera."],
+  "旧版注销账号无法直接恢复": ["Accounts deleted under the old system cannot be restored directly.","Las cuentas eliminadas con el sistema anterior no se pueden restaurar directamente."],
 };
