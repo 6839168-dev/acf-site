@@ -1631,20 +1631,31 @@ function renderCatalog() {
   }
 }
 
-function employeePurgeButton(id,name,refresh=()=>loadAdmin(true)) {
+function employeePurgeButton(id,name,refresh=()=>loadAdmin(true),current=()=>true) {
   return action(uiText("完全删除员工及个人数据"),async()=>{
+    if(backupBusy||preflightBusy||restoreBusy||!me?.active||!me.is_admin||!current())return;
+    const owner=me.id;
+    const stillCurrent=()=>me?.id===owner&&me.active&&me.is_admin&&current();
+    backupBusy=true;
+    try{
     const data=check(await db.rpc("employee_removal_backup",{employee:id}));
+    if(!stillCurrent())return;
     const counts=[["reports","正式报表"],["versions","历史版本"],["drafts","草稿"],["requests","审批申请"],["tasks","催办记录"],["recycle","回收站记录"],["task_history","催办历史"],["grants","额外授权"],["preferences","个人设置"],["plan_drafts","计划草稿"],["plan_versions","计划历史版本"],["plan_requests","计划审批申请"],["plan_tasks","计划催办记录"],["plan_review_dismissals","计划审批清除状态"],["plan_recycle","计划回收站记录"],["publication_drafts","安排通知草稿"],["grants_given","授予他人的额外授权"]].filter(([key])=>Object.hasOwn(data.preview,key)).map(([key,label])=>uiText(label)+": "+data.preview[key]).join("\n");
     if(!await askConfirm(name+"\n"+uiText("将删除以下个人数据（记录数）")+"\n"+counts+"\n\n"+uiText("此操作不可恢复。请先下载并妥善保存备份。"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
+    if(!stillCurrent())return;
     downloadFile(jsonBackupFile(data,"employee-"+id+"-backup.json"));
     if(!await askConfirm(uiText("确认已保存备份并继续永久删除？"),{cancelLabel:uiText("取消删除"),confirmLabel:uiText("继续删除"),variant:"danger"})) return;
+    if(!stillCurrent())return;
     const field=createInput("text");
     const phrase=uiText("永久删除");
     field.setAttribute("aria-label",phrase);
     if(!await confirmDialog(uiText("确认"),name+"\n"+uiText("请输入确认文字：")+phrase,{fields:[field],cancelLabel:uiText("取消删除"),confirmLabel:phrase,variant:"danger",validate:()=>field.value.trim()===phrase||uiText("确认文字不正确，请重新输入。")}))return;
+    if(!stillCurrent())return;
     check(await db.rpc("permanently_remove_employee",{employee:id,expected:data.preview,confirmation:"永久删除"}));
+    if(!stillCurrent())return;
     await refresh();
-    msg(uiText("员工及个人数据已删除"));
+    if(me?.id===owner&&me.active&&me.is_admin)msg(uiText("员工及个人数据已删除"));
+    }finally{backupBusy=false;}
   },"danger");
 }
 function employeeBackupButton(id) {
@@ -3050,14 +3061,15 @@ async function renderRecycledEmployees(container){
       card.append(node("small",uiText("账号已删除 · 历史记录保留")));
       if(!row.can_restore)card.append(node("small",uiText("旧版注销账号无法直接恢复")));
       card.append(createActionRow(
-        row.can_restore?action(uiText("恢复"),async()=>{
+        row.can_restore?action(uiText("恢复"),()=>exclusive(async()=>{
           if(!current()||!await askConfirm(row.display_name+"\n"+uiText("恢复后员工账号保持停用，需在员工管理中重新启用。"),{confirmLabel:uiText("恢复")}))return;
           if(!current())return;
           check(await db.rpc("restore_recycled_employee",{employee:row.employee_id}));
-          await refresh();msg(uiText("已恢复"));
-        },"success"):null,
+          if(!current())return;
+          await refresh();if(me?.id===owner&&me.is_admin)msg(uiText("已恢复"));
+        }),"success"):null,
         employeeBackupButton(row.employee_id),
-        employeePurgeButton(row.employee_id,row.display_name,refresh)));
+        employeePurgeButton(row.employee_id,row.display_name,refresh,current)));
       body.append(card);
     }
     if(rows.length===50){

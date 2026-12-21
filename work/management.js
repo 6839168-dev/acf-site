@@ -300,13 +300,19 @@ export function createReportManagement({
       await refresh();
     }
     async function restore(rows) {
+      const owner=profile()?.id;
+      const current=()=>Boolean(owner&&profile()?.id===owner&&profile()?.is_admin);
+      if(!current())return;
       if (!(await confirmation(uiText("恢复所选记录"), summary(rows), {label:uiText("恢复所选")}))) return;
+      if(!current())return;
       check(
         await db.rpc(cfg.restoreRpc, {
           targets: rows.map((row) => ({ id: row.id })),
         }),
       );
+      if(!current())return;
       await onChanged();
+      if(!current())return;
       notify(uiText("已恢复"));
       await recycle();
     }
@@ -349,7 +355,9 @@ export function createReportManagement({
         })));
     }
     async function purge(rows, all = false) {
-      if (!profile().is_admin) return;
+      const owner=profile()?.id;
+      const current=()=>Boolean(owner&&profile()?.id===owner&&profile()?.is_admin);
+      if (!current()) return;
       if (
         !rows.length ||
         !(await confirmation(
@@ -358,15 +366,16 @@ export function createReportManagement({
         ))
       )
         return;
+      if(!current())return;
       check(
         await db.rpc(cfg.purgeRpc, {
           ids: rows.map((row) => row.id),
           clear_bin: all,
         }),
       );
+      if(!current())return;
       await onChanged();
-      if (profile().is_admin) await recycle();
-      else await purgePanel();
+      if(current())await recycle();
     }
     async function purgePanel() {
       if (!profile().is_admin) return;
