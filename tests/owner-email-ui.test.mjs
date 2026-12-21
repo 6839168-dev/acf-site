@@ -18,7 +18,8 @@ assert.deepEqual(fields.map(x=>x[3]),["email","password","email","email","passwo
 assert.match(section,/input\.required=true/);
 assert.match(section,/minLength:autocomplete==="new-password"\?6:undefined/);
 assert.match(section,/createPasswordField\(uiText\(title\)/);
-assert.match(section,/if\(ownerEmailBusy\|\|!systemOwner\)return/);
+assert.match(section,/if\(ownerEmailBusy\|\|!systemOwner\|\|!me\?\.active\)return/);
+assert.match(section,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction/);
 assert.match(section,/ownerEmailForm\.reset\(\)/);
 assert.match(section,/field\.resetVisibility\?\.\(\)/);
 assert.match(section,/if\(!systemOwner\)\{ownerEmailPanel\.open=false;return;\}/);
