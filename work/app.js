@@ -1,3 +1,4 @@
+import {createApprovalGroup,createFoldedApprovalCard,appendApprovalReasons,appendApprovalClear} from "./approval-cards.js";
 import {createDraftSaver} from "./draft-save.js";
 import {createPlanPageState} from "./plan-pages.js";
 import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
@@ -8,7 +9,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, styleClearAction, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -2457,11 +2458,6 @@ function appendApprovalControls(container,decide){
  controls.push(action(uiText("同意"),()=>run("approved"),"success"),action(uiText("退回"),()=>run("returned"),"danger"));
  container.append(reason,createActionRow(controls));
 }
-function approvalGroup(title,count){
- const group=createFoldCard(title+"（"+count+"）");
- if(!count)group.append(createEmpty(uiText("暂无申请")));
- return group;
-}
 let applicationRenderSeq = 0;
 async function applications(review, filter = "", requestId = null, business = "work") {
   const seq = ++applicationRenderSeq;
@@ -2499,29 +2495,28 @@ async function applications(review, filter = "", requestId = null, business = "w
     status.onchange = safe(() => applications(false, status.value,null,business));
     panel.append(status);
   }
-  const workPending=review&&business==="work"?approvalGroup(uiText("待审批"),list.length):null;
+  const workPending=review&&business==="work"?createApprovalGroup(uiText("待审批"),list.length):null;
   if(workPending)panel.append(workPending);
   else if(business==="work"&&!list.length)panel.append(createEmpty(uiText("暂无申请")));
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
   for (const application of list) {
     if (!current()) return;
-    const card = createCard();
     const kind = application.base_revision ? uiText("修改") : uiText("补交");
-    if (review) workPending.append(card);
-    else {
-      const wrapper = createCard();
-      const details = createFoldCard([fmtDate(application.work_date), kind, requestStates[application.status]].join(" · "), {open:Boolean(requestId)});
-      details.append(card);
-      wrapper.append(details);
+    let card;
+    if (review) {
+      card=createCard();
+      workPending.append(card);
+    } else {
+      const folded=createFoldedApprovalCard([fmtDate(application.work_date),kind,requestStates[application.status]],{open:Boolean(requestId),innerCard:true});
+      card=folded.content;
+      const wrapper=folded.card;
       panel.append(wrapper);
       if (application.status !== "pending") {
-        const clear = action(uiText("清除这条信息"), async () => {
+        appendApprovalClear(wrapper,action,async () => {
           check(await db.rpc("hide_report_request", {request_id: application.id}));
           await applications(false, filter);
           await pending();
         });
-        styleClearAction(clear);
-        wrapper.append(clear);
       }
     }
     card.append(
@@ -2536,12 +2531,11 @@ async function applications(review, filter = "", requestId = null, business = "w
     );
     card.append(node("small", uiText("申请时间：") + usDateTime(application.requested_at, settings.factory_timezone)));
     if (application.reviewed_at) card.append(node("small", uiText("处理时间：") + usDateTime(application.reviewed_at, settings.factory_timezone)));
-    if (application.request_reason)
-      card.append(node("p", uiText("原因：") + application.request_reason));
-    if (application.cancellation_reason)
-      card.append(node("p", uiText("取消原因：") + uiText(application.cancellation_reason)));
-    if (application.return_reason)
-      card.append(node("p", uiText("退回原因：") + application.return_reason));
+    appendApprovalReasons(card,[
+      ["原因：",application.request_reason],
+      ["取消原因：",application.cancellation_reason&&uiText(application.cancellation_reason)],
+      ["退回原因：",application.return_reason],
+    ]);
     if (review && application.base_revision) {
       const original = check(
         await db.rpc("review_original_items", {request_id: application.id}),
@@ -2603,25 +2597,20 @@ async function applications(review, filter = "", requestId = null, business = "w
       if(!current())return;
       completed.push(...page);if(page.length<100)break;
     }
-    const history=approvalGroup(uiText("已审批"),completed.length);
+    const history=createApprovalGroup(uiText("已审批"),completed.length);
     if(completed.length){
-      const clearAll=action(uiText("一键清除显示"),async()=>{
+      appendApprovalClear(history,action,async()=>{
         if(!await askConfirm(uiText("清除所有已审批显示信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
         check(await db.rpc("dismiss_all_report_reviews"));if(current())await applications(true);
-      });
-      styleClearAction(clearAll);history.append(clearAll);
+      },{all:true});
     }
     for(const q of completed){
-      const card=createCard();
-      const details=createFoldCard([names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]].join(" · "));
-      if(q.request_reason)details.append(node("p",uiText("原因：")+q.request_reason));
-      if(q.return_reason)details.append(node("p",uiText("退回原因：")+q.return_reason));
+      const {card,details}=createFoldedApprovalCard([names[q.user_id]||uiText("员工"),fmtDate(q.work_date),q.base_revision?uiText("修改"):uiText("补交"),requestStates[q.status]]);
+      appendApprovalReasons(details,[["原因：",q.request_reason],["退回原因：",q.return_reason]]);
       appendReport(details,uiText("申请内容"),q,q.items);
-      card.append(details);
-      const clear=action(uiText("清除这条信息"),async()=>{
+      appendApprovalClear(card,action,async()=>{
         check(await db.rpc("dismiss_report_review",{request_id:q.id}));if(current())await applications(true);
       });
-      styleClearAction(clear);card.append(clear);
       copyCard(card,workRequestCopyText(q,names[q.user_id]||uiText("员工"),q.base_revision?uiText("修改"):uiText("补交")));
       history.append(card);
     }
@@ -2638,7 +2627,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       plans.push(...page);if(page.length<100)break;
     }
     if(!plans.length)planQueue.append(createEmpty(uiText("暂无申请")));
-    const history=createFoldCard(uiText("已审批"));
+    let history;
     if(review){
       const completed=[];
       for(const status of ["approved","returned"]){
@@ -2649,23 +2638,21 @@ async function applications(review, filter = "", requestId = null, business = "w
         }
       }
       completed.sort((a,b)=>String(b.reviewed_at).localeCompare(String(a.reviewed_at)));
+      history=createApprovalGroup(uiText("已审批"),completed.length,{showCount:false});
       if(completed.length){
-        const clearAll=action(uiText("一键清除显示"),async()=>{
+        appendApprovalClear(history,action,async()=>{
           if(!await askConfirm(uiText("清除所有已处理计划信息？"),{cancelLabel:uiText("保留显示"),confirmLabel:uiText("清除显示"),variant:"danger"}))return;
           check(await db.rpc("dismiss_all_plan_reviews"));await applications(true,"",null,"plan");
-        });
-        styleClearAction(clearAll);history.append(clearAll);
-      }else history.append(createEmpty(uiText("暂无申请")));
+        },{all:true});
+      }
       plans.push(...completed);
     }
-    const pendingGroup=approvalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
+    const pendingGroup=createApprovalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
     if(review)planQueue.append(pendingGroup);
     for(const q of plans){
-      const card=createCard();
-      const details=createFoldCard([names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status].join(" · "));
+      const {card,details}=createFoldedApprovalCard([names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status]);
       details.append(renderPlanComparison(q));
-      if(q.reason)details.append(node("p",uiText("原因：")+q.reason));
-      if(q.review_note)details.append(node("p",uiText("退回原因：")+q.review_note));
+      appendApprovalReasons(details,[["原因：",q.reason],["退回原因：",q.review_note]]);
       if(review&&q.status==="pending"){
         appendApprovalControls(details,async(decision,reason)=>{
           const verb=uiText(decision==="approved"?"同意":"退回");
@@ -2674,7 +2661,6 @@ async function applications(review, filter = "", requestId = null, business = "w
           await applications(true,"",null,"plan");await pending();
         });
       }
-      card.append(details);
       if(!review&&q.status==="returned"){
         card.append(createActionRow(action(uiText("修改后重新申请"),async()=>{
           const itemEditor=createItemListEditor({
@@ -2712,20 +2698,16 @@ async function applications(review, filter = "", requestId = null, business = "w
         })));
       }
       if(!review&&["approved","returned"].includes(q.status)){
-        const clear=action(uiText("清除这条信息"),async()=>{
+        appendApprovalClear(card,action,async()=>{
           check(await db.rpc("dismiss_plan_result",{request_id:q.id}));
           await applications(false,filter,null,"plan");await pending();
         });
-        styleClearAction(clear);
-        card.append(clear);
       }
       copyCard(card,planRequestCopyText(q,names[q.user_id]||me.display_name));
       if(review&&["approved","returned"].includes(q.status)){
-        const clear=action(uiText("清除这条信息"),async()=>{
+        appendApprovalClear(card,action,async()=>{
           check(await db.rpc("dismiss_plan_review",{request_id:q.id}));await applications(true,"",null,"plan");
-        });
-        styleClearAction(clear);
-        card.append(clear);history.append(card);
+        });history.append(card);
       }else (review?pendingGroup:planQueue).append(card);
     }
     if(review)planQueue.append(history);
