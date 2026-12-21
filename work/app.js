@@ -46,11 +46,10 @@ const askConfirm=(message,options={})=>{
 const askDiscard=(message)=>askConfirm(
   message||uiText("有未保存的修改，确定放弃吗？"),
   {cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃修改"),variant:"danger"});
-async function askInput(message, initial="", type="text", options={}){
+async function askInput(message, initial="", options={}){
   const field=document.createElement("input");
-  field.type=type;field.value=initial??"";field.required=true;
+  field.type="text";field.value=initial??"";field.required=true;
   field.setAttribute("aria-label",message);
-  if(type==="password"){field.autocomplete="new-password";field.minLength=6;}
   const ok=await confirmDialog(uiText("确认"),message,{fields:[field],
     cancelLabel:options.cancelLabel||uiText("取消"),
     confirmLabel:options.confirmLabel||uiText("保存"),
@@ -1671,7 +1670,7 @@ function employeeBackupButton(id) {
 }
 function retireButton(id,name) {
   return action(uiText("删除员工"),async()=>{
-    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
+    const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
     await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
@@ -1688,10 +1687,17 @@ function employeeStatusButton(id,name,active,refresh=()=>loadAdmin(true)) {
 // Both manager roles use the same credential reset action.
 function employeeResetPasswordButton(id) {
   return action(uiText("重置密码"),async()=>{
-    const password=await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
-    if(password===null)return;
-    await manage({action:"reset",id,password});
-    msg(uiText("密码已重置"));
+    const field=createPasswordField(null,{autocomplete:"new-password",minLength:6,
+      showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
+    field.input.setAttribute("aria-label",uiText("输入至少6位新密码"));
+    const saved=await confirmDialog(uiText("重置密码"),uiText("输入至少6位新密码"),{
+      fields:[field.root],cancelLabel:uiText("取消"),confirmLabel:uiText("重置密码"),
+      onConfirm:async()=>{
+        try{await manage({action:"reset",id,password:field.input.value});return true;}
+        catch(error){return translateError(error.message);}
+      }
+    });
+    if(saved)msg(uiText("密码已重置"));
   });
 }
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
@@ -3570,7 +3576,7 @@ $("cleanupForm").onsubmit=safe(async()=>{
   const impact=select.selectedOptions[0].text+" · "+fmtDate(args.day)+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
   if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
-  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"","text",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
+  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
   if(confirmation!==uiText("确认清理")) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
