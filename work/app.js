@@ -1,3 +1,4 @@
+import {guardReminderAction} from "./reminder-actions.js";
 import {createApprovalOperation} from "./approval-operations.js";
 import {createApprovalGroup,createFoldedApprovalCard,appendApprovalReasons,appendApprovalClear} from "./approval-cards.js";
 import {createDraftSaver} from "./draft-save.js";
@@ -3186,6 +3187,7 @@ async function pendingOnce() {
   if(!me)return;
   const seq=++pendingSeq,owner=me.id,includePlans=!planTab.hidden;
   const current=()=>seq===pendingSeq&&me?.id===owner;
+  const reminderAction=(label,run)=>action(label,guardReminderAction(current,run));
   const collectPlanPages=async(rpc,args={})=>{
     const rows=[];
     for(let offset=0;current();offset+=100){
@@ -3223,12 +3225,13 @@ async function pendingOnce() {
   for (const task of list) {
 
     next.append(
-      action(
+      reminderAction(
         (task.task_type === "revision" ? uiText("要求修改：") : uiText("要求补交：")) +
           fmtDate(task.work_date) +
           (task.reason ? " · " + task.reason : ""),
         async () => {
           await openRecords(false);
+          if(!current())return;
           await requestEditor(task.work_date);
         },
       ),
@@ -3239,10 +3242,10 @@ async function pendingOnce() {
     const reason = result.return_reason || uiText(result.cancellation_reason);
     const label = [fmtDate(result.work_date), result.request_type === "revision" ? uiText("修改") : uiText("补交"),
       requestStates[result.status], reason].filter(Boolean).join(" · ");
-    next.append(action(label, async () => {
+    next.append(reminderAction(label, async () => {
       const owner=me.id;
       const report=check(await db.from("report_requests").select("*").eq("id",result.id).eq("user_id",owner).single());
-      if(me?.id!==owner)return;
+      if(!current()||me?.id!==owner)return;
       const body=node("div");
       appendReport(body,uiText("申请内容"),report,report.items);
       const reason=report.return_reason||uiText(report.cancellation_reason);
@@ -3256,11 +3259,12 @@ async function pendingOnce() {
     const tasks=planTasks.value.filter(t=>!pendingPlanPeriods.has(t.period_start+"|"+t.period_end));
     for(const task of tasks){
       const label=uiText("工作计划","plural")+" · "+uiText(task.task_type==="revision"?"要求修改：":"要求补交：")+planRangeLabel(task.period_start,task.period_end)+(task.reason?" · "+task.reason:"");
-      next.append(action(label,async()=>{
+      next.append(reminderAction(label,async()=>{
         if(!me?.active||planTab.hidden||planSave.disabled||ownerEmailBusy)return;
         const owner=me.id;
         if(planContent.value.trim()&&(planStart.value!==task.period_start||planEnd.value!==task.period_end)){
           if(!await askDiscard(uiText("有未保存的计划，确定放弃吗？")))return;
+          if(!current())return;
           planContent.value="";
         }
         if(me?.id!==owner)return;
@@ -3274,12 +3278,12 @@ async function pendingOnce() {
     }
     const drafts=planDrafts.value;
     if(drafts.length){
-      next.append(action(uiText("未提交计划")+"："+drafts.length,()=>planTab.click()));
+      next.append(reminderAction(uiText("未提交计划")+"："+drafts.length,()=>planTab.click()));
     }
     const results=unreadPlans.value;
     for(const result of results){
       const label=[uiText("工作计划审批结果"),planRangeLabel(result.period_start,result.period_end),requestStates[result.status]||result.status].join(" · ");
-      next.append(action(label,async()=>{
+      next.append(reminderAction(label,async()=>{
         const owner=me?.id;
         if(!owner)return;
         const body=renderPlanComparison(result);
@@ -3296,7 +3300,7 @@ async function pendingOnce() {
     const label=[publicationKinds[item.kind].title(),publicationSummary(item.kind,item),
       item.is_updated?uiText("已更新，请重新阅读")
                      :uiText("未读")].join(" · ");
-    next.append(action(label,async()=>{
+    next.append(reminderAction(label,async()=>{
       if(!me?.active||ownerEmailBusy)return;
       await openPublication(item.kind,item.id,item.version);
     }));
