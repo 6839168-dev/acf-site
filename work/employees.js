@@ -1,0 +1,81 @@
+import {uiText} from "./i18n.js";
+import {createCard,createFoldCard,createInput,createField,createPasswordField,confirmDialog} from "./ui.js";
+
+// Shared employee actions. The app owns session state and list refresh;
+// this module owns the dialogs, cards and account mutations.
+export function createEmployeeActions({db,action,check,askInput,askConfirm,askDiscard,manage,translateError,msg,loadAdmin,refreshRecycleCounts}) {
+  function retireButton(id,name) {
+    return action(uiText("删除员工"),async()=>{
+      const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
+      if(confirmation!==uiText("删除账号")) return;
+      check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
+      await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
+    }, "danger");
+  }
+  function employeeStatusButton(id,name,active,refresh=()=>loadAdmin(true)) {
+    const verb=uiText(active?"停用":"启用");
+    return action(verb,async()=>{
+      if(!await askConfirm(verb+uiText("员工「")+name+"」？",{confirmLabel:verb,variant:active?"danger":"primary"}))return;
+      check(await db.rpc("set_managed_employee_status",{employee:id,expected:active,enabled:!active}));
+      await refresh();
+    });
+  }
+  // Both manager roles use the same credential reset action.
+  function employeeResetPasswordButton(id) {
+    return action(uiText("重置密码"),async()=>{
+      const field=createPasswordField(null,{autocomplete:"new-password",minLength:6,
+        showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码")});
+      field.input.setAttribute("aria-label",uiText("输入至少6位新密码"));
+      const saved=await confirmDialog(uiText("重置密码"),uiText("输入至少6位新密码"),{
+        fields:[field.root],cancelLabel:uiText("取消"),confirmLabel:uiText("重置密码"),
+        onConfirm:async()=>{
+          try{await manage({action:"reset",id,password:field.input.value});return true;}
+          catch(error){return translateError(error.message);}
+        }
+      });
+      if(saved)msg(uiText("密码已重置"));
+    });
+  }
+  function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
+  function employeeDetails(card) {
+    const details=createFoldCard(uiText("修改"),{name:"employee-management-editor"});
+    card.append(details);
+    return details;
+  }
+  async function editEmployeeProfile(id,originalName,originalAccount,canName,canAccount,refresh) {
+    const name=createInput("text",uiText("姓名"),{value:originalName??"",ariaOnly:true});
+    const account=createInput("text",uiText("登录账号"),{value:originalAccount??"",ariaOnly:true});
+    name.maxLength=100;name.required=Boolean(canName);name.readOnly=!canName;
+    account.maxLength=254;account.required=Boolean(canAccount);account.readOnly=!canAccount;
+    account.autocomplete="off";account.autocapitalize="none";account.spellcheck=false;
+    const changedName=()=>canName&&name.value.trim()!==originalName;
+    const changedAccount=()=>canAccount&&account.value.trim()!==originalAccount;
+    const changed=()=>changedName()||changedAccount();
+    const saved=await confirmDialog(uiText("修改员工资料"),
+      canAccount?uiText("修改登录账号后，该员工需要使用新账号重新登录。"):"",
+      {fields:[createField(uiText("姓名"),name),createField(uiText("登录账号"),account)],
+       cancelLabel:uiText("取消"),confirmLabel:uiText("保存修改"),canSubmit:changed,
+       canClose:()=>!changed()||askDiscard(),validate:()=>{
+         if(changedName()&&!name.value.trim())return uiText("请检查员工姓名");
+         if(changedAccount()&&!account.value.trim())return uiText("请输入登录账号");
+         return true;
+       },
+       onConfirm:async()=>{
+         const data={action:"edit_profile",id,expected_name:originalName,expected_account:originalAccount??null,
+           name:changedName()?name.value.trim():null,account:changedAccount()?account.value.trim():null};
+         try{await manage(data);}catch(error){
+           // A lost network receipt may follow a committed transaction. Verify
+           // actual fields before claiming failure or sending another update.
+           const result=await db.rpc("employee_admin_targets").eq("employee_id",id).maybeSingle();
+           if(!result.error&&result.data&&(data.name===null||result.data.display_name===data.name)
+             &&(data.account===null||result.data.login_account===data.account))return true;
+           return translateError(error.message);
+         }
+         return true;
+       }});
+    if(!saved)return;
+    msg(uiText("已保存"));
+    try{await refresh();}catch{msg(uiText("已保存，列表刷新失败。"));}
+  }
+  return {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile};
+}
