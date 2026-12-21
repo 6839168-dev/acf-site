@@ -150,7 +150,7 @@ export function createDialog(title, body, {canClose=()=>true, onClose, closeLabe
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   return {dialog,heading,close,show(){try{dialog.showModal();}catch(e){dialog.remove();throw e;}}};
 }
-export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose,validate,size}={}) {
+export function confirmDialog(title, description, {cancelLabel, confirmLabel, reason, fields=[], variant="primary",closeLabel,canClose,validate,size,onConfirm,canSubmit}={}) {
   const form=document.createElement("form");
   form.method="dialog";
   const detail=document.createElement("p");
@@ -169,13 +169,27 @@ export function confirmDialog(title, description, {cancelLabel, confirmLabel, re
   error.className="uiError";error.setAttribute("role","alert");
   const actions=createDialogActions(cancel,submit);
   form.append(error,actions);
-  const {dialog,close,show}=createDialog(title,form,{canClose,closeLabel,size});
+  let saving=false;
+  const updateSubmit=()=>{submit.disabled=saving||(canSubmit?!canSubmit():false);};
+  const {dialog,close,show}=createDialog(title,form,{canClose:()=>!saving&&(!canClose||canClose()),closeLabel,size});
   cancel.onclick=()=>close.click();
-  form.onsubmit=e=>{e.preventDefault();const result=validate?validate():true;
+  if(canSubmit){form.addEventListener("input",updateSubmit);updateSubmit();}
+  form.onsubmit=async e=>{e.preventDefault();if(saving||submit.disabled)return;const result=validate?validate():true;
     if(result!==true){error.textContent=typeof result==="string"?result:"";
       const field=form.querySelector?.("input,textarea,select");
       field?.setAttribute("aria-invalid","true");field?.focus();return;}
-    error.textContent="";dialog.close("confirm");};
+    error.textContent="";
+    if(onConfirm){
+      saving=true;updateSubmit();cancel.disabled=true;
+      const editable=[...form.querySelectorAll("input,textarea,select")].filter(field=>!field.disabled);
+      editable.forEach(field=>field.disabled=true);
+      try{
+        const result=await onConfirm();
+        if(result!==true){error.textContent=result||"";return;}
+      }catch(e){error.textContent=e.message||String(e);return;}
+      finally{editable.forEach(field=>field.disabled=false);saving=false;cancel.disabled=false;updateSubmit();}
+    }
+    dialog.close("confirm");};
   return new Promise((resolve,reject)=>{
     dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true});
     try{show();

@@ -1745,20 +1745,16 @@ async function loadScopedEmployees() {
         await loadScopedEmployees();
       }));
     }
-    if(item.account) for(const [cap,label,key,initial] of [
-      ["rename_account",uiText("修改登录账号"),"account",item.account.login_account],
-      ["rename_name",uiText("修改姓名"),"name",item.name],
-      ["reset_password",uiText("重置密码"),"password",""],
-    ]){
-      if(!item.account[cap]) continue;
-      scopedActions.push(action(label,async()=>{
-        if (key === "account") return renameLogin(id, initial, loadScopedEmployees);
-        const value=await askInput(label,initial,key==="password"?"password":"text",{confirmLabel:key==="password"?uiText("重置密码"):uiText("保存")});
-        if(value===null||value===initial) return;
-        await manage({action:cap==="reset_password"?"reset":cap,id,[key]:value});
+    if(item.account?.rename_name||item.account?.rename_account)
+      scopedActions.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,item.name,item.account.login_account,
+        item.account.rename_name,item.account.rename_account,loadScopedEmployees)));
+    if(item.account?.reset_password)
+      scopedActions.push(action(uiText("重置密码"),async()=>{
+        const password=await askInput(uiText("重置密码"),"","password",{confirmLabel:uiText("重置密码")});
+        if(password===null)return;
+        await manage({action:"reset",id,password});
         await loadScopedEmployees();msg(uiText("已保存"));
       }));
-    }
     if(item.retire && item.status?.active===false) scopedActions.push(retireButton(id,item.name));
     details.append(createActionRow(scopedActions));
     (item.status?.active===false?inactivePanel:panel).append(card);
@@ -1975,21 +1971,8 @@ async function loadEmployeeManagementContent(){
         const accountActions = node("div");
         accountActions.className = "employeeAccountActions uiActions uiActionRow";
         details.append(accountActions);
-        for (const [label, key, initial] of [
-          [uiText("修改登录账号"), "account", accounts.get(u.id)],
-          [uiText("修改员工姓名"), "name", u.display_name],
-        ]) {
-          const rename = action(label, async () => {
-            if (key === "account") return renameLogin(u.id, initial, ()=>loadAdmin(true));
-            const value = await askInput(label, initial);
-            if (value === null || value.trim() === initial) return;
-            await manage({action: "rename_" + key, id: u.id, [key]: value});
-            await loadAdmin(true);
-            msg(uiText("已保存"));
-          });
-          styleButton(rename);
-          accountActions.append(rename);
-        }
+        accountActions.append(action(uiText("修改资料"),()=>editEmployeeProfile(u.id,u.display_name,
+          accounts.get(u.id),true,accounts.has(u.id),()=>loadAdmin(true))));
         const reset = action(uiText("重置密码"), async () => {
           const password = await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
           if (password === null) return;
@@ -2041,16 +2024,40 @@ $("adminTab").onclick = safe(async () => {
   closeRecordAction();
   await loadAdmin();
 });
-async function renameLogin(id, initial, refresh) {
-  const entered = await askInput(uiText("修改登录账号"), initial);
-  if (entered === null) return;
-  const account = entered.trim();
-  if (!account || account === initial) throw Error(uiText("请填写不同的新登录账号"));
-  await manage({action:"rename_account", id, account});
-  const result = await db.rpc("employee_admin_targets").eq("employee_id", id).maybeSingle();
-  if (result.error || result.data?.login_account !== account) throw Error(uiText("账号修改结果未能核实，请刷新列表。"));
-  msg(uiText("登录账号已修改"));
-  try { await refresh(); } catch { msg(uiText("已保存，列表刷新失败。")); }
+async function editEmployeeProfile(id,originalName,originalAccount,canName,canAccount,refresh) {
+  const name=createInput("text",uiText("姓名"),{value:originalName??"",ariaOnly:true});
+  const account=createInput("text",uiText("登录账号"),{value:originalAccount??"",ariaOnly:true});
+  name.maxLength=100;name.required=Boolean(canName);name.readOnly=!canName;
+  account.maxLength=254;account.required=Boolean(canAccount);account.readOnly=!canAccount;
+  account.autocomplete="off";account.autocapitalize="none";account.spellcheck=false;
+  const changedName=()=>canName&&name.value.trim()!==originalName;
+  const changedAccount=()=>canAccount&&account.value.trim()!==originalAccount;
+  const changed=()=>changedName()||changedAccount();
+  const saved=await confirmDialog(uiText("修改员工资料"),
+    canAccount?uiText("修改登录账号后，该员工需要使用新账号重新登录。"):"",
+    {fields:[createField(uiText("姓名"),name),createField(uiText("登录账号"),account)],
+     cancelLabel:uiText("取消"),confirmLabel:uiText("保存修改"),canSubmit:changed,
+     canClose:()=>!changed()||askDiscard(),validate:()=>{
+       if(changedName()&&!name.value.trim())return uiText("请检查员工姓名");
+       if(changedAccount()&&!account.value.trim())return uiText("请输入登录账号");
+       return true;
+     },
+     onConfirm:async()=>{
+       const data={action:"edit_profile",id,expected_name:originalName,expected_account:originalAccount??null,
+         name:changedName()?name.value.trim():null,account:changedAccount()?account.value.trim():null};
+       try{await manage(data);}catch(error){
+         // A lost network receipt may follow a committed transaction. Verify
+         // actual fields before claiming failure or sending another update.
+         const result=await db.rpc("employee_admin_targets").eq("employee_id",id).maybeSingle();
+         if(!result.error&&result.data&&(data.name===null||result.data.display_name===data.name)
+           &&(data.account===null||result.data.login_account===data.account))return true;
+         return translateError(error.message);
+       }
+       return true;
+     }});
+  if(!saved)return;
+  msg(uiText("已保存"));
+  try{await refresh();}catch{msg(uiText("已保存，列表刷新失败。"));}
 }
 function manage(body) {
   return invokeAccountFunction("manage-employees", body);
