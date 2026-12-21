@@ -171,8 +171,12 @@ assert.match(app,/employeeStatusButton\(id,item.name,false,\(\)=>loadEmployeesOn
 assert.match(app,/while\(employeeLoadPromise&&employeeLoadOwner===owner\)/);
 assert.match(app,/if\(adminLoadPromise\)await adminLoadPromise;\s*if\(!canLoad\(\)\)return;/);
 assert.match(app,/editEmployeeProfile\(id,name,account,canName,canAccount,refresh\)/);
-assert.match(app,/employeePurgeButton\(row\.employee_id,row\.display_name,refresh\)/,
-  "recycle purge must refresh the hub and employee list");
+assert.match(app,/employeePurgeButton\(row\.employee_id,row\.display_name,refresh,current\)/,
+  "recycle purge must receive the refresh and original view guard");
+assert.match(app,/const refresh=async\(\)=>\{\s*await loadEmployeesOnDemand\(true\);\s*await refreshRecycleCounts\(\);\s*if\(current\(\)\)await renderRecycledEmployees\(container\);/,
+  "recycle refresh must reload employees, counts and the current bin");
+assert.match(app,/if\(!stillCurrent\(\)\)return;\s*await refresh\(\);/,
+  "employee purge refresh must be guarded by the original session");
 
 // 2026-12-19 dialog unification: one fixed width, lg variant, submission
 // confirm folded into confirmDialog, approval copy names the object.
