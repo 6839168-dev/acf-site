@@ -9,8 +9,8 @@ async function request(path,method,body,key,token=key){
  const response=await fetch(origin+path,{method,headers,body:JSON.stringify(body)});
  if(!response.ok){
   // Only log the local REST error code/message, never Auth responses or credentials.
-  const details=path.startsWith("/rest/")?await response.json().catch(()=>({})):{};
-  const error=new Error(method+" "+path+" failed ("+response.status+")"+(details.code?" "+details.code:"")+(details.message?" "+details.message:""));
+  const details=(path.startsWith("/rest/")||path==="/functions/v1/manage-employees")?await response.json().catch(()=>({})):{};
+  const error=new Error(method+" "+path+" failed ("+response.status+")"+(details.code?" "+details.code:"")+(details.message?" "+details.message:details.error?" "+details.error:""));
   error.status=response.status;
   throw error;
  }
@@ -59,10 +59,10 @@ const retained=await login(newEmail,next);
 await editProfile({expected_name:account,expected_account:renamed,name:nameOnly,account:null},leader.access_token);
 assert.equal((await getIdentity()).display_name,nameOnly);
 await refresh(retained.refresh_token);
-await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:leaderAccount,account:renamed+"-duplicate-name"}));
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:leaderAccount,account:renamed+"-duplicate-name"}),/姓名已被使用/);
 assert.equal((await getIdentity()).login_account,renamed);
 assert.equal((await getIdentity()).display_name,nameOnly);
-await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly+"-duplicate-account",account:leaderAccount}));
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly+"-duplicate-account",account:leaderAccount}),/登录账号已被使用/);
 assert.equal((await getIdentity()).display_name,nameOnly);
 await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly+"-unauthorized",account:null},(await login(newEmail,next)).access_token));
 const proposedAccount=renamed+"-combined",proposedName=nameOnly+"-combined";

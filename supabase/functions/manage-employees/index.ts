@@ -77,7 +77,8 @@ Deno.serve(async req => {
     }
     return reply({ok:true});
   } catch (err) {
-    const message=err instanceof Error?err.message:"操作失败";
+    const message=err instanceof Error?err.message:
+      (err!==null&&typeof err==="object"&&"message" in err&&typeof err.message==="string"?err.message:"操作失败");
     return reply({error:/[\u4e00-\u9fff]/.test(message)?message:/exists|registered|duplicate/i.test(message)?"登录账号已被使用":"操作失败，请检查输入并刷新重试"},400);
   }
 });
