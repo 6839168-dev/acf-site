@@ -234,3 +234,10 @@ await assert.rejects(collectScopedEmployees([["status","status"]],async()=>{thro
  const pending=createOffsetPageLoader({current:()=>current,read:()=>new Promise(r=>resolve=r)});
  const first=pending();current=false;resolve([1]);assert.equal(await first,null);
 }
+
+// Team pages deduplicate by employee AND period, not period alone.
+assert.match(app,/const key=v\.user_id\+"\|"\+v\.period_start\+"\|"\+v\.period_end;/);
+assert.match(app,/if\(teamPlanLoaded\.has\(key\)\)continue;/);
+assert.match(app,/if\(!append\)\{teamPlanLoaded\.clear\(\);teamPlanList\.replaceChildren\(\);\}/);
+assert.match(app,/const card=createPlanVersionCard\(v\);/);
+assert.match(app,/const card=createPlanVersionCard\(v,name\);/);

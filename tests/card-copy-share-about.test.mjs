@@ -64,11 +64,12 @@ assert.equal(copied.length, 2, "Enter copies");
 
 // Every card family wires the shared copy with a header text builder.
 for (const needle of ["planCopyText(me.display_name,v.period_start",
-  "planCopyText(teamPlanNames.get(v.user_id)",
+  "copyCard(card,planCopyText(name,v.period_start,v.period_end,v.items))",
   "publicationExportText(kind,row)", "workRequestCopyText(application",
   "planRequestCopyText(q,", "uiText(\"催办\")",
   "copyCard(card, reportText(group, name)"])
   assert.ok(app.includes(needle), "missing copy wiring: " + needle);
+assert.match(app,/const name=teamPlanNames\.get\(v\.user_id\)\|\|uiText\("员工"\);\s*const card=createPlanVersionCard\(v,name\);\s*copyCard\(card,planCopyText\(name,v\.period_start,v\.period_end,v\.items\)\);/,"team plan copy and card must use the same employee name and complete plan data");
 assert.doesNotMatch(app, /function bindCopy|function copyDay|window\.alert|style\.color/);
 assert.match(ui, /export function bindCopy/);
 assert.match(ui, /export function messageDialog/);

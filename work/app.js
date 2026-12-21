@@ -243,8 +243,7 @@ async function refreshPersonalPlans(append=false){
   const key=v.period_start+"|"+v.period_end;
   if(personalPlanLoaded.has(key))continue;
   personalPlanLoaded.add(key);
-  const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
-  v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
+  const card=createPlanVersionCard(v);
   const modify=action(uiText("申请修改"),async()=>{
     const itemEditor=createItemListEditor({
      createField:(value="")=>{
@@ -293,6 +292,17 @@ function planRecordItem(content,index){
  const row=node("div");row.className="recordItem";
  const body=node("div");body.className="recordJob preWrap";
  body.append(node("strong",String(index+1)+"、"),document.createTextNode(content));row.append(body);return row;
+}
+// Personal and team plans share the same period header and item layout.
+function createPlanVersionCard(version,employeeName=null){
+ const card=createRecordCard(planRangeLabel(version.period_start,version.period_end),planItemCount(version.items.length));
+ if(employeeName!==null){
+  const person=node("small");person.className="dayPerson";
+  const employee=node("strong",employeeName);employee.className="employeeName";
+  person.append(employee);card.append(person);
+ }
+ version.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
+ return card;
 }
 async function refreshPlanDrafts(){
  const seq=++planDraftSeq,owner=me?.id;
@@ -468,6 +478,7 @@ const teamPlanExport=teamPlanActions.download,teamPlanShare=teamPlanActions.shar
 teamPlanExport.hidden=teamPlanShare.hidden=true;
 teamPlanSection.append(teamPlanQuery.root,teamPlanEmployee,teamPlanActions.root,teamPlanList,teamPlanMore);
 let teamPlanSeq=0,teamPlanOffset=0,teamPlanNames=new Map();
+const teamPlanLoaded=new Set();
 async function refreshTeamPlans(append=false){
  if(!me||teamPlanTab.hidden||!teamPermission("can_view_team_reports"))return;
  teamPlanExport.hidden=teamPlanShare.hidden=!teamPermission("can_export_reports");
@@ -479,15 +490,15 @@ async function refreshTeamPlans(append=false){
  if(!append)showLoading(teamPlanList,uiText("加载中…"),{preserveExisting:true});
  const versions=check(await db.rpc("team_plan_versions",{from_date:from,to_date:to,employee_filter:teamPlanEmployee.value||null,page_size:100,page_offset:offset}));
  if(seq!==teamPlanSeq||me?.id!==owner)return;
- if(!offset)teamPlanList.replaceChildren();
+ if(!append){teamPlanLoaded.clear();teamPlanList.replaceChildren();}
  if(!offset&&!versions.length)teamPlanList.textContent=uiText("暂无正式计划");
  for(const v of versions){
-  const card=createRecordCard(planRangeLabel(v.period_start,v.period_end),planItemCount(v.items.length));
-  const person=node("small");person.className="dayPerson";
-  const employee=node("strong",teamPlanNames.get(v.user_id)||uiText("员工"));employee.className="employeeName";person.append(employee);card.append(person);
-  v.items.forEach((item,i)=>card.append(planRecordItem(item.content,i)));
-  copyCard(card,planCopyText(teamPlanNames.get(v.user_id)||uiText("员工"),
-   v.period_start,v.period_end,v.items));
+  const key=v.user_id+"|"+v.period_start+"|"+v.period_end;
+  if(teamPlanLoaded.has(key))continue;
+  teamPlanLoaded.add(key);
+  const name=teamPlanNames.get(v.user_id)||uiText("员工");
+  const card=createPlanVersionCard(v,name);
+  copyCard(card,planCopyText(name,v.period_start,v.period_end,v.items));
   teamPlanList.append(card);
  }
  teamPlanOffset=offset+versions.length;teamPlanMore.hidden=versions.length<100;
