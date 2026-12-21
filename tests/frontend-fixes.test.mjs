@@ -106,7 +106,9 @@ for(const rpc of ["update_plan_draft","delete_plan_draft","request_plan_drafts",
   assert.ok(app.includes(`await mutate(async()=>check(await db.rpc("${rpc}"`),rpc+" must use shared conflict refresh");
 assert.match(app,/if\(seq!==planDraftSeq\|\|!current\(\)\)return;/);
 assert.match(app,/if \(seq !== dailySeq \|\| !currentSession\(\)\) return;/);
-assert.match(app,/if \(!ok\|\|!current\(\)\) return;\s*check\(\s*await db.rpc\("submit_work_reports"/);
+assert.match(app,/if \(!ok\|\|!current\(\)\) return;\s*await withDraftConflictRefresh\(\s*async\(\)=>check\(await db.rpc\("submit_work_reports"/);
+assert.match(app,/async function sendRequest[\s\S]*?await withDraftConflictRefresh\(async\(\)=>check\(\s*await db.rpc\("request_report_change"/);
+assert.match(app,/if\(sent&&currentSession\(\)\)await applications\(false\)/);
 assert.match(app, /createDateRange\(\{startLabel:planLabels\[0\],endLabel:planLabels\[1\],\s*startValue:d\.period_start,endValue:d\.period_end/);
 assert.match(app, /item:\{period_start:bounds\.start,period_end:bounds\.end,content:field\.value\.trim\(\)\}/);
 assert.match(app, /isWorkPlanOverdue\(item\.period_start,item\.period_end,today\(\)\)[\s\S]*?该计划已超期，保存后只能申请补交/);
