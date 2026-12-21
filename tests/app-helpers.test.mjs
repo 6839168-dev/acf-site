@@ -96,3 +96,6 @@ console.log("App helpers regression passed");
 
 // Shared approval presentation behaviour is exercised by the existing CI entry.
 await import("./approval-cards.test.mjs");
+
+// Exercise approval confirmation, identity and retry states in the existing CI entry.
+await import("./approval-operations.test.mjs");
