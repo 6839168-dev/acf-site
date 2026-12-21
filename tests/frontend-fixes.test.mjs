@@ -398,3 +398,13 @@ assert.match(app,/const rows=await refreshPublications\(kind\);\s*if\(currentUse
 }
 
 assert.match(app,/if\(!canEdit\(\)\)return;\s*const history=check\(await db.rpc\("publication_history",\{publication_id:row.id\}\)\);\s*if\(!canEdit\(\)\)return;/);
+
+assert.match(app,/if\(state.editorOwner!==owner\)\{state.editor=null;state.editorBox.replaceChildren\(\);state.editorOwner=owner;\}/);
+assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
+
+assert.match(app,/const actionCurrent=\(\)=>pendingRenderedSeq===seq&&me\?\.id===owner/);
+assert.match(app,/guardReminderAction\(actionCurrent,run\)/);
+assert.match(app,/panel.replaceChildren\(\.\.\.next.childNodes\);\s*pendingRenderedSeq=seq;/);
+
+assert.match(app,/async function refreshPublicationAndPending\(kind\)\{\s*const results=await Promise.allSettled\(\[refreshPublications\(kind\),pending\(\)\]\)/);
+assert.doesNotMatch(app,/await refreshPublications\(kind\);await pending\(\);/);
