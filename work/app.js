@@ -1569,14 +1569,6 @@ async function runPlanExport(isTeam, share) {
     teamPlanActions.setBusy(false);
   }
 }
-const reportLabels = {
-  can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
-  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除业务记录"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除员工"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
-  can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),can_publish_arrangements:uiText("发布工作安排"),can_publish_notices:uiText("发布通知公告"),
-};
-// Extra grants are the ten merged groups from permissions.js. Leaders hold
-// the first five by role: shown checked+locked, never written as extra
-// grants. Identity groups (4-5) cannot be granted to ordinary employees.
 function renderCatalog() {
   const panel=$("catalogPanel");
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
