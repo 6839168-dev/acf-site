@@ -377,3 +377,11 @@ assert.match(app,/if\(currentUser\(\)\?\.id!==owner\|\|!row\|\|row.read_at\)retu
  assert.equal(writes,1);
  assert.equal(refreshes,1);
 }
+
+{
+ const managed=app.slice(app.indexOf("function managedCard("));
+ assert.match(managed,/const canEdit=\(\)=>current\(\)&&teamPermission\(publicationKinds\[kind\].capability\)/);
+ assert.match(managed,/const canRemove=\(\)=>current\(\)&&teamPermission\("can_manage_reports"\)/);
+ assert.match(managed,/if\(!ok\|\|!canEdit\(\)\)return false;/);
+ assert.match(managed,/\|\|!canRemove\(\)\)return false;\s*check\(await db.rpc\("revoke_publication"/);
+}
