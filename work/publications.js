@@ -190,10 +190,11 @@ async function refreshPublications(kind){
  const seq=++state.seq;
  showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
  const canPublish=teamPermission(publicationKinds[kind].capability);
+ const canDelete=teamPermission("can_manage_reports");
  const [mine,drafts,managed,candidates]=await Promise.all([
   db.rpc("my_publications",{kind}).then(check),
   canPublish?db.rpc("my_publication_drafts",{kind}).then(check):Promise.resolve([]),
-  canPublish?db.rpc("managed_publications",{kind}).then(check):Promise.resolve([]),
+  (canPublish||canDelete)?db.rpc("managed_publications",{kind}).then(check):Promise.resolve([]),
   canPublish?db.rpc("publication_recipient_candidates").then(check):Promise.resolve([])
  ]);
  if(seq!==state.seq||currentUser()?.id!==owner)return;
@@ -227,7 +228,7 @@ async function refreshPublications(kind){
   for(const row of read)details.append(receivedCard(kind,row));
   state.readBox.append(details);
  }
- if(!visible.length&&!canPublish)
+ if(!visible.length&&!canPublish&&!managed.some(row=>row.status==="published"))
   state.unreadBox.append(createEmpty(uiText("暂无内容")));
  // Private drafts.
  state.draftBox.replaceChildren();
@@ -310,6 +311,8 @@ function receivedCard(kind,row){
  return card;
 }
 function managedCard(kind,row,candidates){
+ const canPublish=teamPermission(publicationKinds[kind].capability);
+ const canDelete=teamPermission("can_manage_reports");
  const card=createRecordCard(publicationSummary(kind,row),
   uiText("第","version")+row.version+uiText("版"));
  card.append(node("small",uiText("发布人：")+(row.publisher_name||"")
@@ -337,9 +340,9 @@ function managedCard(kind,row,candidates){
   for(const r of read)times.append(node("small",r.display_name+" · "+publicationTime(r.read_at)));
   details.append(times);
  }
- card.append(details);
+ if(canPublish)card.append(details);
  const managedActions=[];
- if(row.status==="published"){
+ if(row.status==="published"&&canPublish){
   managedActions.push(
    action(uiText("修改"),async()=>{
     const editor=publicationEditor(kind,{candidates,
@@ -359,17 +362,18 @@ function managedCard(kind,row,candidates){
      {publication_id:row.id,expected_token:row.change_token,payload,recipients:chosen}));
     msg(uiText("已保存"));
     await refreshPublications(kind);await pending();
-   }),
-   action(uiText("删除"),async()=>{
+   }));
+ }
+ if(row.status==="published"&&canDelete){
+  managedActions.push(action(uiText("删除"),async()=>{
     if(!await askConfirm(uiText("删除后接收人不再看到此内容，并移入回收站。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("删除"),variant:"danger"}))return;
     check(await db.rpc("revoke_publication",{publication_id:row.id,expected_token:row.change_token}));
     msg(uiText("已移入回收站"));
     await refreshPublications(kind);await pending();
    },"danger"));
  }
- const revoke=managedActions.pop();
- card.append(createActionRow(managedActions,publicationDownloadShare(kind,row),
-  action(uiText("历史"),async()=>{
+ card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null,
+  canPublish?action(uiText("历史"),async()=>{
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
    const body=node("div");
    const actionLabel=a=>({publish:uiText("发布","published"),
@@ -382,8 +386,8 @@ function managedCard(kind,row,candidates){
      uiText("操作人：")+(h.actor_name||""),
      uiText("原发布人：")+(h.publisher_name||"")].join(" · ")));
    publicationDialog(uiText("历史")+" · "+publicationSummary(kind,row),body);
-  }),revoke));
- copyCard(card,publicationExportText(kind,row));
+  }):null));
+ if(canPublish)copyCard(card,publicationExportText(kind,row));
  return card;
 }
 for(const kind of Object.keys(publicationKinds)){

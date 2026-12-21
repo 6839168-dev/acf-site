@@ -2,6 +2,8 @@
 // use "source|context" keys picked via uiText(source, context); fragment
 // keys (leading/trailing spaces, empty translations) join dynamic values.
 export const messages = {
+  "删除业务记录": ["Delete business records","Eliminar registros de trabajo"],
+  "删除员工": ["Delete employee","Eliminar empleado"],
   "回收站": ["Recycle bin","Papelera"],
   "员工回收站": ["Employee recycle bin","Papelera de empleados"],
   "管理员可从回收站恢复员工账号。": ["An administrator can restore the employee account from the recycle bin.","Un administrador puede restaurar la cuenta del empleado desde la papelera."],
@@ -389,7 +391,6 @@ export const messages = {
   "维护全厂基础资料": ["Edit plant catalogs", "Editar catálogos de la planta"],
   "创建团队员工": ["Create team members", "Crear miembros del equipo"],
   "启用或停用员工": ["Enable or disable staff", "Activar o desactivar empleados"],
-  "删除登录账号": ["Delete login account", "Eliminar cuenta de acceso"],
   "查看报表操作日志": ["View report activity log", "Ver historial de reportes"],
   "永久删除回收记录": ["Permanently delete recycled reports", "Eliminar definitivamente reportes de la papelera"],
   "修改员工账号": ["Change employee login", "Cambiar cuenta de empleado"],
@@ -729,6 +730,7 @@ export const messages = {
   "撤销工作安排": ["Work arrangement withdrawn", "Asignación de trabajo retirada"],
   "撤销通知公告": ["Notice withdrawn", "Aviso retirado"],
   "接收人：": ["Recipients: ", "Destinatarios: "],
+  "无权删除业务记录": ["Business deletion permission required.", "Se requiere permiso para eliminar registros operativos."],
   "没有发布权限": ["Publishing permission required.", "Se requiere permiso de publicación."],
   "发布内容无效": ["The content is invalid.", "El contenido no es válido."],
   "请选择接收人": ["Select at least one recipient.", "Seleccione al menos un destinatario."],

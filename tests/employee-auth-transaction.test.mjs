@@ -40,8 +40,46 @@ console.log("Real local Auth credential transaction passed for password and logi
 
 const rpc=(name,body,token=admin.access_token)=>request("/rest/v1/rpc/"+name,"POST",body,anon,token);
 const profile=async()=> (await request("/rest/v1/profiles?id=eq."+user.id+"&select=id,active,retired_at","GET",undefined,anon,admin.access_token))[0];
+// New two-level deletion policy: no automatic business deletion for publishers,
+// employee retirement is an explicit leader-only permission.
+const leaderAccount="delete-leader-"+crypto.randomUUID(), leaderEmail=address(leaderAccount);
+const leaderUser=await request("/auth/v1/admin/users","POST",{email:leaderEmail,password:initial,email_confirm:true,
+ app_metadata:{acf_account:leaderAccount,acf_auth_address:leaderEmail,acf_provision:{actor:owner,name:leaderAccount}}},service);
+await rpc("save_employee_permissions",{employee_id:leaderUser.id,employee_active:true,employee_leader:true,grant_groups:[]});
+const leader=await login(leaderEmail,initial);
+await assert.rejects(rpc("set_operation_grant_group",{recipient:user.id,grant_group:"employee_delete",enabled:true}));
+await assert.rejects(rpc("set_operation_grant",{recipient:user.id,capability:"can_retire_accounts",enabled:true}));
+assert.ok(!(await rpc("my_report_capabilities",{},leader.access_token)).includes("can_retire_accounts"));
+await rpc("set_operation_grant_group",{recipient:user.id,grant_group:"report_delete_restore",enabled:true});
+const business=await login(newEmail,next);
+reportGeneration=await rpc("report_generation",{});
+const futureDate=new Date(Date.now()+2*86400000).toISOString().slice(0,10);
+for(const [kind,payload] of [
+ ["notice",{title:"QA delete permissions",items:[{content:"QA notice"}]}],
+ ["arrangement",{period_start:futureDate,period_end:futureDate,items:[{content:"QA arrangement"}]}]
+]){
+ const draft=await rpc("save_publication_draft",{kind,payload,recipients:[user.id],request_id:crypto.randomUUID()},leader.access_token);
+ const d=(await rpc("my_publication_drafts",{kind},leader.access_token)).find(row=>row.id===draft);
+ assert.ok(d);
+ const pub=await rpc("publish_publication_draft",{draft_id:draft,expected_token:d.change_token},leader.access_token);
+ const row=(await rpc("managed_publications",{kind},business.access_token)).find(row=>row.id===pub);
+ assert.ok(row,"Business delete grant can list published content");
+ assert.deepEqual(row.recipients,[],"Delete-only role must not read recipient lists");
+ await assert.rejects(rpc("revoke_publication",{publication_id:pub,expected_token:row.change_token},leader.access_token));
+ await assert.rejects(rpc("update_publication",{publication_id:pub,expected_token:row.change_token,payload,recipients:[user.id]},business.access_token));
+ await rpc("revoke_publication",{publication_id:pub,expected_token:row.change_token},business.access_token);
+ assert.equal((await rpc("managed_publications",{kind},business.access_token)).some(r=>r.id===pub),false);
+}
+reportGeneration=undefined;
 const beforeRetire=await login(newEmail,next);
-await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"});
+await assert.rejects(rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"}));
+await assert.rejects(rpc("permanently_remove_employee",{employee:user.id,expected:{},confirmation:"永久删除"}),/员工不在回收站/);
+await rpc("set_managed_employee_status",{employee:user.id,expected:true,enabled:false});
+await assert.rejects(rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"},leader.access_token));
+await rpc("set_operation_grant_group",{recipient:leaderUser.id,grant_group:"employee_delete",enabled:true});
+assert.ok((await rpc("retirable_accounts",{},leader.access_token)).some(row=>row.employee_id===user.id));
+await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"},leader.access_token);
+await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},leader.access_token));
 assert.equal((await profile()).active,false);
 assert.ok((await profile()).retired_at);
 await assert.rejects(login(newEmail,next));
@@ -51,6 +89,10 @@ assert.equal(recycled.can_restore,true);
 assert.equal(recycled.login_account,renamed);
 await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},beforeRetire.access_token));
 await rpc("restore_recycled_employee",{employee:user.id});
+await rpc("save_employee_permissions",{employee_id:leaderUser.id,employee_active:true,employee_leader:false,grant_groups:[]});
+assert.ok(!(await rpc("my_report_capabilities",{},leader.access_token)).includes("can_retire_accounts"));
+await rpc("save_employee_permissions",{employee_id:leaderUser.id,employee_active:true,employee_leader:true,grant_groups:[]});
+assert.ok(!(await rpc("my_report_capabilities",{},leader.access_token)).includes("can_retire_accounts"));
 assert.equal((await profile()).active,false);
 assert.equal((await profile()).retired_at,null);
 assert.equal((await rpc("employee_recycle_entries",{})).some(row=>row.employee_id===user.id),false);
@@ -64,6 +106,7 @@ const restored=await login(newEmail,next);
 assert.equal(restored.user.id,user.id);
 assert.ok((await rpc("my_report_capabilities",{},restored.access_token)).includes("can_write"));
 await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},restored.access_token));
+await rpc("set_managed_employee_status",{employee:user.id,expected:true,enabled:false});
 await rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"});
 const preview=await rpc("employee_removal_preview",{employee:user.id});
 const purgeArgs={employee:user.id,expected:preview,confirmation:"永久删除"};
