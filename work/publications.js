@@ -396,7 +396,9 @@ function managedCard(kind,row,candidates){
  }
  card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null,
   canPublish?action(uiText("历史"),async()=>{
+   if(!canEdit())return;
    const history=check(await db.rpc("publication_history",{publication_id:row.id}));
+   if(!canEdit())return;
    const body=node("div");
    const actionLabel=a=>({publish:uiText("发布","published"),
     update_content:uiText("修改内容"),
