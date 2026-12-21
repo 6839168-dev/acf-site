@@ -13,7 +13,8 @@ const [app, management, ui] = await Promise.all([
 // loops at 100 until found. Nothing is silently capped anymore, so the
 // old 1,000-row truncation warning (copy and translations) is gone.
 assert.match(app, /db\.rpc\("my_plan_versions",\{from_date:from,to_date:to,page_size:100,page_offset:offset\}\)/);
-assert.match(app, /personalPlanMore\.hidden=versions\.length<100;/);
+assert.match(app, /personalPlanMore\.hidden=!page.hasMore;/);
+assert.match(await read("work/plan-pages.js"), /hasMore:versions.length>=pageSize/);
 assert.match(app, /for \(let offset = 0; ; offset \+= 200\) \{[\s\S]*?db\.rpc\("my_plan_versions", \{[\s\S]*?page_size: 200, page_offset: offset,/);
 assert.match(app, /for\(let offset=0;!exact;offset\+=100\)\{[\s\S]*?page_size:100,page_offset:offset/);
 assert.ok(!app.includes("PLAN_VERSION_ROW_LIMIT") && !app.includes("planTruncationWarning"),
