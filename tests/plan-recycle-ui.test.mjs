@@ -75,3 +75,9 @@ const {createRecycleExclusive,createRecycleCountRefresh}=await import("../work/r
  pending[0].resolve({reports:1});await first;assert.equal(button.textContent,"Reports (2)");
  const third=refresh(hub);current=false;pending[2].reject(Error("stale"));await third;assert.deepEqual(errors,[]);
 }
+
+// Destructive actions recheck the initiating administrator after confirmation.
+const appSource=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
+const purgeSource=appSource.slice(appSource.indexOf("function employeePurgeButton"),appSource.indexOf("function employeeBackupButton"));
+assert.match(purgeSource,/backupBusy=true;[\s\S]*finally\{backupBusy=false;\}/);
+assert.match(purgeSource,/if\(!stillCurrent\(\)\)return;\s*check\(await db\.rpc\("permanently_remove_employee"/);
