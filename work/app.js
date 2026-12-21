@@ -1571,7 +1571,7 @@ async function runPlanExport(isTeam, share) {
 }
 const reportLabels = {
   can_write:uiText("工作录入"), can_view_team_reports:uiText("团队查看"), can_export_reports:uiText("团队导出"),
-  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除报表"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除登录账号"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
+  can_approve_reports:uiText("报表审批"), can_assign_tasks:uiText("报表催办"), can_manage_reports:uiText("删除业务记录"),can_restore_reports:uiText("恢复报表"),can_set_deadline:uiText("设置全厂提交期限"),can_edit_catalog:uiText("维护全厂基础资料"),can_create_employees:uiText("创建团队员工"),can_set_employee_status:uiText("启用或停用员工"),can_retire_accounts:uiText("删除员工"),can_clean_test_data:uiText("清理关联测试资料"),can_read_logs:uiText("查看报表操作日志"),can_purge_reports:uiText("永久删除回收记录"),
   can_rename_accounts:uiText("修改员工账号"),can_rename_employees:uiText("修改员工姓名"),can_reset_passwords:uiText("重置员工密码"),can_publish_arrangements:uiText("发布工作安排"),can_publish_notices:uiText("发布通知公告"),
 };
 // Extra grants are the ten merged groups from permissions.js. Leaders hold
@@ -1678,7 +1678,7 @@ function employeeBackupButton(id) {
   },safe);
 }
 function retireButton(id,name) {
-  return action(uiText("移入回收站"),async()=>{
+  return action(uiText("删除员工"),async()=>{
     const confirmation=await askInput(uiText("删除「")+name+uiText("」的登录账号？现有设备将失去访问权限。原姓名、草稿、报表、工时和审批历史全部保留。请输入“删除账号”确认。")+"\n"+uiText("管理员可从回收站恢复员工账号。"),"","text",{cancelLabel:uiText("保留账号"),confirmLabel:uiText("删除账号"),variant:"danger"});
     if(confirmation!==uiText("删除账号")) return;
     check(await db.rpc("retire_employee_account",{employee:id,confirmation:"删除账号"}));
@@ -1759,7 +1759,7 @@ async function loadScopedEmployees() {
         await loadScopedEmployees();msg(uiText("已保存"));
       }));
     }
-    if(item.retire) scopedActions.push(retireButton(id,item.name));
+    if(item.retire && item.status?.active===false) scopedActions.push(retireButton(id,item.name));
     details.append(createActionRow(scopedActions));
     (item.status?.active===false?inactivePanel:panel).append(card);
   }
@@ -1950,7 +1950,7 @@ async function loadEmployeeManagementContent(){
         const preserved=[...granted].filter(capability=>{
           const group=grantGroupByCapability[capability];
           return group&&((fields.is_leader.checked&&group.leaderFixed)
-            ||(!fields.is_leader.checked&&group.identity));
+            ||(!fields.is_leader.checked&&group.identity&&group.id!=="employee_delete"));
         });
         granted.clear();
         for(const capability of preserved)granted.add(capability);
@@ -1996,9 +1996,8 @@ async function loadEmployeeManagementContent(){
           await manage({ action: "reset", id: u.id, password });
           msg(uiText("密码已重置"));
         });
-        const retire = retireButton(u.id,u.display_name);
-        styleButton(retire, "danger");
-        accountActions.append(reset,retire);
+        accountActions.append(reset);
+        if(!u.active)accountActions.append(retireButton(u.id,u.display_name));
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.dataset.employeeEditor="true";

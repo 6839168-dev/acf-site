@@ -4,7 +4,7 @@ export function accountRole(profile, owner = false) {
   return profile?.is_leader ? "领导" : "员工";
 }
 export function hasCapability(profile, capabilities, permission) {
-  return Boolean(profile?.active && (profile.is_admin || (!["can_purge_reports","can_restore_reports"].includes(permission) && capabilities.includes(permission))));
+  return Boolean(profile?.active && (profile.is_admin || (!["can_purge_reports","can_restore_reports"].includes(permission) && (permission!=="can_retire_accounts"||profile.is_leader) && capabilities.includes(permission))));
 }
 export function hasAnyCapability(profile, capabilities, permissions) {
   return permissions.some(permission => hasCapability(profile,capabilities,permission));
@@ -14,11 +14,9 @@ export function hasAnyCapability(profile, capabilities, permissions) {
 // Report-management actions live in the 管理 area, not on the report page.
 export const teamPermissions = Object.freeze(["can_view_team_reports","can_export_reports"]);
 export const managementPermissions = Object.freeze(["can_approve_reports","can_assign_tasks","can_manage_reports","can_read_logs"]);
-// can_retire_accounts / can_clean_test_data are administrator-only and are
-// deliberately absent: they are not grantable and must not open the admin
-// tab for a non-administrator holding a legacy grant row.
+// can_clean_test_data is administrator-only. Employee deletion is a separate leader grant; leaders already have employee status access.
 export const administrationPermissions = Object.freeze(["can_rename_accounts","can_rename_employees","can_reset_passwords","can_set_employee_status","can_set_deadline","can_edit_catalog","can_create_employees"]);
-// Extra grants are offered as nine merged groups, basic to high-risk. The
+// Extra grants are offered as ten merged groups, basic to high-risk. The
 // underlying capabilities are unchanged; a group is only the packaging for
 // the grant UI and its validation. Leaders hold the first five groups by
 // role (mirrors acf_private.fixed_operation); groups 4-5 are identity
@@ -32,7 +30,8 @@ export const grantGroups = Object.freeze([
   {id:"create_employee",label:"创建团队员工",capabilities:["can_create_employees"]},
   {id:"catalog",label:"维护全厂基础资料",capabilities:["can_edit_catalog"]},
   {id:"deadline",label:"设置全厂提交期限",capabilities:["can_set_deadline"]},
-  {id:"report_delete_restore",label:"删除报表",capabilities:["can_manage_reports"]},
+  {id:"report_delete_restore",label:"删除业务记录",capabilities:["can_manage_reports"]},
+  {id:"employee_delete",label:"删除员工",identity:true,capabilities:["can_retire_accounts"]},
 ].map(group=>Object.freeze({...group,capabilities:Object.freeze(group.capabilities)})));
 export const grantGroupByCapability = Object.freeze(Object.fromEntries(
   grantGroups.flatMap(group=>group.capabilities.map(capability=>[capability,group]))));
