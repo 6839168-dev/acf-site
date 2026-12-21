@@ -1,3 +1,4 @@
+import {createRecycleCountRefresh,createRecycleExclusive} from "./recycle.js";
 import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
@@ -3017,15 +3018,12 @@ function recycleContainer(key){
   return me?.is_admin && activeRecordAction==="recycleHub" &&
     recycleHub?.key===key && recycleHub.content.isConnected ? recycleHub.content : null;
 }
-async function refreshRecycleCounts(hub=recycleHub){
-  if(!hub||hub!==recycleHub||!hub.content.isConnected||!me?.is_admin||me.id!==hub.owner)return;
-  try{
-    const request=(hub.countRequest||0)+1;hub.countRequest=request;
-    const counts=check(await db.rpc("recycle_category_counts"));
-    if(request!==hub.countRequest||hub!==recycleHub||!hub.content.isConnected||me?.id!==hub.owner)return;
-    for(const item of hub.items)hub.nav.buttons.get(item.key).textContent=item.title+" ("+(counts?.[item.key]??"?")+")";
-  }catch(error){if(hub===recycleHub&&hub.content.isConnected)msg(translateError(error.message));}
-}
+const refreshRecycleCountsForHub=createRecycleCountRefresh({
+  current:hub=>Boolean(hub&&hub===recycleHub&&hub.content.isConnected&&me?.is_admin&&me.id===hub.owner),
+  read:async()=>check(await db.rpc("recycle_category_counts")),
+  onError:error=>msg(translateError(error.message))
+});
+function refreshRecycleCounts(hub=recycleHub){return refreshRecycleCountsForHub(hub);}
 async function renderRecycledEmployees(container){
   const owner=me.id, body=node("div");
   body.setAttribute("role","region");body.setAttribute("aria-label",uiText("已删除账号"));
@@ -3037,6 +3035,7 @@ async function renderRecycledEmployees(container){
     if(current())await renderRecycledEmployees(container);
   };
   let offset=0;
+  const exclusive=createRecycleExclusive(current);
   async function next(){
     const rows=check(await db.rpc("employee_recycle_entries").order("deleted_at",{ascending:false}).order("employee_id").range(offset,offset+49));
     if(!current())return;
@@ -3060,7 +3059,7 @@ async function renderRecycledEmployees(container){
       body.append(card);
     }
     if(rows.length===50){
-      const more=action(uiText("显示更多员工"),async()=>{await next();more.remove();});
+      const more=action(uiText("显示更多员工"),()=>exclusive(async()=>{await next();more.remove();}));
       body.append(more);
     }
   }
@@ -3068,13 +3067,14 @@ async function renderRecycledEmployees(container){
 }
 async function openRecycleHub(){
   if(!me?.is_admin)return;
+  const owner=me.id;
   team=true;view("admin");
   $("recordList").hidden=true;
   $("workflowPanel").replaceChildren();
   const panel=$("managementPanel");panel.hidden=false;
   setRecordAction("recycleHub");
   await showRecordActions();
-  if(!me?.is_admin||activeRecordAction!=="recycleHub")return;
+  if(me?.id!==owner||!me.is_admin||activeRecordAction!=="recycleHub")return;
   const items=[
     {key:"reports",title:uiText("报表回收站")},
     {key:"plans",title:uiText("计划回收站")},
@@ -3082,7 +3082,7 @@ async function openRecycleHub(){
     {key:"notices",title:uiText("通知回收站")},
     {key:"employees",title:uiText("员工回收站")}
   ];
-  const content=node("div"),hub={owner:me.id,items,content,key:null,nav:null};
+  const content=node("div"),hub={owner,items,content,key:null,nav:null};
   async function select(key){
     if(hub!==recycleHub||!content.isConnected||me?.id!==hub.owner||!me.is_admin)return;
     hub.key=key;hub.nav.select(key);content.replaceChildren();

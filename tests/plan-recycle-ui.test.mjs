@@ -55,3 +55,23 @@ for (const key of labels) {
       "Invalid translation: " + key);
 }
 console.log("Plan recycle UI entries, shared dialog and localization passed");
+
+const {createRecycleExclusive,createRecycleCountRefresh}=await import("../work/recycle.js");
+{
+ let current=true,finish,calls=0;
+ const exclusive=createRecycleExclusive(()=>current);
+ const first=exclusive(()=>{calls++;return new Promise(resolve=>finish=resolve);});
+ await exclusive(()=>calls++);assert.equal(calls,1);finish();await first;
+ await assert.rejects(exclusive(async()=>{throw Error("network");}),/network/);
+ await exclusive(()=>calls++);assert.equal(calls,2);
+ current=false;await exclusive(()=>calls++);assert.equal(calls,2);
+}
+{
+ let current=true;const pending=[],errors=[];const button={};
+ const hub={items:[{key:"reports",title:"Reports"}],nav:{buttons:new Map([["reports",button]])}};
+ const refresh=createRecycleCountRefresh({current:()=>current,read:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),onError:e=>errors.push(e.message)});
+ const first=refresh(hub),second=refresh(hub);
+ pending[1].resolve({reports:2});await second;
+ pending[0].resolve({reports:1});await first;assert.equal(button.textContent,"Reports (2)");
+ const third=refresh(hub);current=false;pending[2].reject(Error("stale"));await third;assert.deepEqual(errors,[]);
+}

@@ -1,3 +1,4 @@
+import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
 import {numberedItems} from "./app-helpers.js";
@@ -412,12 +413,8 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
  if(container){container.replaceChildren(body);showLoading(body,uiText("加载中…"));}
  const current=()=>currentUser()?.id===owner&&currentUser()?.is_admin&&(!container||body.isConnected);
  const pageSize=50;
- let busy=false, cursor=null, more=null;
- async function exclusive(handler){
-  if(busy||!current())return;
-  busy=true;
-  try{await handler();}finally{busy=false;}
- }
+ let cursor=null, more=null;
+ const exclusive=createRecycleExclusive(current);
  async function page(){
   const rows=check(await db.rpc("publication_recycle_page",{kind,before_at:cursor?.revoked_at??null,before_id:cursor?.id??null}));
   if(!current())return;
