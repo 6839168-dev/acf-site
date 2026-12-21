@@ -1685,6 +1685,14 @@ function retireButton(id,name) {
     await loadAdmin(true);await refreshRecycleCounts();msg(uiText("登录账号已删除，历史记录已保留"));
   }, "danger");
 }
+function employeeStatusButton(id,name,active,refresh=()=>loadAdmin(true)) {
+  const verb=uiText(active?"停用":"启用");
+  return action(verb,async()=>{
+    if(!await askConfirm(verb+uiText("员工「")+name+"」？",{confirmLabel:verb,variant:active?"danger":"primary"}))return;
+    check(await db.rpc("set_managed_employee_status",{employee:id,expected:active,enabled:!active}));
+    await refresh();
+  });
+}
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
 function employeeDetails(card) {
   const details=createFoldCard(uiText("修改"),{name:"employee-management-editor"});
@@ -1735,16 +1743,16 @@ async function loadScopedEmployees() {
     const card=employeeCard(item.name);
     if(item.status) card.append(node("div",uiText(item.status.active?"已启用":"已停用")));
     if(item.account?.login_account) card.append(node("small",uiText("登录账号：")+item.account.login_account));
+    if(item.status?.active===false || item.retire){
+      card.append(createActionRow(
+        item.status && employeeStatusButton(id,item.name,false,loadScopedEmployees),
+        item.retire && retireButton(id,item.name)));
+      (inactivePanel||panel).append(card);
+      continue;
+    }
     const details=employeeDetails(card);
     const scopedActions=[];
-    if(item.status){
-      const person=item.status,verb=uiText(person.active?"停用":"启用");
-      scopedActions.push(action(verb,async()=>{
-        if(!await askConfirm(verb+uiText("员工「")+item.name+"」？",{confirmLabel:verb,variant:person.active?"danger":"primary"})) return;
-        check(await db.rpc("set_managed_employee_status",{employee:id,expected:person.active,enabled:!person.active}));
-        await loadScopedEmployees();
-      }));
-    }
+    if(item.status) scopedActions.push(employeeStatusButton(id,item.name,true,loadScopedEmployees));
     if(item.account?.rename_name||item.account?.rename_account)
       scopedActions.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,item.name,item.account.login_account,
         item.account.rename_name,item.account.rename_account,loadScopedEmployees)));
@@ -1755,9 +1763,8 @@ async function loadScopedEmployees() {
         await manage({action:"reset",id,password});
         await loadScopedEmployees();msg(uiText("已保存"));
       }));
-    if(item.retire && item.status?.active===false) scopedActions.push(retireButton(id,item.name));
     details.append(createActionRow(scopedActions));
-    (item.status?.active===false?inactivePanel:panel).append(card);
+    panel.append(card);
   }
   if(inactivePanel)panel.append(inactivePanel);
 }
@@ -1857,9 +1864,14 @@ async function loadEmployeeManagementContent(){
       summary.textContent = uiText(accountRole(u,false)) + " · " + uiText(u.active ? "启用" : "停用");
       a.append(summary);
       if (accounts.has(u.id)) a.append(node("small", uiText("登录账号：") + accounts.get(u.id)));
+      if(!u.active){
+        a.append(createActionRow(employeeStatusButton(u.id,u.display_name,false),retireButton(u.id,u.display_name)));
+        // Read-only administrator backup is separate from account actions.
+        a.append(createActionRow(employeeBackupButton(u.id)));
+        return a;
+      }
       const details = employeeDetails(a);
       const permList = createCheckboxList(Object.entries({
-        active: uiText("启用"),
         is_leader: uiText("领导"),
       }).map(([k,t])=>({value:k,label:t,checked:u[k],disabled:u.id===me.id&&k==="active"})),
         {variant:"plain"});
@@ -1936,7 +1948,7 @@ async function loadEmployeeManagementContent(){
         // are never sent; the server stores exactly the sent groups.
         check(await db.rpc("save_employee_permissions",{
           employee_id:u.id,
-          employee_active:fields.active.checked,
+          employee_active:true,
           employee_leader:fields.is_leader.checked,
           grant_groups:grantGroupIds,
         }));
@@ -1971,6 +1983,7 @@ async function loadEmployeeManagementContent(){
         const accountActions = node("div");
         accountActions.className = "employeeAccountActions uiActions uiActionRow";
         details.append(accountActions);
+        accountActions.append(employeeStatusButton(u.id,u.display_name,true));
         accountActions.append(action(uiText("修改资料"),()=>editEmployeeProfile(u.id,u.display_name,
           accounts.get(u.id),true,accounts.has(u.id),()=>loadAdmin(true))));
         const reset = action(uiText("重置密码"), async () => {
@@ -1980,7 +1993,6 @@ async function loadEmployeeManagementContent(){
           msg(uiText("密码已重置"));
         });
         accountActions.append(reset);
-        if(!u.active)accountActions.append(retireButton(u.id,u.display_name));
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.dataset.employeeEditor="true";

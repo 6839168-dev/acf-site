@@ -115,7 +115,39 @@ reportGeneration=undefined;
 const beforeRetire=await login(newEmail,next);
 await assert.rejects(rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"}));
 await assert.rejects(rpc("permanently_remove_employee",{employee:user.id,expected:{},confirmation:"永久删除"}),/员工不在回收站/);
+const pendingReset=await ticket("reset_password");
 await rpc("set_managed_employee_status",{employee:user.id,expected:true,enabled:false});
+const disabledIdentity=await getIdentity();
+assert.equal(disabledIdentity.login_account,renamed);
+assert.equal(disabledIdentity.display_name,proposedName);
+assert.equal(disabledIdentity.rename_account,false);
+assert.equal(disabledIdentity.rename_name,false);
+assert.equal(disabledIdentity.reset_password,false);
+const leaderDisabled=(await rpc("employee_admin_targets",{},leader.access_token)).find(row=>row.employee_id===user.id);
+assert.deepEqual(leaderDisabled,disabledIdentity);
+await assert.rejects(ticket("reset_password"));
+await assert.rejects(update({password:initial,app_metadata:{acf_change_id:pendingReset}}));
+await assert.rejects(editProfile({expected_name:proposedName,expected_account:renamed,name:nameOnly,account:null}));
+await assert.rejects(editProfile({expected_name:proposedName,expected_account:renamed,name:null,account:renamed+"-disabled"},leader.access_token));
+await assert.rejects(rpc("rename_managed_employee",{employee:user.id,new_name:nameOnly}));
+await assert.rejects(rpc("save_employee_permissions",{employee_id:user.id,employee_active:true,employee_leader:true,grant_groups:[]}));
+for(const enabled of [true,false]){
+ await assert.rejects(rpc("set_operation_grant_group",{recipient:user.id,grant_group:"report_delete_restore",enabled}));
+ await assert.rejects(rpc("set_operation_grant",{recipient:user.id,capability:"can_manage_reports",enabled}));
+}
+await assert.rejects(request("/rest/v1/profiles?id=eq."+user.id,"PATCH",{display_name:nameOnly},anon,admin.access_token));
+await rpc("set_managed_employee_status",{employee:leaderUser.id,expected:true,enabled:false});
+await assert.rejects(rpc("set_managed_employee_status",{employee:leaderUser.id,expected:false,enabled:true},leader.access_token));
+await rpc("set_managed_employee_status",{employee:leaderUser.id,expected:false,enabled:true});
+// Disabling a leader revoked its session; obtain a fresh one for later checks.
+leader.access_token=(await login(leaderEmail,initial)).access_token;
+await rpc("set_managed_employee_status",{employee:user.id,expected:false,enabled:true},leader.access_token);
+const reenabled=await login(newEmail,next);
+assert.ok((await rpc("my_report_capabilities",{},reenabled.access_token)).includes("can_manage_reports"));
+await assert.rejects(update({password:initial,app_metadata:{acf_change_id:pendingReset}}));
+await rpc("set_managed_employee_status",{employee:user.id,expected:true,enabled:false},leader.access_token);
+console.log("Inactive employee identity, grant, stale ticket and admin-only leader enable guards passed");
+
 await assert.rejects(rpc("retire_employee_account",{employee:user.id,confirmation:"删除账号"},leader.access_token));
 await rpc("set_operation_grant_group",{recipient:leaderUser.id,grant_group:"employee_delete",enabled:true});
 assert.ok((await rpc("retirable_accounts",{},leader.access_token)).some(row=>row.employee_id===user.id));
@@ -144,6 +176,8 @@ const staleCapabilities=await rpc("my_report_capabilities",{},beforeRetire.acces
 });
 assert.deepEqual(staleCapabilities,[]);
 const restored=await login(newEmail,next);
+assert.equal((await getIdentity()).rename_account,true);
+
 assert.equal(restored.user.id,user.id);
 assert.ok((await rpc("my_report_capabilities",{},restored.access_token)).includes("can_write"));
 await assert.rejects(rpc("restore_recycled_employee",{employee:user.id},restored.access_token));

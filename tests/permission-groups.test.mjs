@@ -45,7 +45,9 @@ assert.match(recycleMigration,/capability<>'can_retire_accounts' or p.is_leader/
 assert.match(recycleMigration,/p.retired_at is null and not p.active and not p.is_admin/);
 assert.match(recycleMigration,/target.retired_at is null then raise exception '员工不在回收站'/);
 assert.match(recycleMigration,/not acf_private.operation_allowed\('can_manage_reports'\)/);
-assert.match(app,/if\(!u.active\)accountActions.append\(retireButton/);
+assert.match(app,/if\(!u.active\)\{[\s\S]*?employeeStatusButton\(u.id,u.display_name,false\),retireButton\(u.id,u.display_name\)[\s\S]*?return a;/);
+assert.match(app,/if\(item.status\?\.active===false \|\| item.retire\)\{[\s\S]*?continue;/);
+assert.doesNotMatch(app,/accountActions.append\(retireButton/);
 // Atomic card save + group grant RPCs; no per-capability grant loop remains.
 assert.match(app,/db\.rpc\("save_employee_permissions",\{/);
 // Payload is captured before fields are disabled for the save, otherwise
