@@ -32,7 +32,7 @@ await update({password:next,app_metadata:{acf_change_id:await ticket("reset_pass
 const refresh=t=>request("/auth/v1/token?grant_type=refresh_token","POST",{refresh_token:t},anon);
 await assert.rejects(refresh(session.refresh_token));
 session=await login(email,next);
-const renamed=account+"-new",newEmail=address(renamed);
+let renamed=account+"-new",newEmail=address(renamed);
 await update({email:newEmail,email_confirm:true,app_metadata:{acf_change_id:await ticket("rename_account"),acf_account:renamed,acf_account_actor:owner,acf_auth_address:newEmail}});
 await assert.rejects(refresh(session.refresh_token));
 assert.equal((await login(newEmail,next)).user.id,user.id);
@@ -47,6 +47,47 @@ const leaderUser=await request("/auth/v1/admin/users","POST",{email:leaderEmail,
  app_metadata:{acf_account:leaderAccount,acf_auth_address:leaderEmail,acf_provision:{actor:owner,name:leaderAccount}}},service);
 await rpc("save_employee_permissions",{employee_id:leaderUser.id,employee_active:true,employee_leader:true,grant_groups:[]});
 const leader=await login(leaderEmail,initial);
+// Exercise the actual shared employee editor Edge Function and the
+// Auth transaction. Name-only edits retain sessions; a combined edit
+// keeps the same user UUID and password.
+const editProfile=(body,token=admin.access_token)=>request("/functions/v1/manage-employees","POST",{action:"edit_profile",id:user.id,...body},anon,token);
+const getIdentity=async()=>(await rpc("employee_admin_targets",{})).find(row=>row.employee_id===user.id);
+let actual=await getIdentity();
+assert.equal(actual.display_name,account);
+const nameOnly=account+"-display";
+const retained=await login(newEmail,next);
+await editProfile({expected_name:account,expected_account:renamed,name:nameOnly,account:null},leader.access_token);
+assert.equal((await getIdentity()).display_name,nameOnly);
+await refresh(retained.refresh_token);
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:leaderAccount,account:renamed+"-duplicate-name"}));
+assert.equal((await getIdentity()).login_account,renamed);
+assert.equal((await getIdentity()).display_name,nameOnly);
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly+"-duplicate-account",account:leaderAccount}));
+assert.equal((await getIdentity()).display_name,nameOnly);
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly+"-unauthorized",account:null},(await login(newEmail,next)).access_token));
+const proposedAccount=renamed+"-combined",proposedName=nameOnly+"-combined";
+const combinedArgs={employee:user.id,expected_name:nameOnly,expected_account:renamed,new_name:proposedName,new_account:proposedAccount};
+const pendingEdit=await rpc("prepare_employee_profile_edit",combinedArgs,leader.access_token);
+// Cause a duplicate after ticket creation, not just at preflight.
+await rpc("rename_managed_employee",{employee:leaderUser.id,new_name:proposedName});
+await assert.rejects(update({email:address(proposedAccount),email_confirm:true,
+ app_metadata:{acf_change_id:pendingEdit,acf_account:proposedAccount,acf_account_actor:leaderUser.id,acf_auth_address:address(proposedAccount)}}));
+assert.equal((await login(newEmail,next)).user.id,user.id);
+assert.equal((await getIdentity()).display_name,nameOnly);
+assert.equal((await getIdentity()).login_account,renamed);
+await assert.rejects(login(address(proposedAccount),next));
+await rpc("rename_managed_employee",{employee:leaderUser.id,new_name:leaderAccount});
+const priorCombined=await login(newEmail,next);
+await editProfile({expected_name:nameOnly,expected_account:renamed,name:proposedName,account:proposedAccount},leader.access_token);
+assert.equal((await getIdentity()).display_name,proposedName);
+assert.equal((await getIdentity()).login_account,proposedAccount);
+await assert.rejects(refresh(priorCombined.refresh_token));
+await assert.rejects(login(newEmail,next));
+renamed=proposedAccount;newEmail=address(renamed);
+assert.equal((await login(newEmail,next)).user.id,user.id);
+await assert.rejects(editProfile({expected_name:nameOnly,expected_account:renamed,name:nameOnly,account:null},leader.access_token));
+assert.equal((await getIdentity()).display_name,proposedName);
+console.log("Real employee details editor: name-only, combined, stale, duplicate and atomic rollback passed");
 await assert.rejects(rpc("set_operation_grant_group",{recipient:user.id,grant_group:"employee_delete",enabled:true}));
 await assert.rejects(rpc("set_operation_grant",{recipient:user.id,capability:"can_retire_accounts",enabled:true}));
 assert.ok(!(await rpc("my_report_capabilities",{},leader.access_token)).includes("can_retire_accounts"));

@@ -32,9 +32,28 @@ Deno.serve(async req => {
       if (created.error) throw created.error;
       return reply({ok:true});
     }
-    if (!["reset","rename_account","rename_name"].includes(b.action)) return reply({error:"未知操作"},400);
+    if (!["reset","rename_account","rename_name","edit_profile"].includes(b.action)) return reply({error:"未知操作"},400);
     if (b.id===user.id) return reply({error:"不能在员工管理中修改本人资料"},403);
     const {data:target,error:lookupError}=await caller.rpc("employee_admin_targets").eq("employee_id",b.id).maybeSingle();
+    if (b.action==="edit_profile") {
+      const name=b.name===null?null:(typeof b.name==="string"?b.name.trim():null);
+      if(b.name!==null&&(!name||name.length>100))return reply({error:"请检查员工姓名"},400);
+      const account=b.account===null?null:cleanAccount(b.account);
+      if(lookupError||!target||(name!==null&&!target.rename_name)||(account!==null&&!target.rename_account)||(name===null&&account===null))
+        return reply({error:"不能修改该账号"},403);
+      const prepared=await caller.rpc("prepare_employee_profile_edit",{
+        employee:target.employee_id,expected_name:b.expected_name??null,expected_account:b.expected_account??null,new_name:name,new_account:account
+      });
+      if(prepared.error)throw prepared.error;
+      if(account!==null){
+        if(!prepared.data)throw Error("无权修改该账号");
+        const address=await authAddress(account);
+        const result=await db.auth.admin.updateUserById(target.employee_id,{email:address,email_confirm:true,
+          app_metadata:{acf_change_id:prepared.data,acf_account:account,acf_account_actor:user.id,acf_auth_address:address}});
+        if(result.error)throw result.error;
+      }
+      return reply({ok:true});
+    }
     const capability = b.action==="reset" ? "reset_password" : b.action;
     if (lookupError || !target?.[capability]) return reply({error:"不能修改该账号"},403);
     if (b.action==="rename_name") {
@@ -59,6 +78,6 @@ Deno.serve(async req => {
     return reply({ok:true});
   } catch (err) {
     const message=err instanceof Error?err.message:"操作失败";
-    return reply({error:/exists|registered|duplicate/i.test(message)?"登录账号已被使用":/[\u4e00-\u9fff]/.test(message)?message:"操作失败，请检查输入并刷新重试"},400);
+    return reply({error:/[\u4e00-\u9fff]/.test(message)?message:/exists|registered|duplicate/i.test(message)?"登录账号已被使用":"操作失败，请检查输入并刷新重试"},400);
   }
 });

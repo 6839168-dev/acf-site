@@ -203,11 +203,11 @@ jobs:
           # No design files are installed here: supabase start above applied
           # every migration in supabase/migrations (old + 20261217 batches)
           # to the fresh database, exactly as a production deploy would.
-          supabase functions serve change-owner-email > /tmp/acf-owner-edge.log 2>&1 &
+          supabase functions serve > /tmp/acf-owner-edge.log 2>&1 &
           EDGE_PID=$!
           trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 60); do
-            if curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/change-owner-email >/dev/null; then break; fi
+            if curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/change-owner-email >/dev/null && curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/manage-employees >/dev/null; then break; fi
             if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
             sleep 2
           done
