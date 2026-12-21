@@ -1685,6 +1685,15 @@ function employeeStatusButton(id,name,active,refresh=()=>loadAdmin(true)) {
     await refresh();
   });
 }
+// Both manager roles use the same credential reset action.
+function employeeResetPasswordButton(id) {
+  return action(uiText("重置密码"),async()=>{
+    const password=await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
+    if(password===null)return;
+    await manage({action:"reset",id,password});
+    msg(uiText("密码已重置"));
+  });
+}
 function employeeCard(name) { return createCard({variant:"employee", title:name, tag:"article"}); }
 function employeeDetails(card) {
   const details=createFoldCard(uiText("修改"),{name:"employee-management-editor"});
@@ -1749,12 +1758,7 @@ async function loadScopedEmployees() {
       scopedActions.push(action(uiText("修改资料"),()=>editEmployeeProfile(id,item.name,item.account.login_account,
         item.account.rename_name,item.account.rename_account,loadScopedEmployees)));
     if(item.account?.reset_password)
-      scopedActions.push(action(uiText("重置密码"),async()=>{
-        const password=await askInput(uiText("重置密码"),"","password",{confirmLabel:uiText("重置密码")});
-        if(password===null)return;
-        await manage({action:"reset",id,password});
-        await loadScopedEmployees();msg(uiText("已保存"));
-      }));
+      scopedActions.push(employeeResetPasswordButton(id));
     details.append(createActionRow(scopedActions));
     panel.append(card);
   }
@@ -1978,13 +1982,7 @@ async function loadEmployeeManagementContent(){
         accountActions.append(employeeStatusButton(u.id,u.display_name,true));
         accountActions.append(action(uiText("修改资料"),()=>editEmployeeProfile(u.id,u.display_name,
           accounts.get(u.id),true,accounts.has(u.id),()=>loadAdmin(true))));
-        const reset = action(uiText("重置密码"), async () => {
-          const password = await askInput(uiText("输入至少6位新密码"),"","password",{confirmLabel:uiText("重置密码")});
-          if (password === null) return;
-          await manage({ action: "reset", id: u.id, password });
-          msg(uiText("密码已重置"));
-        });
-        accountActions.append(reset);
+        accountActions.append(employeeResetPasswordButton(u.id));
         if(me.is_admin) accountActions.append(employeeBackupButton(u.id));
       }
       details.dataset.employeeEditor="true";
