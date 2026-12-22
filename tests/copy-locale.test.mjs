@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import {reportText} from "../work/copy-format.js";
+import {reportXlsx,planXlsx} from "../work/export.js";
+
+const rows=[
+  {work_date:"2026-12-22",shift:"日班",status:"完成",hours:1,area:"包装",
+    line:"1",job:"光电传感器坏了，更换处理",note:"检查后正常"},
+  {work_date:"2026-12-22",shift:"日班",status:"完成",hours:0.5,area:"贴合下基材",
+    line:"4",job:"反光板支架更换",note:""},
+  {work_date:"2026-12-22",shift:"日班",status:"完成",hours:1,area:"贴合下基材",
+    line:"4",job:"协助维修桁架",note:""}
+];
+const zh=reportText(rows,"测试员工","zh-CN");
+const en=reportText(rows,"Employee A","en");
+const es=reportText(rows,"Empleado A","es");
+assert.match(zh,/12\/22\/2026，共3项，共2\.5小时/);
+assert.match(zh,/1、完成，1小时，包装，1/);
+assert.match(en,/12\/22\/2026, Total: 3 items, 2\.5 hours/);
+assert.match(en,/1\. Complete, 1 h, Packaging, 1/);
+assert.match(es,/12\/22\/2026, Total: 3 elementos, 2\.5 horas/);
+assert.match(es,/1\. Completado, 1 h, Embalaje, 1/);
+assert.match(es,/Laminación del sustrato inferior/);
+assert.match(es,/Notas: 检查后正常/);
+assert.doesNotMatch(es,/共|小时|备注：|包装|贴合下基材/);
+assert.match(es,/光电传感器坏了，更换处理/,"entered work stays in its original language");
+
+// Exported user data uses selected locale while official column headings remain
+// deliberately trilingual. Stored statuses, areas and notes must not mutate.
+const reportRows=rows.map(row=>({...row,date:row.work_date,person:"Empleado A",
+  user_id:"u1",notes:row.note,effective_submitted_at:"2026-12-22T10:00:00Z"}));
+const workbook=reportXlsx(reportRows,"2026-12-22","2026-12-22","es");
+const xml=Buffer.from(await workbook.arrayBuffer()).toString("utf8");
+assert.match(xml,/Embalaje/);
+assert.match(xml,/Laminación del sustrato inferior/);
+assert.match(xml,/Completado/);
+assert.match(xml,/12\/22\/2026 · mar/);
+assert.doesNotMatch(xml,/12\/22\/2026 · 周二/);
+assert.match(xml,/光电传感器坏了，更换处理/);
+
+const longPlan="Plan para revisar el equipo y registrar resultados. ".repeat(120);
+const plan=planXlsx([{user_id:"u1",person:"Empleado A",
+  period_start:"2026-12-22",period_end:"2026-12-22",
+  items:[{content:longPlan}]}],{locale:"es"});
+const planXml=Buffer.from(await plan.arrayBuffer()).toString("utf8");
+assert.match(planXml,/1 \(cont\.\)/,"plan continuation marker follows locale");
+assert.doesNotMatch(planXml,/1（续）/);
+console.log("Localized copy and Excel data in zh/en/es passed");
