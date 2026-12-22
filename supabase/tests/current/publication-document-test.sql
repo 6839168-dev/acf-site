@@ -9,6 +9,10 @@ insert into public.profiles(id,display_name,is_admin,is_leader,active)
  select employee,'doc employee',false,false,true from pub_doc_actor;
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true)
  from acf_private.report_system_state;
+-- Legacy NULL-title, multiple-section drafts remain storable and readable.
+insert into public.publication_drafts(author_id,kind,period_start,period_end,title,items)
+ select leader,'arrangement',d,d,null,'[{"content":"legacy one"},{"content":"legacy two"}]'::jsonb
+ from pub_doc_actor;
 grant select on pub_doc_actor to authenticated;
 set local role authenticated;
 do $test$
@@ -36,12 +40,12 @@ begin
    '[{"content":"a"},{"content":"b"}]'::jsonb),array[a.employee],gen_random_uuid());
   raise exception 'legacy multi-item payload still accepted';
  exception when raise_exception then if sqlerrm<>'发布内容无效' then raise;end if;end;
- -- Original legacy draft/versions with no title must remain structurally valid.
- insert into public.publication_drafts(author_id,kind,period_start,period_end,title,items)
- values(a.leader,'arrangement',a.d,a.d,null,'[{"content":"legacy one"},{"content":"legacy two"}]'::jsonb);
+ -- Legacy draft is still visible with its original title and items.
+ if not exists(select 1 from public.my_publication_drafts('arrangement') where title is null
+  and jsonb_array_length(items)=2) then raise exception 'legacy arrangement was lost'; end if;
  select change_token into strict token from public.my_publication_drafts('arrangement') where id=first;
  published:=public.publish_publication_draft(first,token);
- if (select title from public.publication_versions where publication_id=published and version=1)<>'设备安排'
+ if (select title from public.managed_publications('arrangement') where id=published)<>'设备安排'
  then raise exception 'titled publication version missing';end if;
  notice:=public.save_publication_draft('notice','{"title":"公告","items":[{"content":"通知正文"}]}'::jsonb,
     array[a.employee],gen_random_uuid());
