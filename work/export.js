@@ -1,4 +1,5 @@
 import { usDate } from "./dates.js";
+import {shiftLabel} from "./shifts.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 function zipStore(files) {
@@ -290,6 +291,55 @@ function printTextLines(value, width) {
     );
 }
 
+
+// Readable multi-sheet export, separate from the lossless JSON backup required
+// before a permanent employee deletion.
+export function employeeViewXlsx(data) {
+ if(!data || !/^openaa-employee-backup-v\d+$/.test(data.format||"") || !data.employee?.id)
+  throw Error("员工资料格式无效");
+ const sheets=[],makeSheet=sheetMaker(sheets);
+ const setup={orientation:"landscape",freeze:true,printTitles:true,
+   margins:{left:0.3,right:0.3,top:0.5,bottom:0.5}};
+ const groups=[
+  ["employee","员工资料"],["preview","数据统计"],
+  ["report_versions","工作报表"],["work_drafts","工作草稿"],
+  ["report_requests","报表申请"],["report_tasks","报表催办"],
+  ["report_recycle_bin","报表回收"],["report_task_history","催办历史"],
+  ["operation_grants","额外授权"],["user_preferences","个人设置"],
+  ["plan_drafts","计划草稿"],["plan_versions","工作计划"],
+  ["plan_requests","计划申请"],["plan_tasks","计划催办"],
+  ["plan_review_dismissals","计划清除记录"],["plan_recycle_bin","计划回收"],
+  ["publication_drafts","安排通知草稿"]
+ ];
+ makeSheet("导出信息",[14,34,100],setup,row=>{
+  row(["序号","字段","内容"],2,38);
+  row([1,"导出格式",data.format],1,30);
+  row([2,"导出时间",data.exported_at||""],1,30);
+  row([3,"员工姓名",data.employee.display_name||""],1,30);
+ });
+ for(const [key,label] of groups) {
+  if(!Object.hasOwn(data,key))continue;
+  const value=data[key],items=Array.isArray(value)?value:[value];
+  makeSheet(label,[14,34,100],setup,row=>{
+   row(["序号","字段","内容"],2,38);
+   if(!items.length){row(["","记录数量","0"],1,30);return;}
+   for(let i=0;i<items.length;i++){
+    const item=items[i],fields=item&&typeof item==="object"&&!Array.isArray(item)
+      ?Object.entries(item):[["内容",item]];
+    if(!fields.length){row([i+1,"记录","（空）"],1,30);continue;}
+    for(const [key,raw] of fields) {
+     const value=raw===null?"":typeof raw==="object"?JSON.stringify(raw):String(raw);
+     // Never truncate long content at Excel's 32,767-character cell limit.
+     const parts=value.match(/[\s\S]{1,16000}/g)||[""];
+     for(let j=0;j<parts.length;j++)
+       row([j? "":i+1,j?key+"（续）":key,parts[j]],1,Math.min(150,30+15*Math.ceil(parts[j].length/90)));
+    }
+   }
+  });
+ }
+ return buildWorkbook(sheets,"员工资料-"+data.employee.id+".xlsx");
+}
+
 export function compareEmployees(nameA, idA, nameB, idB, locale) {
   return nameA.localeCompare(nameB, locale, {numeric:true}) || String(idA).localeCompare(String(idB));
 }
@@ -386,7 +436,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             // the plan date range stay formatted text.
             excelDate(r.date) ?? usDate(r.date),
             r.person,
-            r.shift,
+            shiftLabel(r.shift,locale),
             r.area,
             r.line,
             r.job,
@@ -511,7 +561,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
               [
                 r.continuation ? seq + "（续）" : ++seq,
                 r.person,
-                r.shift,
+                shiftLabel(r.shift,locale),
                 r.area,
                 r.line,
                 r.job,
