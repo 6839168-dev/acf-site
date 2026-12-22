@@ -159,3 +159,16 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
   #workForm #shift { width:65px; }
   #workForm #date { font-size:14px; }
 }
+
+/* Work arrangements and notices: title wraps above the date/status on phones.
+   Scope this to publication cards; report/day card headings remain unchanged. */
+.publicationCard .dailyHead { display:flex; flex-direction:column; align-items:stretch; gap:3px; min-width:0; }
+.publicationCard .dailyHead strong {
+  display:block; min-width:0; font-size:15px; line-height:1.4;
+  white-space:normal; overflow-wrap:anywhere; word-break:break-word;
+}
+.publicationCard .dailyHead small {
+  display:block; min-width:0; font-size:12px; line-height:1.35;
+  white-space:normal; overflow-wrap:anywhere;
+}
+.publicationCard .dailyHead .publicationCardDates { color:var(--ui-muted); }
