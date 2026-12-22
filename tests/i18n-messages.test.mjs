@@ -89,7 +89,7 @@ for (const [file, source] of sources) {
 }
 // The five same-Chinese/different-sense groups keep both senses.
 for (const key of ["工作计划", "工作计划|plural", "第", "第|version",
-  "发布", "发布|published", "已阅读", "已阅读|done", "撤销", "撤销|revoked"])
+  "发布", "发布|published", "已阅读", "已阅读|done"])
   checkEntry(key, "context groups");
 
 // 2. Static HTML copy (text nodes, title, aria-label/placeholder/title

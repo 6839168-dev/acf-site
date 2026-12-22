@@ -20,10 +20,12 @@ assert.ok(navOrder.every((pos, i) => pos >= 0 && (i === 0 || pos > navOrder[i-1]
 for (const rpc of ["publication_recipient_candidates","save_publication_draft","my_publication_drafts",
   "update_publication_draft","delete_publication_draft","publish_publication_draft","update_publication",
   "revoke_publication","my_publications","my_unread_publications","read_publication",
-  "hide_publication","managed_publications","publication_history"]) {
+  "hide_publication","managed_publications"]) {
   assert.ok(app.includes(`"${rpc}"`), `app.js must call ${rpc}`);
   assert.ok(sql.includes(`function public.${rpc}`), `SQL must define ${rpc}`);
 }
+assert.ok(sql.includes("function public.publication_history"),"server-side publication history must remain after removing the redundant UI button");
+assert.ok(!app.includes('db.rpc("publication_history"'),"redundant publication card action must stay removed");
 assert.ok(app.includes('can_publish_arrangements') && app.includes('can_publish_notices'),
   "publish capabilities must gate the editor");
 
@@ -47,7 +49,7 @@ for (const key of ["工作安排","通知公告","发布工作安排","发布通
   assert.ok(messages.includes(`"${key}"`), `messages.js missing ${key}`);
 }
 assert.ok(!app.includes("planWord"), "module strings use the single uiText/messages track");
-for (const key of ["未读", "已读", "已阅读", "已阅读|done", "发布|published", "撤销|revoked"])
+for (const key of ["未读", "已读", "已阅读", "已阅读|done", "发布|published"])
   assert.ok(messages.includes(`"${key}"`), `messages.js missing ${key}`);
 
 // Server-side enforcement, not hidden buttons.

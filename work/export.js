@@ -1,5 +1,6 @@
 import { usDate } from "./dates.js";
 import {shiftLabel} from "./shifts.js";
+import {uiText} from "./i18n.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 function zipStore(files) {
@@ -296,7 +297,7 @@ function printTextLines(value, width) {
 // before a permanent employee deletion.
 export function employeeViewXlsx(data) {
  if(!data || !/^openaa-employee-backup-v\d+$/.test(data.format||"") || !data.employee?.id)
-  throw Error("员工资料格式无效");
+  throw Error(uiText("员工资料格式无效"));
  const sheets=[],makeSheet=sheetMaker(sheets);
  const setup={orientation:"landscape",freeze:true,printTitles:true,
    margins:{left:0.3,right:0.3,top:0.5,bottom:0.5}};
