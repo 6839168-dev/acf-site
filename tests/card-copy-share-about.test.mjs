@@ -78,6 +78,17 @@ await wait(30);
 card.handlers.pointerup(pointer(card));
 assert.deepEqual(copied,[],"pointer cancellation does not copy");
 
+// iOS can dispatch contextmenu slightly before the nominal hold threshold;
+// the contextmenu copies once and a following pointerup must not copy again.
+const early=stubCard();
+bindCopy(early,()=> "early-context",{holdMs:550});
+early.handlers.pointerdown(pointer(early));
+early.handlers.contextmenu({target:target(early),preventDefault(){}});
+early.handlers.pointerup(pointer(early));
+await wait(10);
+assert.deepEqual(copied,["early-context"],"early iOS long-press contextmenu copies once");
+copied=[];
+
 // Desktop right click and keyboard remain usable.
 card.handlers.contextmenu({target:target(card),preventDefault:()=>{prevented=true;}});
 await wait(10);
