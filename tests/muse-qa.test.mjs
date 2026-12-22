@@ -15,7 +15,7 @@ for(const [raw,zh,en,es] of [["Turno de día","日班","Day shift","Turno de dí
 }
 assert.equal(employeePickerLabel({display_name:"测试甲",active:false},"zh-CN"),"测试甲（已停用）");
 assert.equal(employeePickerLabel({display_name:"测试乙",retired_at:"2026-12-22"},"zh-CN"),"测试乙（账号已删除）");
-assert.equal(employeePickerLabel({display_name:"测试甲",active:false},"en"),"测试甲 (disabled)");
+assert.equal(employeePickerLabel({display_name:"测试甲",active:false},"en"),"测试甲 (inactive)");
 assert.equal(employeePickerLabel({display_name:"测试甲",active:true},"zh-CN"),"测试甲");
 const app=await read("work/app.js"),pub=await read("work/publications.js"),ui=await read("work/ui.js");
 assert.match(app,/wrapPasswordInput\(\$\("newPassword"\)\)/);

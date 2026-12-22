@@ -44,7 +44,7 @@ jobs:
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
-      - name: Node regressions (23 files, parallel)
+      - name: Node regressions (24 files, parallel)
         # The 23 files are independent: none shares state, a port or a
         # fixed path (the only writer, static-cache, works in its own
         # mkdtemp fixture), so they run four at a time. xargs exits
