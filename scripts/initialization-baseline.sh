@@ -26,9 +26,15 @@ case ${1:-} in
       printf '%s\n' '-- ACF isolated initialization candidate; never apply to an existing database.' \
         '-- Generated from the verified full migration chain. No user or business data.' \
         'CREATE EXTENSION IF NOT EXISTS pg_cron;'
-      # Preserve object ownership and grants. Public is precreated by Supabase.
+      # Preserve object ownership and explicit object grants. The blank stack
+      # already provisions public and its platform-role default privileges.
+      # postgres cannot ALTER DEFAULT PRIVILEGES on behalf of those roles;
+      # keep postgres/default ACLs in ACF private, and compare ALL public
+      # default ACLs against the original inventory after restore.
       db_dump --schema-only --schema=public --schema=acf_private | \
-        sed 's/^CREATE SCHEMA public;$/CREATE SCHEMA IF NOT EXISTS public;/'
+        sed -e 's/^CREATE SCHEMA public;$/CREATE SCHEMA IF NOT EXISTS public;/' \
+            -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public /b' \
+            -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE .* IN SCHEMA public /d'
       # Schema-selected dumps do not include triggers on auth.users. Capture
       # only external triggers implemented by an ACF routine, plus their state.
       db_psql <<'SQL'
@@ -65,7 +71,11 @@ SQL
       echo 'Baseline target is not a blank local database' >&2; exit 1;
     }
     (cd /tmp && sha256sum -c acf-baseline-candidate.sha256)
-    db_psql --single-transaction -f - < "$candidate"
+    if ! db_psql --single-transaction -f - < "$candidate"; then
+      echo 'Candidate default privilege declarations (diagnostics):' >&2
+      grep '^ALTER DEFAULT PRIVILEGES' "$candidate" >&2 || true
+      exit 1
+    fi
     ;;
   *) echo 'Usage: initialization-baseline.sh generate|restore' >&2; exit 2 ;;
 esac
