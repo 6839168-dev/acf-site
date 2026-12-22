@@ -286,6 +286,7 @@ export const messages = {
   "每次填写同一工序的工作内容，不同工序请保存后再填写。": ["Enter work for one process at a time. Save before entering another process.", "Registre un proceso a la vez. Guarde antes de ingresar otro proceso."],
   "时长*": ["Hours *", "Horas *"],
   "小时": [" h", " h"],
+  "小时|summary": [" hours", " horas"],
   "完成情况": ["Status", "Estado"],
   "完成": ["Complete", "Completado"],
   "未完成": ["Incomplete", "Pendiente"],
