@@ -44,8 +44,8 @@ jobs:
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
-      - name: Node regressions (24 files, parallel)
-        # The 23 files are independent: none shares state, a port or a
+      - name: Node regressions (25 files, parallel)
+        # The 25 files are independent: none shares state, a port or a
         # fixed path (the only writer, static-cache, works in its own
         # mkdtemp fixture), so they run four at a time. xargs exits
         # non-zero if any file fails, so coverage is unchanged. Entries
@@ -70,6 +70,7 @@ jobs:
             'node tests/session-audit.test.mjs' \
             'node tests/install-recovery.test.mjs' \
             'node tests/arrangements-notices.test.mjs' \
+            'node tests/publication-document.test.mjs' \
             'node tests/plan-export.test.mjs' \
             'node tests/plan-recycle-ui.test.mjs' \
             'node tests/report-pagination-config.test.mjs' \
@@ -155,6 +156,8 @@ jobs:
             fi
           done
 
+      - name: Verify titled single-body publication documents and safe independent drafts
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/publication-document-test.sql
       - name: Verify database query performance indexes and RLS behavior
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/query-performance-test.sql
 

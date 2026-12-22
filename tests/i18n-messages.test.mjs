@@ -160,6 +160,7 @@ const INDIRECT_KEYS = [
   "安排通知草稿", "授予他人的额外授权",
   // Password / owner-email field titles fed through uiText(title)
   "原密码", "新密码", "确认新密码", "原邮箱", "新邮箱", "确认新邮箱",
+  "工作安排标题", "通知标题", // passed through a shared editor titleLabel
   // Historical cancellation_reason values stored by older migrations,
   // rendered through uiText(application.cancellation_reason)
   "报表已由管理人员删除或调整，原申请已取消",

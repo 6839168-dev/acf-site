@@ -83,7 +83,7 @@ assert.equal(excelDate("12/01/2026"), null);
 assert.equal(excelDate(""), null);
 const styles = report.get("xl/styles.xml");
 assert.match(styles, /<numFmts count="1"><numFmt numFmtId="164" formatCode="mm\/dd\/yyyy"\/><\/numFmts>/);
-assert.match(styles, /<cellXfs count="8">/);
+assert.match(styles, /<cellXfs count="13">/); // Original 0–7 indexes are unchanged; five borderless document styles follow.
 const cellXfs = [...styles.matchAll(/<xf [^>]*?(?:\/>|>)/g)].map(match => match[0]);
 // cellStyleXfs contributes the first xf; style index 7 is the ninth overall.
 assert.match(cellXfs[8], /numFmtId="164"/);
