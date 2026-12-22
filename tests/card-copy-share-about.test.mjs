@@ -87,7 +87,7 @@ assert.deepEqual(copied,["card text","card text"]);
 
 // A first iPhone copy can succeed through execCommand while activation is
 // still live; it must not wait for an async clipboard permission rejection.
-const priorDocument=globalThis.document;
+const priorCopyDocument=globalThis.document;
 const priorWrite=navigator.clipboard.writeText;
 let field=null,insideGesture=false,legacyCopies=[],apiCalls=0;
 globalThis.document={
@@ -112,8 +112,8 @@ await wait(10);
 assert.deepEqual(legacyCopies,["first-copy"],"first hold copied synchronously");
 assert.equal(apiCalls,0,"no async clipboard call after a successful synchronous copy");
 navigator.clipboard.writeText=priorWrite;
-if(priorDocument===undefined)delete globalThis.document;
-else globalThis.document=priorDocument;
+if(priorCopyDocument===undefined)delete globalThis.document;
+else globalThis.document=priorCopyDocument;
 
 // Every card family wires the shared copy with a header text builder.
 for (const needle of ["planCopyText(me.display_name,v.period_start",
