@@ -1,5 +1,6 @@
 import { usDate } from "./dates.js";
 import {shiftLabel} from "./shifts.js";
+import {createAreaLabel} from "./app-helpers.js";
 import {uiText} from "./i18n.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -426,6 +427,8 @@ export function compareEmployees(nameA, idA, nameB, idB, locale) {
 export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   const dailyTitle = titles?.daily?.filter(Boolean).join("\n") ||
     "机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento";
+  const localText=value=>uiText(value,undefined,locale);
+  const localArea=createAreaLabel(localText);
   const mode = from === to ? "day" : "range",
     period = from === to ? from : from + "_" + to;
   const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
@@ -517,11 +520,11 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             excelDate(r.date) ?? usDate(r.date),
             r.person,
             shiftLabel(r.shift,locale),
-            r.area,
+            localArea(r.area),
             r.line,
             r.job,
             r.continuation ? "" : hours(r),
-            r.status,
+            localText(r.status),
             r.notes,
           ],
           [7, 4, 1, 1, 1, 4, 1, 1, 4],
@@ -584,8 +587,8 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
     }
     if (page.length) pages.push(page);
     const formatted = usDate(date),
-      weekday =
-        " · 周" + "日一二三四五六"[new Date(date + "T12:00:00").getDay()];
+      weekday = " · " + new Intl.DateTimeFormat(locale,{weekday:"short",timeZone:"UTC"})
+        .format(new Date(date+"T12:00:00Z"));
     makeSheet(
       date,
       [7, 12, 9, 13, 10, 57, 11, 12, 14],
@@ -639,14 +642,14 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
           for (const { r, h } of pages[p]) {
             row(
               [
-                r.continuation ? seq + "（续）" : ++seq,
+                r.continuation ? seq + uiText("（续）",undefined,locale) : ++seq,
                 r.person,
                 shiftLabel(r.shift,locale),
-                r.area,
+                localArea(r.area),
                 r.line,
                 r.job,
                 r.continuation ? "" : hours(r),
-                r.status,
+                localText(r.status),
                 r.notes,
               ],
               [1, 6, 1, 1, 1, 4, 1, 1, 4],
@@ -721,7 +724,7 @@ export function planXlsx(records, {title, orientation = "landscape", bindingTop 
         seq += 1;
         splitPrintText(content, contentWidth, lineLimit).forEach((chunk, i) => {
           entries.push({
-            seq: i ? seq + "（续）" : seq,
+            seq: i ? seq + uiText("（续）",undefined,locale) : seq,
             name: i ? "" : person.person,
             content: chunk,
             height: rowHeight(i ? "" : person.person, chunk),
