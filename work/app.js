@@ -1238,7 +1238,7 @@ function reportText(list, name) {
   const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
     mixed = shifts.length > 1;
   return [
-    [name, shifts.map(shiftLabel).join("、")].filter(Boolean).join("，"),
+    [name, shifts.map(value=>shiftLabel(value)).join("、")].filter(Boolean).join("，"),
     fmtDate(list[0].work_date) +
       "，共" +
       list.length +
@@ -1306,7 +1306,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
       const employee = node("strong", name);
       employee.className = "employeeName";
       person.append(employee);
-      if (shifts.length) person.append(document.createTextNode("，" + shifts.map(shiftLabel).join(", ")));
+      if (shifts.length) person.append(document.createTextNode("，" + shifts.map(value=>shiftLabel(value)).join(", ")));
       card.append(person);
     }
     group.forEach((r, i) =>
