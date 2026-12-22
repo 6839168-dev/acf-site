@@ -559,6 +559,9 @@ function personalSettingsSnapshot() {
   ]);
 }
 let savedPersonalSettings = null;
+let settingsSaving=false;
+function settingsCurrent(owner,permission=()=>true){return me?.id===owner&&me.active&&permission();}
+function settingsSubmit(fn){return safe(async e=>{if(settingsSaving||!me?.active)return;settingsSaving=true;try{await fn(e,me.id);}finally{settingsSaving=false;}});}
 $("preferencesTab").onclick = () => {
   for (const section of $("preferences").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
@@ -577,11 +580,11 @@ $("copyWords").onclick = () => {
   $("customWords").value = settings.quick_words.join("\n");
   wordMode();
 };
-$("prefForm").onsubmit = safe(async (e) => {
+$("prefForm").onsubmit = settingsSubmit(async (e,owner) => {
   e.preventDefault();
   try {
     const submittedSettings = personalSettingsSnapshot();
-    prefs = check(
+    const saved = check(
       await db
         .from("user_preferences")
         .upsert({
@@ -596,6 +599,8 @@ $("prefForm").onsubmit = safe(async (e) => {
         .select()
         .single(),
     );
+    if(!settingsCurrent(owner))return;
+    prefs=saved;
     renderOptions();
     applyPersonalNavigation();
     savedPersonalSettings = submittedSettings;
@@ -604,12 +609,15 @@ $("prefForm").onsubmit = safe(async (e) => {
     msg(translateError(e.message));
   }
 });
-$("systemForm").onsubmit = safe(async (e) => {
+$("systemForm").onsubmit = settingsSubmit(async (e,owner) => {
   e.preventDefault();
   try {
-    settings = check(
+    if(!settingsCurrent(owner,()=>teamPermission("can_set_deadline")))return;
+    const saved = check(
       await db.rpc("set_factory_deadline",{days:Number($("deadline").value)||null}).single(),
     );
+    if(!settingsCurrent(owner))return;
+    settings=saved;
     renderOptions();
     syncEntryDate();
     msg(uiText("系统设置已保存"));
@@ -649,16 +657,21 @@ function systemConfigDirty() {
   const values=systemConfigValues();
   return configFields.some(([,key])=>values[key]!==settings[key]);
 }
-$("systemConfigForm").onsubmit=safe(async(e)=>{
+$("systemConfigForm").onsubmit=settingsSubmit(async(e,owner)=>{
   e.preventDefault();
   try {
+    if(!settingsCurrent(owner,()=>me.is_admin))return;
     const values=systemConfigValues();
     // Changing the factory time zone re-bases every civil-date rule.
     if(values.factory_timezone!==settings.factory_timezone
       && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("修改时区"),variant:"danger"}))return;
-    settings=check(await db.rpc("save_system_configuration",{config:values}).single());
+    if(!settingsCurrent(owner,()=>me.is_admin)||$("admin").hidden)return;
+    const saved=check(await db.rpc("save_system_configuration",{config:values}).single());
+    if(!settingsCurrent(owner))return;
+    const unchanged=JSON.stringify(systemConfigValues())===JSON.stringify(values);
+    settings=saved;
     applyDisplayConfig(settings,language);
-    syncSystemConfigForm();
+    if(unchanged)syncSystemConfigForm();
     syncEntryDate();
     msg(uiText("系统设置已保存"));
   } catch (error) {
@@ -725,7 +738,7 @@ let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
   const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#arrangementsTab,#noticesTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
-  if(ownerEmailBusy){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(ownerEmailBusy||settingsSaving){event.preventDefault();event.stopImmediatePropagation();return;}
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   const dirtyPublication=publicationDirty()
     &&!Object.values(publicationKinds).some(c=>target.id===c.tab&&!$(c.section).hidden);
@@ -1587,7 +1600,8 @@ async function runPlanExport(isTeam, share) {
   }
 }
 function renderCatalog() {
-  const panel=$("catalogPanel");
+  const panel=$("catalogPanel"),owner=me.id;
+  const current=()=>settingsCurrent(owner,()=>teamPermission("can_edit_catalog"))&&!$("admin").hidden;
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
   panel.replaceChildren();
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
@@ -1600,16 +1614,22 @@ function renderCatalog() {
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
     async function save(){
-      settings=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
+      if(!current()||!group.isConnected)return;
+      const saved=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
         choices:active,inactive:disabled}).single());
+      if(!current())return;
+      settings=saved;
       renderOptions();renderCatalog();
 
     }
     function controls(label,change,variant="secondary") {
       return action(label,async()=>{
+        if(settingsSaving||!current()||!group.isConnected)return;
+        settingsSaving=true;
         try {
           if(await change()!==false) await save();
-        } catch(e) {renderCatalog(); throw e;}
+        } catch(e) {if(current())renderCatalog(); throw e;}
+        finally{settingsSaving=false;}
       },variant);
     }
     for(const [enabled,values] of [[true,active],[false,disabled]]){
@@ -1633,6 +1653,9 @@ function renderCatalog() {
           }),step,label,other<0 || other>=values.length));
         }
         if (!enabled) buttons.append(action(uiText("检查并删除"), async()=>{
+          if(settingsSaving||!current()||!group.isConnected)return;
+          settingsSaving=true;
+          try{
           const args={kind:key,label:value};
           const count=check(await db.rpc("catalog_references",args));
           if (!count.text_only && Object.values(count).some(n=>n>0)) {
@@ -1641,8 +1664,10 @@ function renderCatalog() {
             return;
           }
           if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("移除"),variant:"danger"})) return;
+          if(!current()||!group.isConnected)return;
           check(await db.rpc("remove_inactive_catalog_value",args));
-          await loadAdmin();
+          }finally{settingsSaving=false;}
+          if(current())await loadAdmin();
         }, "danger"));
         buttons.append(controls(enabled?uiText("停用"):uiText("启用"),()=>{
           values.splice(index,1);(enabled?disabled:active).push(value);
@@ -1804,13 +1829,16 @@ async function loadAdmin(forceEmployees=false){
   if(employeeManagement.open)await loadEmployeesOnDemand(forceEmployees);
 }
 async function loadAdminContent() {
+  const owner=me.id;
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
   $("employeeManagement").hidden=false;
   $("backupPanel").hidden=!systemOwner;
 
-  settings=check(await db.from("system_settings").select("*").eq("id",1).single());
+  const latest=check(await db.from("system_settings").select("*").eq("id",1).single());
+  if(!settingsCurrent(owner)||$("admin").hidden||settingsSaving)return;
+  settings=latest;
   $("deadline").value=settings.submission_deadline_days ?? "";
   $("systemForm").closest("details").hidden=!(teamPermission("can_set_deadline")||me.is_admin);
   $("systemForm").hidden=!teamPermission("can_set_deadline");
@@ -1918,7 +1946,8 @@ $("newEmployee").onsubmit = safe(async () => {
   } finally {button.disabled=false;}
 });
 $("changePassword").onclick = safe(async () => {
-  if(ownerEmailBusy)return;
+  if(ownerEmailBusy||!me?.active)return;
+  const owner=me.id;
   clearOwnerEmailForm();$("ownerEmailPanel").open=false;
   const form=node("form");
   const fields=[];
@@ -1950,6 +1979,7 @@ $("changePassword").onclick = safe(async () => {
     let signedIn=false;
     try{
       const user=check(await db.auth.getUser()).user;
+      if(!settingsCurrent(owner)||user?.id!==owner)return;
       const result=await verifier.auth.signInWithPassword({email:user.email,password:oldPassword});
       if(result.error){
         error.textContent=uiText(result.error.code==="invalid_credentials"?"原密码不正确":"暂时无法验证原密码，请稍后重试");
@@ -1957,6 +1987,7 @@ $("changePassword").onclick = safe(async () => {
       }
       signedIn=true;
       if(result.data.user?.id!==user.id)throw Error(uiText("暂时无法验证原密码，请稍后重试"));
+      if(!settingsCurrent(owner))return;
       check(await verifier.auth.updateUser({password}));
       dialog.close();msg(uiText("密码已修改"));
     // translateError always yields localized text (weak-password, network
@@ -2012,7 +2043,8 @@ ownerEmailPanel.addEventListener("toggle",()=>{
  }else if(!ownerEmailBusy)clearOwnerEmailForm();
 });
 ownerEmailForm.onsubmit=async event=>{
- event.preventDefault();if(ownerEmailBusy||!systemOwner)return;
+ event.preventDefault();if(ownerEmailBusy||!systemOwner||!me?.active)return;
+ const owner=me.id;
  ownerEmailError.textContent="";
  const body=Object.fromEntries(ownerEmailFields.map(f=>[f.name,f.value]));
  for(const key of ["oldEmail","newEmail","confirmEmail"])body[key]=body[key].trim().toLowerCase();
@@ -2026,6 +2058,7 @@ ownerEmailForm.onsubmit=async event=>{
  const controls=[...ownerEmailForm.querySelectorAll("input,button")];controls.forEach(f=>f.disabled=true);
  try{
   if(!await askConfirm(uiText("确认更换邮箱及密码？所有设备需要重新登录。"),{confirmLabel:uiText("确认更换")}))return;
+  if(!settingsCurrent(owner,()=>systemOwner))return;
   const result=await invokeAccountFunction("change-owner-email",body);
   if(result?.ok!==true)throw Error("更换结果暂不明确，请联系维护人员");
   clearOwnerEmailForm();
@@ -3344,7 +3377,10 @@ const management = createReportManagement({
   },
   planRangeLabel,
   async reauthenticate(password, challenge, confirmation) {
-    const email = check(await db.auth.getUser()).user.email;
+    const owner=me?.id;
+    const user=check(await db.auth.getUser()).user;
+    if(!settingsCurrent(owner,()=>systemOwner)||user?.id!==owner)throw Error(uiText("登录账号已变化"));
+    const email=user.email;
     const verifier = createClient(projectUrl, publishableKey, {
       global: requestOptions,
       auth: {
@@ -3354,8 +3390,9 @@ const management = createReportManagement({
         detectSessionInUrl: false,
       },
     });
-    check(await verifier.auth.signInWithPassword({ email, password }));
+    const verified=check(await verifier.auth.signInWithPassword({ email, password }));
     try {
+      if(!settingsCurrent(owner,()=>systemOwner)||verified.user?.id!==owner)throw Error(uiText("登录账号已变化"));
       check(
         await verifier.rpc("reset_report_system", {
           challenge_id: challenge,
@@ -3380,7 +3417,9 @@ $("catalogCleanup").onclick=safe(async()=>{
   }
   $("cleanupForm").hidden=false;
 });
-$("cleanupForm").onsubmit=safe(async()=>{
+$("cleanupForm").onsubmit=settingsSubmit(async(e,owner)=>{
+  const current=()=>settingsCurrent(owner,()=>teamPermission("can_clean_test_data"))&&!$("admin").hidden;
+  if(!current())return;
   const select=$("cleanupEmployee");
   const args={employee:select.value,day:$("cleanupDay").value,field:$("cleanupKind").value,label:$("cleanupValue").value.trim()};
   const p=check(await db.rpc("preview_catalog_cleanup",args));
@@ -3389,7 +3428,7 @@ $("cleanupForm").onsubmit=safe(async()=>{
     (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
   if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
   const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
-  if(confirmation!==uiText("确认清理")) return;
+  if(confirmation!==uiText("确认清理")||!current()) return;
   check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
   location.reload();
 });
