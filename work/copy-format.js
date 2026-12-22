@@ -15,7 +15,7 @@ export function reportText(list,name,locale=language){
   const heading=[name,shifts.map(value=>shiftLabel(value,locale)).join(separator)]
     .filter(Boolean).join(separator);
   const summary=usDate(list[0].work_date)+separator+t("共")+list.length
-    +t("项，共")+sumHours(list)+t("小时","summary");
+    +t("项，共")+sumHours(list)+uiText("小时","summary",locale);
   const entries=list.flatMap((row,index)=>{
     const meta=[t(row.status),fmtHours(row.hours)+t("小时"),
       mixed?shiftLabel(row.shift,locale):"",areaLabel(row.area),row.line]
