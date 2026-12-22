@@ -51,3 +51,35 @@ if ! node tests/owner-email-auth.test.mjs; then
   tail -60 /tmp/acf-owner-edge.log
   exit 1
 fi
+
+# Exercise the exact maintenance script against the populated disposable Auth
+# fixture, after all destructive/restore tests. A missing confirmation must
+# fail. This is never run against a linked/hosted project.
+if psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f scripts/final-test-data-cleanup.sql >/tmp/acf-unconfirmed-cleanup.log 2>&1; then
+  echo "Unconfirmed cleanup unexpectedly succeeded" >&2; exit 1
+fi
+grep -q 'Explicit ACF test-only maintenance confirmation' /tmp/acf-unconfirmed-cleanup.log
+snapshot="$(psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -qAt -v ON_ERROR_STOP=1 -f scripts/test-data-cleanup-preflight.sql)"
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v snapshot="$snapshot" <<'SQL'
+begin;
+select set_config('acf.cleanup.confirm','ACF_TEST_DATA_ONLY',true);
+select set_config('acf.cleanup.snapshot',:'snapshot',true);
+\i scripts/final-test-data-cleanup.sql
+commit;
+SQL
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+const origin="http://127.0.0.1:54321",key=process.env.ACF_TEST_ANON_KEY;
+const result=await fetch(origin+"/auth/v1/token?grant_type=password",{
+  method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},
+  body:JSON.stringify({email:"acf-owner-changed@example.invalid",password:"AcfLocalTest-New-2026!"})
+});
+assert.ok(result.ok,"Owner login after cleanup failed: "+result.status);
+const data=await result.json();
+assert.equal(data.user.id,process.env.ACF_TEST_OWNER_ID);
+const owner=await fetch(origin+"/rest/v1/rpc/is_system_owner",{
+  method:"POST",headers:{apikey:key,Authorization:"Bearer "+data.access_token,"Content-Type":"application/json"},body:"{}"
+});
+assert.ok(owner.ok&&await owner.json()===true,"Owner role lost after cleanup");
+console.log("Test data cleanup preserved the owner login and role");
+JS

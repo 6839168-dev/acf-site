@@ -5,7 +5,7 @@
 -- privileges absent in the source. Rebuild the three Supabase API roles'
 -- grants from the verified source, without touching extension objects or
 -- ownership, roles outside anon/authenticated/service_role, RLS, or the
--- platform's default privilege policy. service_role must also be replayed:
+-- platform's other-role defaults. service_role must also be replayed:
 -- a hosted-only or authenticated-only application RPC may explicitly withhold it.
 set search_path = pg_catalog;
 with relations as (
@@ -46,5 +46,22 @@ with relations as (
   cross join lateral aclexplode(a.attacl) g
   where a.attnum>0 and not a.attisdropped
     and g.grantee in ('anon'::regrole,'authenticated'::regrole,'service_role'::regrole)
+  union all
+  -- Replay postgres-owned public defaults too. pg_dump may emit grants but
+  -- not revoke pre-existing platform defaults. Do not touch supabase_admin
+  -- or global defaults (including PostgreSQL's built-in PUBLIC EXECUTE).
+  select 3,kind,
+    format('ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL PRIVILEGES ON %s FROM anon, authenticated, service_role;',kind)
+  from (values ('TABLES'),('SEQUENCES'),('FUNCTIONS')) v(kind)
+  union all
+  select 4,case d.defaclobjtype when 'r' then 'TABLES' when 'S' then 'SEQUENCES' when 'f' then 'FUNCTIONS' end,
+    format('ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT %s ON %s TO %I%s;',
+      string_agg(a.privilege_type,', ' order by a.privilege_type),
+      case d.defaclobjtype when 'r' then 'TABLES' when 'S' then 'SEQUENCES' when 'f' then 'FUNCTIONS' end,
+      pg_get_userbyid(a.grantee),case when a.is_grantable then ' WITH GRANT OPTION' else '' end)
+  from pg_default_acl d cross join lateral aclexplode(d.defaclacl) a
+  where d.defaclrole='postgres'::regrole and d.defaclnamespace='public'::regnamespace
+    and d.defaclobjtype in ('r','S','f') and a.grantee in ('anon'::regrole,'authenticated'::regrole,'service_role'::regrole)
+  group by d.defaclobjtype,a.grantee,a.is_grantable
 )
 select statement from statements order by phase,object_name collate "C",statement collate "C";
