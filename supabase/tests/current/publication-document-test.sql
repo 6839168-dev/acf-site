@@ -17,7 +17,7 @@ grant select on pub_doc_actor to authenticated;
 set local role authenticated;
 do $test$
 declare a pub_doc_actor; payload jsonb; first uuid; second uuid; retried uuid; nonce uuid:=gen_random_uuid();
-  notice uuid; token uuid; published uuid;
+  notice uuid; token uuid; published uuid; legacy uuid;
 begin
  select * into strict a from pub_doc_actor;
  perform set_config('request.jwt.claim.sub',a.leader::text,true);
@@ -32,13 +32,14 @@ begin
    or (select jsonb_array_length(items) from public.my_publication_drafts('arrangement') where id=first)<>1
  then raise exception 'title or single body not saved';end if;
  -- Cached old clients may still save untitled multi-item arrangements during rollout.
- if (select title from public.my_publication_drafts('arrangement')
-     where id=public.save_publication_draft('arrangement',payload-'title',array[a.employee],gen_random_uuid()))
-   is not null then raise exception 'legacy untitled arrangement not accepted';end if;
- if (select jsonb_array_length(items) from public.my_publication_drafts('arrangement')
-     where id=public.save_publication_draft('arrangement',
-      jsonb_set(payload-'title','{items}','[{"content":"a"},{"content":"b"}]'::jsonb),
-      array[a.employee],gen_random_uuid()))<>2
+ legacy:=public.save_publication_draft('arrangement',payload-'title',array[a.employee],gen_random_uuid());
+ if not exists(select 1 from public.my_publication_drafts('arrangement')
+  where id=legacy and title is null) then raise exception 'legacy untitled arrangement not accepted';end if;
+ legacy:=public.save_publication_draft('arrangement',
+  jsonb_set(payload-'title','{items}','[{"content":"a"},{"content":"b"}]'::jsonb),
+  array[a.employee],gen_random_uuid());
+ if not exists(select 1 from public.my_publication_drafts('arrangement')
+  where id=legacy and jsonb_array_length(items)=2)
  then raise exception 'legacy multi-item arrangement lost';end if;
  begin
   perform public.save_publication_draft('arrangement',
