@@ -5,7 +5,7 @@ const publications=await readFile(new URL("../work/publications.js",import.meta.
 const app = publications+"\n"+await readFile(new URL("../work/app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../cloud-work.html", import.meta.url), "utf8");
 const messages = await readFile(new URL("../work/messages.js", import.meta.url), "utf8");
-const sql = await readFile(new URL("../supabase/design/arrangements-notices.sql", import.meta.url), "utf8");
+const sql = await readFile(new URL("../supabase/archive/design/arrangements-notices.sql", import.meta.url), "utf8");
 const workflow = await readFile(new URL("../.github/workflows/report-regression.yml", import.meta.url), "utf8");
 const migration = await readFile(new URL("../supabase/migrations/20261217040000_owner_and_publications.sql", import.meta.url), "utf8");
 const kindFix = await readFile(new URL("../supabase/migrations/20261218070000_fix_publication_kind_filter.sql", import.meta.url), "utf8");
@@ -66,7 +66,7 @@ for (const statement of sql.replace(/\s+/g, " ").split(";")) {
 assert.ok(migration.includes(sql.trim()),
   "migration must embed arrangements-notices.sql verbatim");
 assert.ok(workflow.includes("20261217040000_owner_and_publications.sql") &&
-  workflow.includes("-f supabase/design/arrangements-notices-test.sql"),
+  workflow.includes("-f supabase/tests/current/arrangements-notices-test.sql"),
   "workflow must run the arrangement/notice SQL regression");
 assert.ok(workflow.includes("node tests/arrangements-notices.test.mjs"),
   "workflow must run the arrangement/notice static test");
