@@ -64,8 +64,10 @@ const longBody="检修记录与安全注意事项。".repeat(1100);
 const long=await unzip(publicationXlsx({...docs[0],body:longBody}));
 const longSheet=long.get("xl/worksheets/sheet1.xml");
 assert.match(longSheet,/<rowBreaks count="[1-9]/,"long body must paginate");
-assert.ok((longSheet.match(/检修记录与安全注意事项/g)||[]).length>=1100,
- "body must not be cut off");
+// A split may divide a phrase across cells. Rejoin every body cell and
+// compare the complete original, instead of counting contiguous phrases.
+const longBodyCells=[...longSheet.matchAll(/<c r="A\\d+" s="15" t="inlineStr"><is><t xml:space="preserve">([\\s\\S]*?)<\\/t><\\/is><\\/c>/g)].map(m=>m[1]).join("");
+assert.equal(longBodyCells,longBody,"body must not be cut off across printed pages");
 assert.throws(()=>publicationXlsx({kind:"work",title:"bad",body:"text"}),/无效的文件类型/);
 const [ui,app,migration,styles]=await Promise.all([
  read("work/publications.js"),read("work/app.js"),
