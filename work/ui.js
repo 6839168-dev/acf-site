@@ -778,7 +778,9 @@ export function bindCopy(card,getText,{onSuccess,onError,holdMs=550,ariaLabel}={
     if(blocked(event))return;
     event.preventDefault();
     if(handled)return;
-    if(pressedAt!==null&&(moved||Date.now()-pressedAt<holdMs))return;
+    // iOS may emit contextmenu before the hold timer's nominal threshold.
+    // The event itself is a trusted long-press (or desktop right click).
+    if(pressedAt!==null&&moved)return;
     pressedAt=null;handled=true;void run();
   });
   card.addEventListener("keydown",event=>{
