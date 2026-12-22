@@ -48,13 +48,15 @@ assert.doesNotMatch(planXml,/1（续）/);
 // but raw JSON field names and their stored values must be preserved.
 const employeeData={format:"openaa-employee-backup-v2",exported_at:"2026-12-22",
   employee:{id:"u1",display_name:"Empleado A"},
-  report_requests:[],report_versions:[{job:"中文工作记录",hours:2}]};
+  report_requests:[],publication_drafts:[],report_versions:[{job:"中文工作记录",hours:2}]};
 const employeeEs=employeeViewXlsx(employeeData,"es");
 const employeeXml=Buffer.from(await employeeEs.arrayBuffer()).toString("utf8");
 assert.match(employeeEs.name,/^Datos del empleado-u1\.xlsx$/);
 assert.match(employeeXml,/Detalles exportación/);
 assert.match(employeeXml,/Nombre del empleado/);
 assert.match(employeeXml,/Solic. informes/);
+assert.match(employeeXml,/Borradores de asignaciones-avis/,"sheet name is safe and limited to 31 chars");
+assert.doesNotMatch(employeeXml,/<sheet name="Borradores de asignaciones\/avisos"/);
 assert.match(employeeXml,/中文工作记录/);
 const employeeZh=employeeViewXlsx(employeeData,"zh-CN");
 assert.equal(employeeZh.name,"员工资料-u1.xlsx");
