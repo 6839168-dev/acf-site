@@ -379,6 +379,9 @@ export function employeeViewXlsx(data,locale=language) {
  if(!data || !/^openaa-employee-backup-v\d+$/.test(data.format||"") || !data.employee?.id)
    throw Error(uiText("员工资料格式无效"));
  const sheets=[],makeSheet=sheetMaker(sheets);
+ // Excel worksheet names cannot contain / or other reserved characters and
+ // must be at most 31 characters after localization.
+ const sheetTitle=value=>String(value).replace(/[\\/:*?\[\]]/g,"-").slice(0,31);
  const setup={orientation:"landscape",freeze:true,printTitles:true,
    margins:{left:0.3,right:0.3,top:0.5,bottom:0.5}};
  const groups=[
@@ -402,7 +405,7 @@ export function employeeViewXlsx(data,locale=language) {
  for(const [key,label] of groups) {
   if(!Object.hasOwn(data,key))continue;
   const value=data[key],items=Array.isArray(value)?value:[value];
-  makeSheet(label,[14,34,100],setup,row=>{
+  makeSheet(sheetTitle(label),[14,34,100],setup,row=>{
    row(columns,2,38);
    if(!items.length){row(["",uiText("记录数量",undefined,locale),"0"],1,30);return;}
    for(let i=0;i<items.length;i++){
