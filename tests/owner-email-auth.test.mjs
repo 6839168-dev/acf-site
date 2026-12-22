@@ -38,6 +38,9 @@ const ownerLookup="/rest/v1/rpc/acf_owner_auth_address";
 const lookupBody={login_name:oldEmail};
 const allowedLookup=await request(ownerLookup,service,service,lookupBody);
 assert.ok(allowedLookup.ok&&allowedLookup.data===oldEmail,"Service-only owner lookup failed: "+allowedLookup.status);
+const deniedService=await request("/rest/v1/rpc/system_display_config",service,service,{});
+assert.equal(deniedService.status,403,"Service role must not inherit arbitrary app RPC grants");
+assert.equal(deniedService.data?.code,"42501","Service-role RPC must reject with insufficient privilege");
 async function assertOwnerLookupDenied(actor,expectedStatus){
  const denied=await request(ownerLookup,anon,actor,lookupBody);
  assert.equal(denied.status,expectedStatus,"Owner lookup must reject this database role");
