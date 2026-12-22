@@ -1,6 +1,7 @@
 import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
+import {publicationXlsx} from "./export.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
 import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
@@ -138,8 +139,7 @@ function publicationExportText(kind,row,recipientNames=null){
  return lines.join("\n");
 }
 // A single borderless XLSX document is shared by Download and Share.
-async function publicationFile(kind,row,recipientNames=null){
- const {publicationXlsx}=await import("./export.js");
+function publicationFile(kind,row,recipientNames=null){
  return publicationXlsx({
   kind,
   title:row.title||publicationKinds[kind].title(),
@@ -153,8 +153,8 @@ async function publicationFile(kind,row,recipientNames=null){
 }
 function publicationDownloadShare(kind,row,recipientNames=null){
  return createDownloadShareActions({downloadLabel:uiText("下载"),shareLabel:uiText("分享"),
-  onDownload:async()=>downloadFile(await publicationFile(kind,row,recipientNames)),
-  onShare:async()=>shareFile(await publicationFile(kind,row,recipientNames),
+  onDownload:()=>downloadFile(publicationFile(kind,row,recipientNames)),
+  onShare:()=>shareFile(publicationFile(kind,row,recipientNames),
    ()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe}).root;
 }
 async function refreshPublicationAndPending(kind){
