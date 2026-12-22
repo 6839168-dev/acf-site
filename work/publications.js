@@ -10,7 +10,7 @@ export function createPublications({db,$,safe,action,check,msg,today,factoryTime
 // is an explicit action and closing a dialog never marks anything read.
 const publicationKinds={
  arrangement:{tab:"arrangementsTab",section:"arrangements",capability:"can_publish_arrangements",
-  title:()=>uiText("工作安排"),itemLabel:()=>uiText("安排内容"),
+  title:()=>uiText("工作安排"),itemLabel:()=>uiText("工作内容"),
   updated:()=>uiText("请注意：本工作安排已更新，请以以下内容为准。")},
  notice:{tab:"noticesTab",section:"notices",capability:"can_publish_notices",
   title:()=>uiText("通知公告"),itemLabel:()=>uiText("通知正文"),

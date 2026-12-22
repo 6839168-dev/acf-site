@@ -780,7 +780,6 @@ export const messages = {
   "下载计划 Excel": ["Download plan Excel", "Descargar Excel del plan"],
   "分享计划 Excel": ["Share plan Excel", "Compartir Excel del plan"],
   "暂无正式计划": ["No submitted plans", "No hay planes enviados"],
-  "安排内容": ["Arrangement content", "Contenido de la asignación"],
   "请注意：本工作安排已更新，请以以下内容为准。": ["Please note: this work arrangement has been updated. Follow the content below.", "Atención: esta asignación de trabajo se actualizó. Siga el contenido siguiente."],
   "通知正文": ["Notice body", "Texto del aviso"],
   "请注意：本通知已更新，请以以下内容为准。": ["Please note: this notice has been updated. Follow the content below.", "Atención: este aviso se actualizó. Siga el contenido siguiente."],
