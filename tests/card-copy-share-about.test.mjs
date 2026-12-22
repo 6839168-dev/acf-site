@@ -88,7 +88,7 @@ assert.doesNotMatch(app, /createExportActions|navigator\.share|URL\.createObject
 assert.deepEqual(messages["下载"], ["Download", "Descargar"]);
 assert.deepEqual(messages["分享"], ["Share", "Compartir"]);
 assert.doesNotMatch(app, /阅读情况：已读 /); // External copy and Excel never include employee read statistics.
-assert.match(app, /接收范围：/);
+assert.match(app, /接收对象：/);
 
 // About card: actual DOM output for each supported locale, closed by default
 // in the existing Personal Settings fold group.
