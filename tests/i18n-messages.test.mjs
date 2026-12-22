@@ -196,6 +196,8 @@ for (const [file, source] of sources) {
 // operator-facing raise from an old migration.
 const BACKEND_WHITELIST = new Set([
   "Review existing employee mailboxes before enabling owner-only recovery",
+  // Deployment-only assertion, never returned from an application RPC.
+  "Automatic recycle cleanup must remain disabled",
 ]);
 const backendKeys = new Set();
 for (const name of await readdir(new URL("../supabase/functions/", import.meta.url),
