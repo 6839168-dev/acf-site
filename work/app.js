@@ -11,10 +11,12 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
+import {normalizeShift,shiftLabel} from "./shifts.js";
+import {employeePickerLabel} from "./employee-labels.js";
 import { createReportManagement } from "./management.js";
 import { projectUrl, publishableKey } from "./config.js";
 import {createSoftwareAbout} from "./about.js";
@@ -129,6 +131,7 @@ async function loadSettings() {
   ]);
   settings=check(systemResult);
   prefs=check(preferencesResult)||{default_shift:"日班",quick_words:null};
+  prefs.default_shift=normalizeShift(prefs.default_shift);
   applyDisplayConfig(settings,language);
   renderOptions();
 }
@@ -530,7 +533,7 @@ teamPlanTab.onclick=safe(async()=>{
  if(me?.id!==owner)return;
  teamPlanNames=new Map(people.map(p=>[p.id,p.display_name]));
  const selected=teamPlanEmployee.value;
- teamPlanEmployee.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
+ teamPlanEmployee.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(employeePickerLabel(p),p.id)));
  if(teamPlanNames.has(selected))teamPlanEmployee.value=selected;
  await refreshTeamPlans();
 });
@@ -927,6 +930,7 @@ async function init(expectedUserId) {
   else void initialPage().catch(backgroundError);
   void pending().catch(backgroundError);
 }
+const newEmployeePassword=wrapPasswordInput($("newPassword"));
 attachPasswordToggle($("password"),$("togglePassword"),
   {showLabel:uiText("显示密码"),hideLabel:uiText("隐藏密码"),slash:$("eyeSlash")});
 let loginAttempt = 0, loginBusy = false;
@@ -1110,7 +1114,7 @@ async function loadTeamPage(seq,from,to,employeeNames) {
   ]);
   if(!current())return;
   const filter=$("teamEmployeeFilter");
-  filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
+  filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(employeePickerLabel(p),p.id)));
   filter.value="";
   names=Object.fromEntries(people.map(p=>[p.id,p.display_name]));
   rows=page.reports.flatMap(expandReport);
@@ -1192,7 +1196,7 @@ async function load(employeeNames=null) {
   if(isTeam){
     const filter=$("teamEmployeeFilter");
     const selected=filter.value;
-    filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(p.display_name,p.id)));
+    filter.replaceChildren(new Option(uiText("全部员工"),""),...people.map(p=>new Option(employeePickerLabel(p),p.id)));
     if(selected&&!people.some(p=>p.id===selected)){
       // The filtered employee may have been removed; re-query the now unfiltered range.
       await load(Promise.resolve(people));return;
@@ -1234,7 +1238,7 @@ function reportText(list, name) {
   const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
     mixed = shifts.length > 1;
   return [
-    [name, shifts.join("、")].filter(Boolean).join("，"),
+    [name, shifts.map(value=>shiftLabel(value)).join("、")].filter(Boolean).join("，"),
     fmtDate(list[0].work_date) +
       "，共" +
       list.length +
@@ -1248,7 +1252,7 @@ function reportText(list, name) {
         [
           r.status,
           fmtHours(r.hours) + "小时",
-          mixed ? r.shift : "",
+          mixed ? shiftLabel(r.shift) : "",
           r.area,
           r.line,
         ]
@@ -1302,7 +1306,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
       const employee = node("strong", name);
       employee.className = "employeeName";
       person.append(employee);
-      if (shifts.length) person.append(document.createTextNode("，" + shifts.map(uiText).join(", ")));
+      if (shifts.length) person.append(document.createTextNode("，" + shifts.map(value=>shiftLabel(value)).join(", ")));
       card.append(person);
     }
     group.forEach((r, i) =>
@@ -1331,7 +1335,7 @@ function recordItem(r, i, showTeam, mixed) {
   const meta = document.createElement("span");
   meta.textContent =
     "，" +
-    [fmtHours(r.hours) + uiText("小时"), mixed ? uiText(r.shift) : "", areaLabel(r.area), r.line]
+    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", areaLabel(r.area), r.line]
       .filter(Boolean)
       .join("，");
   head.append(num, status, meta);
@@ -1712,17 +1716,18 @@ function employeePurgeButton(id,name,refresh=()=>loadAdmin(true),current=()=>tru
   },"danger");
 }
 function employeeBackupButton(id) {
-  return createDownloadAction(uiText("下载员工数据备份"),async()=>{
+  return createDownloadAction(uiText("下载员工资料 Excel"),async()=>{
     if(backupBusy||preflightBusy||restoreBusy||!me?.active||!me.is_admin)return;
     const owner=me.id;
     const stillCurrent=()=>me?.id===owner&&me.active&&me.is_admin;
     backupBusy=true;
     try{
-      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工数据备份")}))return;
+      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工资料 Excel")}))return;
       if(!stillCurrent())return;
       const data=check(await db.rpc("employee_removal_backup",{employee:id}));
       if(!stillCurrent())return;
-      downloadFile(jsonBackupFile(data,"employee-"+id+"-backup.json"));
+      const {employeeViewXlsx}=await import("./export.js");
+      downloadFile(employeeViewXlsx(data));
       msg(uiText("备份文件已生成，请妥善保存。"));
     }finally{backupBusy=false;}
   },safe);
@@ -1833,7 +1838,7 @@ async function loadAdminContent() {
   $("scopedEmployees").hidden=me.is_admin;
   $("users").hidden=!me.is_admin;
   for(const section of $("admin").querySelectorAll(":scope > details")) section.hidden=!me.is_admin;
-  $("employeeManagement").hidden=false;
+  $("employeeManagement").hidden=!(me.is_admin||hasAnyCapability(me,reportCapabilities,[...administrationPermissions,"can_retire_accounts"]));
   $("backupPanel").hidden=!systemOwner;
 
   const latest=check(await db.from("system_settings").select("*").eq("id",1).single());
@@ -1934,7 +1939,7 @@ $("newEmployee").onsubmit = safe(async () => {
     account: $("newEmail").value.trim(),
     password: $("newPassword").value,
   });
-  $("newEmployee").reset();
+  $("newEmployee").reset();newEmployeePassword.reset();
   $("createEmployeePanel").open = false;
   msg(uiText("员工账号已创建"));
   try {
@@ -2441,7 +2446,7 @@ function workRequestCopyText(application,name,kind){
  if(application.cancellation_reason)lines.push(uiText("取消原因：")+uiText(application.cancellation_reason));
  lines.push("");
  application.items.forEach((item,i)=>{
-  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),uiText(item.shift),areaLabel(item.area),item.line].filter(Boolean).join("，"),item.job);
+  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),areaLabel(item.area),item.line].filter(Boolean).join("，"),item.job);
   if(item.note)lines.push(uiText("备注：")+item.note);
  });
  return lines.join("\n");
@@ -2751,7 +2756,7 @@ function loadEmployeeNames(activeEmployeesOnly = false) {
   const flight = (async () => {
     const people = [];
     for (let start = 0; ; start += 500) {
-      let query = db.from("profiles").select("id,display_name");
+      let query = db.from("profiles").select("id,display_name,active,retired_at");
       if (activeEmployeesOnly) query = query.eq("active", true).neq("id", owner);
       const page = check(await query.order("display_name").order("id").range(start, start + 499));
       people.push(...page);
@@ -3019,11 +3024,11 @@ async function showRecordActions() {
     key:"approval", title:uiText("报表审批"),
     count:approvalOwner === me.id ? approvalCount : "?",
     handler:() => { showApprovalPanel(); return applications(true); }});
+  if (me.is_admin) recordActionItems.push(
+    {key:"recycleHub",title:uiText("回收站"),handler:()=>openRecycleHub()});
   if (teamPermission("can_assign_tasks")) recordActionItems.push(
     {key:"assign",title:uiText("报表催办"),handler:assignTasks},
     {key:"sent",title:uiText("催办记录"),handler:sentTasks});
-  if (me.is_admin) recordActionItems.push(
-    {key:"recycleHub",title:uiText("回收站"),handler:()=>openRecycleHub()});
   if (teamPermission("can_read_logs")) recordActionItems.push(
     {key:"logs",title:uiText("操作日志"),handler:()=>openManagement("logs")});
   if (teamPermission("can_manage_reports")) recordActionItems.push(
@@ -3031,7 +3036,7 @@ async function showRecordActions() {
     {key:"openPlans",title:uiText("计划管理"),handler:() => openManagement("openPlans")});
   if (recordActionItems.length) {
     managementDropdown = createActionDropdown(recordActionItems, {
-      label:uiText("选择管理功能"),
+      label:uiText(me.is_admin?"选择管理功能（含回收站）":"选择管理功能"),
       formatCount:count => uiText("（") + count + uiText("）"),
       onSelect:safe(key => {
         const item = recordActionItems.find(entry=>entry.key===key);

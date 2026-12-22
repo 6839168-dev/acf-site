@@ -215,7 +215,7 @@ assert.match(app, /container\.append\(reason,createActionRow\(controls\)\)/);
 assert.match(uiCss, /button\[data-variant\]\.clearAction/);
 assert.ok(!app.includes('"neutral"') && !ui.includes('"neutral"') && !cloudHtml.includes('data-variant="neutral"'));
 assert.match(ui, /if\(busy\|\|disabled\)return;busy=true;sync\(\)/);
-assert.match(app, /createDownloadAction\(uiText\("下载员工数据备份"\)/);
+assert.match(app, /createDownloadAction\(uiText\("下载员工资料 Excel"\)/);
 assert.ok(!uiCss.includes("uiActions--compact") && !uiCss.includes("uiRowActions"));
 
 // 2026-12-19 equal-width action rows + dialog footers everywhere.
@@ -397,7 +397,7 @@ assert.match(app,/const rows=await refreshPublications\(kind\);\s*if\(currentUse
  assert.match(save,/attempt=null;\s*if\(!current\(\)\)return;\s*if\(editor.snapshot\(\)===snapshot\)editor.clearItems\(\)/);
 }
 
-assert.match(app,/if\(!canEdit\(\)\)return;\s*const history=check\(await db.rpc\("publication_history",\{publication_id:row.id\}\)\);\s*if\(!canEdit\(\)\)return;/);
+assert.doesNotMatch(app,/db.rpc\("publication_history",\{publication_id:row.id\}\)/); // Detailed history remains in the database audit, not a duplicate card action.
 
 assert.match(app,/if\(state.editorOwner!==owner\)\{state.editor=null;state.editorBox.replaceChildren\(\);state.editorOwner=owner;\}/);
 assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
