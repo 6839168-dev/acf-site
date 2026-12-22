@@ -539,7 +539,7 @@ teamPlanTab.onclick=safe(async()=>{
 });
 
 const {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
- db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,planRecordItem,planItemCount,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
+ db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
 });
 
 function applyPersonalNavigation() {

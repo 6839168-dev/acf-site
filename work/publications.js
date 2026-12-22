@@ -2,10 +2,9 @@ import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
-import {numberedItems} from "./app-helpers.js";
-import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,createItemListEditor,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
+import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
-export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,planRecordItem,planItemCount,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
+export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
 // Stage 04: work arrangements and notices share one publishing module.
 // Recipients only ever see the latest published version; read confirmation
 // is an explicit action and closing a dialog never marks anything read.
@@ -22,18 +21,21 @@ function publicationTime(value){
  return usDateTime(value,factoryTimeZone());
 }
 function publicationSummary(kind,row){
- return kind==="arrangement"?planRangeLabel(row.period_start,row.period_end):(row.title?.trim()||uiText("（无标题通知）"));
+ return kind==="arrangement" ? (row.title?.trim()||uiText("工作安排"))+" · "+planRangeLabel(row.period_start,row.period_end)
+  : (row.title?.trim()||uiText("（无标题通知）"));
 }
 function publicationUpdatedBanner(kind){
  const banner=node("p",publicationKinds[kind].updated());
  banner.className="uiSoftDanger";
  return banner;
 }
+function publicationBody(items){
+ return (items||[]).map(item=>item?.content||"").filter(Boolean).join("\n\n");
+}
 function publicationItems(kind,items){
- const box=node("div");
- if(kind==="notice"){
-  const body=node("p",items[0]?.content||"");body.className="preWrap";box.append(body);
- }else items.forEach((item,i)=>box.append(planRecordItem(item.content,i)));
+ const box=node("div"),body=node("p",publicationBody(items));
+ body.className="preWrap";
+ box.append(body);
  return box;
 }
 function publicationDialog(title,body){
@@ -63,48 +65,35 @@ function recipientPicker(candidates,selected=null,extra=[]){
 // Shared editor for drafts and formal publications of both kinds.
 function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],submitLabel=null,onSubmit=null}={}){
  const form=node("div");form.className="requestForm publicationEditor";
- let start=null,end=null,title=null,days=null;
+ const title=node("input");title.required=true;title.maxLength=200;
+ title.value=initial.title||(kind==="arrangement"?uiText("工作安排"):"");
+ const titleLabel=kind==="arrangement"?"工作安排标题":"通知标题";
+ title.setAttribute("aria-label",uiText(titleLabel));
+ form.append(createField(uiText(titleLabel),title,{span:true}));
+ let start=null,end=null;
  if(kind==="arrangement"){
   const range=initial.period_start?{start:initial.period_start,end:initial.period_end}:defaultWorkPlanRange(today());
-  const dateRange=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
+  const dates=createDateRange({startLabel:planLabels[0],endLabel:planLabels[1],
    startValue:range.start,endValue:range.end,required:true,span:true,fieldClassName:"inline",
    formatDays:(a,b)=>a&&b&&b>a?uiText("共","count")+planRangeDays(workPlanRange(a,b))+uiText("天"):""});
-  start=dateRange.start;end=dateRange.end;days=dateRange.days;
-  form.append(dateRange.root,days);
- }else{
-  title=node("input");title.required=true;title.maxLength=200;title.value=initial.title||"";
-  title.setAttribute("aria-label",uiText("通知标题"));
-  form.append(createField(uiText("通知标题"),title,{span:true}));
+  start=dates.start;end=dates.end;
+  form.append(dates.root,dates.days);
  }
- const itemEditor=createItemListEditor({
-  createField:(value="")=>{
-   const field=createTextarea(publicationKinds[kind].itemLabel(),{ariaOnly:true});
-   field.required=true;field.maxLength=10000;field.value=value;
-   const wrapper=createField(publicationKinds[kind].itemLabel(),field,{span:true});
-   return {root:wrapper,field};
-  },
-  minItems:1,safe,
-  removeLabel:kind==="arrangement"?uiText("删除此项"):null,
-  addLabel:kind==="arrangement"?uiText("新增一项"):null,
-  renumber:kind==="arrangement"?entries=>entries.forEach((entry,i)=>{
-   entry.root.querySelector("span").textContent=publicationKinds[kind].itemLabel()+" "+(i+1);
-  }):null,
-  initial:(initial.items?.length?initial.items:[{content:""}]).map(item=>item.content),
- });
- form.append(itemEditor.root);
- if(itemEditor.addButton)form.append(itemEditor.addButton);
+ const body=createTextarea(publicationKinds[kind].itemLabel(),{ariaOnly:true});
+ body.required=true;body.maxLength=50000;
+ // Keep every paragraph from legacy multi-item arrangements without changing their history.
+ body.value=publicationBody(initial.items);
+ form.append(createField(publicationKinds[kind].itemLabel(),body,{span:true}));
  const picker=recipientPicker(candidates,initial.recipients||null,extraRecipients);
  form.append(picker.root);
  function read(){
-  const contents=itemEditor.entries.map(e=>e.data.field.value.trim());
-  if(contents.some(c=>!c))throw Error(uiText("内容不能为空"));
-  const payload={items:contents.map(content=>({content}))};
+  const content=body.value.trim(),name=title.value.trim();
+  if(!name)throw Error(uiText(kind==="arrangement"?"工作安排标题不能为空":"通知标题不能为空"));
+  if(!content)throw Error(uiText("内容不能为空"));
+  const payload={title:name,items:[{content}]};
   if(kind==="arrangement"){
    const range=workPlanRange(start.value,end.value);
    payload.period_start=range.start;payload.period_end=range.end;
-  }else{
-   payload.title=title.value.trim();
-   if(!payload.title)throw Error(uiText("通知标题不能为空"));
   }
   return {payload,recipients:picker.values()};
  }
@@ -117,74 +106,56 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   styleDraftSave(submit);
   form.append(submit);
  }
- // Raw snapshot for dirty checks: read() throws on empty content, which
- // must not trap the dialog open with no way to close it.
  function snapshot(){
-  return JSON.stringify({items:itemEditor.entries.map(e=>e.data.field.value),
-   title:title?title.value:null,
-   start:start?start.value:null,end:end?end.value:null,
-   recipients:picker.values()});
+  return JSON.stringify({body:body.value,title:title.value,
+   start:start?.value??null,end:end?.value??null,recipients:picker.values()});
  }
  const initialRecipients=picker.values();
  let baseline=snapshot();
- return {root:form,read,snapshot,isDirty:()=>baseline!==snapshot(),get fields(){return itemEditor.entries.map(e=>e.data.field);},
+ return {root:form,read,snapshot,isDirty:()=>baseline!==snapshot(),get fields(){return [title,body];},
   clearItems(){
-   while(itemEditor.entries.length>1)itemEditor.remove(itemEditor.entries[itemEditor.entries.length-1]);
-   itemEditor.entries.forEach(e=>e.data.field.value="");
-   if(title)title.value="";
-   if(start&&end){const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
-    start.dispatchEvent(new Event("input",{bubbles:true}));}
+   body.value="";title.value=kind==="arrangement"?uiText("工作安排"):"";
+   if(start&&end){
+    const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
+    start.dispatchEvent(new Event("input",{bubbles:true}));
+   }
    picker.checks.forEach(c=>{c.checked=initialRecipients.includes(c.value);c.dispatchEvent(new Event("change",{bubbles:true}));});
    baseline=snapshot();
   }};
 }
-function publicationExportText(kind,row,recipientNames=null){
+function publicationRecipients(row,names=null){
+ if(names)return names;
  const recipients=(row.recipients||[]).filter(r=>r&&typeof r==="object");
- const read=recipients.filter(r=>r.read_at),unread=recipients.filter(r=>!r.read_at&&r.active);
- const inactive=recipients.filter(r=>!r.read_at&&!r.active);
- const scope=recipientNames?recipientNames.join("、")
-  :recipients.length?recipients.map(r=>r.display_name).join("、")
-  :currentUser().display_name;
- const lines=[(row.publisher_name||currentUser().display_name)+" · "+publicationKinds[kind].title()
-   +(kind==="notice"&&row.title?" · "+row.title:""),
-  kind==="arrangement"?planRangeLabel(row.period_start,row.period_end)
-   :uiText("发布时间：")+(row.published_at?publicationTime(row.published_at):uiText("未发布")),
-  uiText("发布人：")+(row.publisher_name||currentUser().display_name),
-  ...(kind==="arrangement"&&row.published_at
-   ?[uiText("发布时间：")+publicationTime(row.published_at)]:[]),
-  ...(row.version?[uiText("版本：")+row.version]:[]),
-  uiText("接收范围：")+scope,
-  recipients.length
-   ?uiText("阅读情况：已读 ")
-     +read.length+"/"+(read.length+unread.length)
-   :uiText("阅读情况：")
-     +(row.read_at?uiText("已读 ")+publicationTime(row.read_at)
-       :row.published_at?uiText("未读")
-       :uiText("未发布")),
-  ""];
- if(kind==="arrangement")lines.push(...numberedItems(row.items));
- else lines.push(row.items[0]?.content||"");
- if(recipients.length){
-  lines.push("",uiText("已读（")+read.length+uiText("人）：")
-   +read.map(r=>r.display_name+" "+publicationTime(r.read_at)).join("；"),
-   uiText("未读（")+unread.length+uiText("人）：")
-   +unread.map(r=>r.display_name).join("、"));
-  if(inactive.length)lines.push(uiText("已停用（不计待阅读）：")
-   +inactive.map(r=>r.display_name).join("、"));
- }
+ return recipients.length?recipients.map(r=>r.display_name):[currentUser()?.display_name||""];
+}
+function publicationExportText(kind,row,recipientNames=null){
+ const lines=[publicationKinds[kind].title(),row.title||publicationKinds[kind].title()];
+ if(kind==="arrangement")lines.push(uiText("工作日期：")+planRangeLabel(row.period_start,row.period_end));
+ lines.push(uiText("接收对象：")+publicationRecipients(row,recipientNames).join("、"),
+  "",publicationBody(row.items),"",
+  uiText("发布人：")+(row.publisher_name||currentUser()?.display_name||""));
+ if(row.published_at)lines.push(uiText("发布时间：")+publicationTime(row.published_at));
  return lines.join("\n");
 }
-// Arrangements/notices use the same download/share pair as reports/plans.
-function publicationFile(kind,row,recipientNames=null){
- return new File([publicationExportText(kind,row,recipientNames)],
-  publicationKinds[kind].title()+"-"+today()+".txt",
-  {type:"text/plain;charset=utf-8"});
+// A single borderless XLSX document is shared by Download and Share.
+async function publicationFile(kind,row,recipientNames=null){
+ const {publicationXlsx}=await import("./export.js");
+ return publicationXlsx({
+  kind,
+  title:row.title||publicationKinds[kind].title(),
+  periodStart:kind==="arrangement"?row.period_start:null,
+  periodEnd:kind==="arrangement"?row.period_end:null,
+  recipients:publicationRecipients(row,recipientNames),
+  body:publicationBody(row.items),
+  publisher:row.publisher_name||currentUser()?.display_name||"",
+  publishedAt:row.published_at?publicationTime(row.published_at):""
+ });
 }
 function publicationDownloadShare(kind,row,recipientNames=null){
  return createDownloadShareActions({downloadLabel:uiText("下载"),shareLabel:uiText("分享"),
-  onDownload:async()=>downloadFile(publicationFile(kind,row,recipientNames)),
-  onShare:async()=>shareFile(publicationFile(kind,row,recipientNames),
-   uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。")),safe}).root;
+  onDownload:async()=>downloadFile(await publicationFile(kind,row,recipientNames)),
+  onShare:async()=>shareFile(await publicationFile(kind,row,recipientNames),
+   ()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe}).root;
 }
 async function refreshPublicationAndPending(kind){
  const results=await Promise.allSettled([refreshPublications(kind),pending()]);
@@ -254,7 +225,7 @@ async function refreshPublications(kind){
   state.draftBox.append(hint);
  }
  for(const draft of drafts){
-  const card=createRecordCard(publicationSummary(kind,draft),kind==="notice"?"":planItemCount(draft.items.length));
+  const card=createRecordCard(publicationSummary(kind,draft),"");
   const recipients=createFoldCard(uiText("接收人 ")+draft.recipients.length+uiText(" 人"));
   recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
   card.append(recipients);
