@@ -123,9 +123,16 @@ const xlsxDocumentStyles=[
  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>',
  '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>',
  '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>',
- '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>'
+ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>',
+ // Small muted labels (left/right) and a readable 11pt unbordered body.
+ '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>'
 ].join("");
-const xlsxStyles=baseXlsxStyles.replace('cellXfs count="8"','cellXfs count="13"')
+const xlsxStyles=baseXlsxStyles
+ .replace('<fonts count="3">','<fonts count="5">')
+ .replace('</fonts>','<font><sz val="9"/><color rgb="FF64748B"/><name val="Arial"/></font><font><sz val="11"/><name val="Arial"/></font></fonts>')
+ .replace('cellXfs count="8"','cellXfs count="16"')
  .replace("</cellXfs>",xlsxDocumentStyles+"</cellXfs>");
 
 // Shared sheet builder: callers own rows, merges, breaks and page setup.
@@ -324,36 +331,44 @@ export function publicationXlsx({kind,title,periodStart,periodEnd,recipients=[],
   margins:{left:0.65,right:0.65,top:0.7,bottom:0.7}};
  makeSheet("正式文件",[10,12,14,14,12,10],setup,(row,merges,breaks,rows)=>{
   let used=0;
-  const pageBudget=680; // 11-inch Letter less margins at 85% scale.
+  const pageBudget=680; // Letter height after margins at the chosen print scale.
   const add=(text,style,height)=>{
    if(used+height>pageBudget&&used>0){breaks.push(rows.length);used=0;}
    row([text],style,height);
    const line=rows.length;merges.push("A"+line+":F"+line);
    used+=height;
   };
-  const long=(text,style=9)=>{
-   const chunks=splitPrintText(String(text||""),55,16);
-   for(const chunk of chunks){
-    const height=Math.max(26,Math.min(330,16*printTextLines(chunk,55)+12));
+  const addWrapped=(text,style,{width=62,lineLimit=16,lineHeight=19,minHeight=24}={})=>{
+   for(const chunk of splitPrintText(String(text??""),width,lineLimit)){
+    const height=Math.max(minHeight,Math.min(338,lineHeight*printTextLines(chunk,width)+7));
     add(chunk,style,height);
    }
   };
-  add(heading,9,31);
-  long(name,8);
-  add("",9,12);
+  // Compact, unobtrusive metadata above the main title and body.
+  add(heading,13,21);
   if(kind==="arrangement")
-   long("工作日期 / Work dates / Fechas de trabajo： "+period,11);
-  long("接收对象 / Recipients / Destinatarios： "+names,11);
-  add("",9,15);
-  // Existing line breaks and blank paragraphs must be kept byte-for-byte.
-  long(content,9);
-  add("",9,20);
-  // Keep the last two right-aligned lines on the same printed page.
-  if(used+72>pageBudget&&used>0){breaks.push(rows.length);used=0;}
-  add("发布人 / Issued by / Publicado por： "+String(publisher),10,34);
-  add("发布时间 / Issued on / Fecha de publicación： "+String(publishedAt),10,34);
+   addWrapped("工作日期 / Work dates / Fechas de trabajo： "+period,13,
+    {width:68,lineLimit:8,lineHeight:14,minHeight:20});
+  addWrapped("接收对象 / Recipients / Destinatarios： "+names,13,
+   {width:68,lineLimit:8,lineHeight:14,minHeight:20});
+  add("",13,10);
+  // Title and main text form a single visual section without a divider.
+  addWrapped(name,8,{width:42,lineLimit:5,lineHeight:32,minHeight:37});
+  add("",13,7);
+  addWrapped(content,15,{width:59,lineLimit:16,lineHeight:19,minHeight:28});
+  add("",13,16);
+  // Put the actual publisher and timestamp on right-aligned small lines;
+  // never clip the values after long trilingual labels.
+  const footer=[["发布人 / Issued by / Publicado por",String(publisher||"")]];
+  if(publishedAt)footer.push(["发布时间 / Issued on / Fecha de publicación",String(publishedAt)]);
+  const footerHeight=footer.length*39;
+  if(used+footerHeight>pageBudget&&used>0){breaks.push(rows.length);used=0;}
+  for(const [label,value] of footer){
+   add(label,14,19);
+   addWrapped(value,14,{width:65,lineLimit:6,lineHeight:14,minHeight:20});
+  }
  });
- const safe=name.replace(/[\\\\/:*?"<>|]/g,"").slice(0,40)||"文件";
+ const safe=name.replace(/[\\/:*?"<>|]/g,"").slice(0,40)||"文件";
  return buildWorkbook(sheets,(kind==="arrangement"?"工作安排":"通知公告")+"-"+safe+".xlsx");
 }
 

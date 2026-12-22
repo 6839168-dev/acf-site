@@ -25,6 +25,21 @@ function publicationSummary(kind,row){
  return kind==="arrangement" ? (row.title?.trim()||uiText("工作安排"))+" · "+planRangeLabel(row.period_start,row.period_end)
   : (row.title?.trim()||uiText("（无标题通知）"));
 }
+// Only publication cards use a two-line heading; other report cards keep
+// their existing compact shared styling.
+function publicationRecordCard(kind,row,total=""){
+ const title=kind==="arrangement"
+  ? (row.title?.trim()||uiText("工作安排")) : publicationSummary(kind,row);
+ const card=createRecordCard(title,total);
+ card.classList.add("publicationCard");
+ if(kind==="arrangement"&&row.period_start&&row.period_end){
+  const dates=node("small",planRangeLabel(row.period_start,row.period_end));
+  dates.className="publicationCardDates";
+  const head=card.querySelector(".dailyHead");
+  head.insertBefore(dates,head.children[1]||null);
+ }
+ return card;
+}
 function publicationUpdatedBanner(kind){
  const banner=node("p",publicationKinds[kind].updated());
  banner.className="uiSoftDanger";
@@ -225,7 +240,7 @@ async function refreshPublications(kind){
   state.draftBox.append(hint);
  }
  for(const draft of drafts){
-  const card=createRecordCard(publicationSummary(kind,draft),"");
+  const card=publicationRecordCard(kind,draft,"");
   const recipients=createFoldCard(uiText("接收人 ")+draft.recipients.length+uiText(" 人"));
   recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
   card.append(recipients);
@@ -274,7 +289,7 @@ async function refreshPublications(kind){
  return mine;
 }
 function receivedCard(kind,row){
- const card=createRecordCard(publicationSummary(kind,row),
+ const card=publicationRecordCard(kind,row,
   row.read_at?uiText("已读"):uiText("未读"));
  if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
@@ -305,7 +320,7 @@ function receivedCard(kind,row){
 function managedCard(kind,row,candidates){
  const canPublish=teamPermission(publicationKinds[kind].capability);
  const canDelete=teamPermission("can_manage_reports");
- const card=createRecordCard(publicationSummary(kind,row),
+ const card=publicationRecordCard(kind,row,
   uiText("第","version")+row.version+uiText("版"));
  card.append(node("small",uiText("发布人：")+(row.publisher_name||"")
   +" · "+publicationTime(row.published_at)));
@@ -407,7 +422,7 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
   more?.remove();more=null;
   const visible=rows.slice(0,pageSize);
   for(const row of visible){
-   const card=createRecordCard(publicationSummary(kind,row),"");
+   const card=publicationRecordCard(kind,row,"");
    card.append(node("small",uiText("发布人：")+row.publisher_name+" · "+publicationTime(row.revoked_at)),publicationItems(kind,row.items));
    card.append(createActionRow(action(uiText("永久删除"),()=>exclusive(async()=>{
     if(!await askConfirm(uiText("永久删除所选")+" 1"+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"})||!current())return;
