@@ -37,12 +37,12 @@ for(const doc of docs){
  // Auxiliary metadata precedes the title; the main body follows directly.
  const metadataAt=sheet.indexOf("接收对象 / Recipients / Destinatarios");
  const titleAt=sheet.indexOf(doc.title);
- const bodyAt=sheet.indexOf(doc.body.split("\\n")[0]);
+ const bodyAt=sheet.indexOf(doc.body.split("\n")[0]);
  assert.ok(metadataAt<titleAt&&titleAt<bodyAt,"metadata, title and body must follow document hierarchy");
- const rowMatches=[...sheet.matchAll(/<row r="\\d+"[^>]*>[\\s\\S]*?<\\/row>/g)].map(m=>m[0]);
+ const rowMatches=[...sheet.matchAll(/<row r="\d+"[^>]*>[\s\S]*?<\/row>/g)].map(m=>m[0]);
  assert.ok(rowMatches.some(x=>x.includes("接收对象 /")&&x.includes('s="13"')),"metadata must use small 9pt style");
  assert.ok(rowMatches.some(x=>x.includes(doc.title)&&x.includes('s="8"')),"formal document title must use bold centered style");
- assert.ok(rowMatches.some(x=>x.includes(doc.body.split("\\n")[0])&&x.includes('s="15"')),"body must use readable 11pt style");
+ assert.ok(rowMatches.some(x=>x.includes(doc.body.split("\n")[0])&&x.includes('s="15"')),"body must use readable 11pt style");
  assert.ok(rowMatches.some(x=>x.includes("发布人 /")&&x.includes('s="14"')),"publisher must be a small right-aligned line");
  assert.ok(rowMatches.some(x=>x.includes("测试领导甲")&&x.includes('s="14"')),"publisher name must be printed separately, not clipped");
  assert.match(parts.get("xl/styles.xml"),/<cellXfs count="16">/);
