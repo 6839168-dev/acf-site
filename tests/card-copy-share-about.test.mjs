@@ -7,60 +7,124 @@ const [app, ui, uiCss, management, exportSource, messagesSource] = await Promise
 const {messages} = await import(
   "data:text/javascript;base64," + Buffer.from(messagesSource).toString("base64"));
 
-// bindCopy behaviour with a stub card and clipboard.
-let copied = [];
-Object.defineProperty(globalThis, "navigator", {
-  value: {clipboard: {writeText: async value => { copied.push(value); }}},
-  configurable: true,
+// bindCopy must copy only when the finger releases after a hold.
+// A setTimeout clipboard call can lose the trusted user gesture on iOS.
+let copied=[];
+Object.defineProperty(globalThis,"navigator",{
+  value:{clipboard:{writeText:async value=>{copied.push(value);}}},
+  configurable:true,
 });
-// ui.js imports uiText from i18n.js, so import it by path (Node-safe).
-const {bindCopy, copyText} = await import("../work/ui.js");
-assert.equal(await copyText("x"), true);
-assert.deepEqual(copied, ["x"]);
+const {bindCopy,copyText}=await import("../work/ui.js");
+assert.equal(await copyText("x"),true);
+assert.deepEqual(copied,["x"]);
 
-function stubCard() {
-  const handlers = {};
-  const card = {
-    handlers,
-    classList: {add() {}},
-    setAttribute() {},
-    addEventListener(name, fn) { handlers[name] = fn; },
+function stubCard(){
+  const handlers={};
+  const card={
+    handlers,classList:{add(){}},setAttribute(){},
+    addEventListener(name,fn){handlers[name]=fn;},
   };
-  card.closest = () => card;
+  card.closest=()=>card;
   return card;
 }
-const target = (card, interactive = false) => ({
-  closest: selector => interactive && selector.includes("button") ? {} :
-    selector === ".copyCard" ? card : null,
+const target=(card,interactive=false)=>({
+  closest:selector=>interactive&&selector.includes("button")?{}:
+    selector===".copyCard"?card:null,
 });
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const pointer=(card)=>({target:target(card),button:0,clientX:0,clientY:0});
+const hold=async(card,ms=30)=>{
+  card.handlers.pointerdown(pointer(card));
+  await wait(ms);
+  card.handlers.pointerup(pointer(card));
+  await wait(10);
+};
 
-copied = [];
-let successes = 0;
-const card = stubCard();
-bindCopy(card, () => "card text", {holdMs: 20, onSuccess: () => successes++});
-card.handlers.pointerdown({target: target(card), button: 0, clientX: 0, clientY: 0});
-await wait(50);
-assert.deepEqual(copied, ["card text"], "long press copies");
-assert.equal(successes, 1);
+copied=[];
+let successes=0;
+const card=stubCard();
+bindCopy(card,()=> "card text",{holdMs:20,onSuccess:()=>successes++});
+card.handlers.pointerdown(pointer(card));
+await wait(30);
+assert.deepEqual(copied,[],"hold timer alone cannot write to the clipboard");
+card.handlers.pointerup(pointer(card));
+await wait(10);
+assert.deepEqual(copied,["card text"],"the first release copies");
+assert.equal(successes,1);
+let prevented=false;
+card.handlers.contextmenu({target:target(card),preventDefault:()=>{prevented=true;}});
+await wait(10);
+assert.equal(prevented,true);
+assert.deepEqual(copied,["card text"],"contextmenu must not duplicate a completed hold");
 
-// Sliding cancels; interactive children never trigger; right-click copies.
-copied = [];
-card.handlers.pointerdown({target: target(card), button: 0, clientX: 0, clientY: 0});
-card.handlers.pointermove({clientX: 30, clientY: 0});
-await wait(50);
-assert.deepEqual(copied, [], "slide cancels the hold");
-card.handlers.pointerdown({target: target(card, true), button: 0, clientX: 0, clientY: 0});
-await wait(50);
-assert.deepEqual(copied, [], "buttons do not trigger copy");
-let prevented = false;
-card.handlers.contextmenu({target: target(card), preventDefault: () => prevented = true});
+// Short taps, drags, and nested controls must not copy.
+copied=[];
+card.handlers.pointerdown(pointer(card));
+card.handlers.pointerup(pointer(card));
 await wait(10);
-assert.equal(prevented, true);
-assert.deepEqual(copied, ["card text"], "right-click copies");
-card.handlers.keydown({target: card, key: "Enter", preventDefault() {}});
+assert.deepEqual(copied,[],"a short tap does not copy");
+card.handlers.pointerdown(pointer(card));
+card.handlers.pointermove({clientX:30,clientY:0});
+await wait(30);
+card.handlers.pointerup(pointer(card));
+assert.deepEqual(copied,[],"sliding cancels the hold");
+card.handlers.pointerdown({target:target(card,true),button:0,clientX:0,clientY:0});
+await wait(30);
+card.handlers.pointerup({target:target(card,true)});
+assert.deepEqual(copied,[],"buttons do not copy");
+card.handlers.pointerdown(pointer(card));
+card.handlers.pointercancel();
+await wait(30);
+card.handlers.pointerup(pointer(card));
+assert.deepEqual(copied,[],"pointer cancellation does not copy");
+
+// iOS can dispatch contextmenu slightly before the nominal hold threshold;
+// the contextmenu copies once and a following pointerup must not copy again.
+const early=stubCard();
+bindCopy(early,()=> "early-context",{holdMs:550});
+early.handlers.pointerdown(pointer(early));
+early.handlers.contextmenu({target:target(early),preventDefault(){}});
+early.handlers.pointerup(pointer(early));
 await wait(10);
-assert.equal(copied.length, 2, "Enter copies");
+assert.deepEqual(copied,["early-context"],"early iOS long-press contextmenu copies once");
+copied=[];
+
+// Desktop right click and keyboard remain usable.
+card.handlers.contextmenu({target:target(card),preventDefault:()=>{prevented=true;}});
+await wait(10);
+card.handlers.keydown({target:card,key:"Enter",preventDefault(){}});
+await wait(10);
+assert.deepEqual(copied,["card text","card text"]);
+
+// A first iPhone copy can succeed through execCommand while activation is
+// still live; it must not wait for an async clipboard permission rejection.
+const priorCopyDocument=globalThis.document;
+const priorWrite=navigator.clipboard.writeText;
+let field=null,insideGesture=false,legacyCopies=[],apiCalls=0;
+globalThis.document={
+  body:{append(el){field=el;}},
+  createElement(){return {value:"",style:{cssText:""},setAttribute(){},
+    focus(){},select(){},setSelectionRange(){},remove(){}};},
+  execCommand(command){
+    if(command!=="copy"||!insideGesture)return false;
+    legacyCopies.push(field.value);
+    return true;
+  }
+};
+navigator.clipboard.writeText=async()=>{apiCalls++;throw Error("Permission denied");};
+const iphone=stubCard();
+bindCopy(iphone,()=> "first-copy",{holdMs:20});
+iphone.handlers.pointerdown(pointer(iphone));
+await wait(30);
+insideGesture=true;
+iphone.handlers.pointerup(pointer(iphone));
+insideGesture=false;
+await wait(10);
+assert.deepEqual(legacyCopies,["first-copy"],"first hold copied synchronously");
+assert.equal(apiCalls,0,"no async clipboard call after a successful synchronous copy");
+navigator.clipboard.writeText=priorWrite;
+if(priorCopyDocument===undefined)delete globalThis.document;
+else globalThis.document=priorCopyDocument;
 
 // Every card family wires the shared copy with a header text builder.
 for (const needle of ["planCopyText(me.display_name,v.period_start",

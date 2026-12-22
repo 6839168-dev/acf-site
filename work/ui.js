@@ -706,58 +706,86 @@ export function createItemListEditor({createField, minItems=1, onDirty, addLabel
   return {root, entries, add, remove, addButton};
 }
 
-// Shared clipboard copy: async API with the legacy textarea fallback.
-export async function copyText(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const field = document.createElement("textarea");
-    field.value = value;
-    field.style.cssText = "position:fixed;left:0;top:0;opacity:0";
-    document.body.append(field);
+// Copy synchronously while the browser still recognizes a real user gesture.
+// In embedded iOS browsers the old timeout -> Clipboard API -> async fallback
+// lost activation before the first copy could complete.
+function legacyClipboardCopy(value) {
+  if(typeof document==="undefined"||!document.body||typeof document.execCommand!=="function")return false;
+  const field=document.createElement("textarea");
+  field.value=value;
+  field.readOnly=true; // Avoid opening the iOS keyboard.
+  field.setAttribute("aria-hidden","true");
+  field.style.cssText="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
+  document.body.append(field);
+  try{
+    field.focus({preventScroll:true});
     field.select();
-    field.setSelectionRange(0, field.value.length);
-    let ok = false;
-    try { ok = document.execCommand("copy"); } finally { field.remove(); }
-    return ok;
-  }
+    field.setSelectionRange(0,field.value.length);
+    return document.execCommand("copy")===true;
+  }catch{return false;}
+  finally{field.remove();}
 }
-// Shared long-press / right-click / Enter copy for cards. Interactive
-// children (buttons, inputs, links, fold summaries) never trigger it,
-// sliding cancels, and a nested copy card owns its own press. getText may
-// be a string or a function evaluated when the copy fires.
-export function bindCopy(card, getText, {onSuccess, onError, holdMs = 550, ariaLabel} = {}) {
+export async function copyText(value) {
+  const text=String(value??"");
+  // The legacy path must run BEFORE any await, not after an async permission
+  // rejection, or its user-activation window may already be gone.
+  if(legacyClipboardCopy(text))return true;
+  try{
+    if(typeof navigator==="undefined"||typeof navigator.clipboard?.writeText!=="function")return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  }catch{return false;}
+}
+// Shared long-press / right-click / Enter copy. A long press is recognized
+// by duration but executed from pointerup/contextmenu (a trusted user event),
+// never from setTimeout. A cancelled drag does not copy and mobile contextmenu
+// cannot trigger a second copy for the same hold.
+export function bindCopy(card,getText,{onSuccess,onError,holdMs=550,ariaLabel}={}) {
   card.classList.add("copyCard");
-  if (ariaLabel) { card.tabIndex = 0; card.setAttribute("aria-label", ariaLabel); }
-  let timer = null, x = 0, y = 0, fired = false;
-  const stop = () => { clearTimeout(timer); timer = null; };
-  const blocked = event =>
-    event.target.closest("button,input,textarea,select,label,a,summary,[contenteditable]") ||
-    event.target.closest(".copyCard") !== card;
-  const run = async () => {
-    const value = typeof getText === "function" ? getText() : getText;
-    if (await copyText(value)) onSuccess?.(); else onError?.();
+  if(ariaLabel){card.tabIndex=0;card.setAttribute("aria-label",ariaLabel);}
+  let pressedAt=null,x=0,y=0,moved=false,handled=false,busy=false;
+  const blocked=event=>
+    event.target.closest("button,input,textarea,select,label,a,summary,[contenteditable]")||
+    event.target.closest(".copyCard")!==card;
+  const run=async()=>{
+    if(busy)return;
+    busy=true;
+    try{
+      const value=typeof getText==="function"?getText():getText;
+      if(await copyText(value))onSuccess?.();
+      else onError?.();
+    }finally{busy=false;}
   };
-  card.addEventListener("pointerdown", event => {
-    if (blocked(event) || event.button !== 0) return;
-    stop(); fired = false; x = event.clientX; y = event.clientY;
-    timer = setTimeout(() => { fired = true; void run(); }, holdMs);
+  card.addEventListener("pointerdown",event=>{
+    if(blocked(event))return;
+    handled=false;
+    if(event.button!==0){pressedAt=null;return;}
+    pressedAt=Date.now();x=event.clientX;y=event.clientY;moved=false;
   });
-  card.addEventListener("pointermove", event => {
-    if (Math.abs(event.clientX - x) > 10 || Math.abs(event.clientY - y) > 10) stop();
+  card.addEventListener("pointermove",event=>{
+    if(pressedAt!==null&&(Math.abs(event.clientX-x)>10||Math.abs(event.clientY-y)>10))
+      moved=true;
   });
-  for (const event of ["pointerup", "pointercancel", "pointerleave"])
-    card.addEventListener(event, stop);
-  card.addEventListener("contextmenu", event => {
-    if (blocked(event)) return;
-    event.preventDefault(); stop();
-    if (!fired) void run();
-    fired = true;
+  card.addEventListener("pointerup",event=>{
+    if(pressedAt===null)return;
+    const held=!moved&&!blocked(event)&&Date.now()-pressedAt>=holdMs;
+    pressedAt=null;
+    if(held&&!handled){handled=true;void run();}
   });
-  card.addEventListener("keydown", event => {
-    if (event.target === card && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault(); void run();
+  for(const name of ["pointercancel","pointerleave"])
+    card.addEventListener(name,()=>{pressedAt=null;});
+  card.addEventListener("contextmenu",event=>{
+    if(blocked(event))return;
+    event.preventDefault();
+    if(handled)return;
+    // iOS may emit contextmenu before the hold timer's nominal threshold.
+    // The event itself is a trusted long-press (or desktop right click).
+    if(pressedAt!==null&&moved)return;
+    pressedAt=null;handled=true;void run();
+  });
+  card.addEventListener("keydown",event=>{
+    if(event.target===card&&(event.key==="Enter"||event.key===" ")){
+      event.preventDefault();void run();
     }
   });
   return card;

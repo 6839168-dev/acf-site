@@ -44,8 +44,8 @@ jobs:
       - name: Check JavaScript
         run: |
           for source in work/*.js; do node --input-type=module --check < "$source"; done
-      - name: Node regressions (25 files, parallel)
-        # The 25 files are independent: none shares state, a port or a
+      - name: Node regressions (26 files, parallel)
+        # The 26 files are independent: none shares state, a port or a
         # fixed path (the only writer, static-cache, works in its own
         # mkdtemp fixture), so they run four at a time. xargs exits
         # non-zero if any file fails, so coverage is unchanged. Entries
@@ -60,6 +60,7 @@ jobs:
             'node tests/permissions.test.mjs' \
             'node tests/permission-groups.test.mjs' \
             'node tests/card-copy-share-about.test.mjs' \
+            'node tests/copy-locale.test.mjs' \
             'node tests/owner-email-ui.test.mjs' \
             'node tests/backup-ui.test.mjs' \
             'node tests/static-cache.test.mjs' \

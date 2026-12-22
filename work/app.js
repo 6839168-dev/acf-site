@@ -18,6 +18,7 @@ import { createClient } from "./supabase-client.js";
 import {normalizeShift,shiftLabel} from "./shifts.js";
 import {employeePickerLabel} from "./employee-labels.js";
 import { createReportManagement } from "./management.js";
+import {reportText} from "./copy-format.js";
 import { projectUrl, publishableKey } from "./config.js";
 import {createSoftwareAbout} from "./about.js";
 import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
@@ -1233,35 +1234,6 @@ async function load(employeeNames=null) {
     $("items").textContent=translateError(error.message);
     throw error;
   }
-}
-function reportText(list, name) {
-  const shifts = [...new Set(list.map((r) => r.shift).filter(Boolean))],
-    mixed = shifts.length > 1;
-  return [
-    [name, shifts.map(value=>shiftLabel(value)).join("、")].filter(Boolean).join("，"),
-    fmtDate(list[0].work_date) +
-      "，共" +
-      list.length +
-      "项，共" +
-      sumHours(list) +
-      "小时",
-    ...list.flatMap((r, i) => [
-      i +
-        1 +
-        "、" +
-        [
-          r.status,
-          fmtHours(r.hours) + "小时",
-          mixed ? shiftLabel(r.shift) : "",
-          r.area,
-          r.line,
-        ]
-          .filter(Boolean)
-          .join("，"),
-      r.job,
-      ...(r.note ? ["备注：" + r.note] : []),
-    ]),
-  ].join("\n");
 }
 function renderDays(target, list, showTeam = false, current = null, append = false) {
   // Build replacements off-screen and swap once complete: a silent refresh
