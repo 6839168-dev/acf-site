@@ -14,12 +14,17 @@ select leader,'Reviewer',true,true from fixture;
 create temporary table applications(id uuid,status text,employee uuid);
 with inserted as (
   insert into public.report_requests(user_id,work_date,base_revision,items,status,reviewed_by,reviewed_at)
-  select employee,acf_private.factory_today()-1,0,'[]'::jsonb,s,leader,now()
+  select employee,acf_private.factory_today()-1,0,'[{"shift":"日班","job":"test","hours":1,"status":"完成","area":"","line":"","note":""}]'::jsonb,s,leader,now()
   from fixture cross join unnest(array['approved','returned','cancelled','pending']) s
   union all
-  select disabled,acf_private.factory_today()-1,0,'[]'::jsonb,'returned',leader,now() from fixture
+  select disabled,acf_private.factory_today()-1,0,'[{"shift":"日班","job":"test","hours":1,"status":"完成","area":"","line":"","note":""}]'::jsonb,'returned',leader,now() from fixture
   returning id,status,user_id
 ) insert into applications select * from inserted;
+-- Simulate a previously read result and a prior successful dismissal.
+update public.report_requests q set result_read_at=now()-interval '1 day'
+where q.id in (select a.id from applications a join fixture f on a.employee=f.employee where a.status in ('returned','cancelled'));
+update public.report_requests q set applicant_hidden_at=now()-interval '1 day'
+where q.id in (select a.id from applications a join fixture f on a.employee=f.employee where a.status='cancelled');
 grant select on fixture,applications to authenticated;
 
 do $test$
@@ -51,6 +56,7 @@ end $test$;
 set local role authenticated;
 do $test$
 declare f fixture; req uuid; prior_hidden timestamptz; prior_read timestamptz;
+ old_hidden timestamptz; old_read timestamptz;
 begin
   select * into strict f from fixture;
   perform set_config('request.headers',jsonb_build_object('x-report-generation',f.generation)::text,true);
@@ -92,10 +98,15 @@ begin
   -- The existing UI supports all three terminal statuses. Repeated dismissal
   -- preserves both timestamps and does not remove the underlying request.
   for req in select id from applications where employee=f.employee and status<>'pending' loop
+    select applicant_hidden_at,result_read_at into strict old_hidden,old_read
+      from public.report_requests where id=req;
     perform public.hide_report_request(req);
     select applicant_hidden_at,result_read_at into strict prior_hidden,prior_read
       from public.report_requests where id=req;
     if prior_hidden is null or prior_read is null then raise exception 'missing dismissal timestamps'; end if;
+    if (old_hidden is not null and old_hidden<>prior_hidden) or (old_read is not null and old_read<>prior_read) then
+      raise exception 'existing dismissal/read timestamp overwritten';
+    end if;
     perform public.hide_report_request(req);
     if not exists(select 1 from public.report_requests where id=req
       and applicant_hidden_at=prior_hidden and result_read_at=prior_read) then
