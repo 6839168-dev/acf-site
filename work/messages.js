@@ -5,6 +5,8 @@ export const messages = {
   "删除业务记录": ["Delete business records","Eliminar registros de trabajo"],
   "删除员工": ["Delete employee","Eliminar empleado"],
   "回收站": ["Recycle bin","Papelera"],
+  "选择管理功能（含回收站）": ["Select a management function (including recycle bin)","Elija una función de gestión (incluida la papelera)"],
+  "（账号已删除）": [" (account deleted)"," (cuenta eliminada)"],
   "员工回收站": ["Employee recycle bin","Papelera de empleados"],
   "管理员可从回收站恢复员工账号。": ["An administrator can restore the employee account from the recycle bin.","Un administrador puede restaurar la cuenta del empleado desde la papelera."],
   "恢复后员工账号保持停用，需在员工管理中重新启用。": ["The restored account remains disabled until enabled in employee management.","La cuenta restaurada seguirá deshabilitada hasta que se habilite en la gestión de empleados."],

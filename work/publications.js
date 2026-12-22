@@ -402,23 +402,7 @@ function managedCard(kind,row,candidates){
     await refreshPublicationAndPending(kind);
    }),"danger"));
  }
- card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null,
-  canPublish?action(uiText("历史"),async()=>{
-   if(!canEdit())return;
-   const history=check(await db.rpc("publication_history",{publication_id:row.id}));
-   if(!canEdit())return;
-   const body=node("div");
-   const actionLabel=a=>({publish:uiText("发布","published"),
-    update_content:uiText("修改内容"),
-    update_recipients:uiText("修改名单"),
-    revoke:uiText("撤销","revoked")}[a]||a);
-   for(const h of history)
-    body.append(node("p",[publicationTime(h.created_at),actionLabel(h.action),
-     uiText("第","version")+h.version+uiText("版"),
-     uiText("操作人：")+(h.actor_name||""),
-     uiText("原发布人：")+(h.publisher_name||"")].join(" · ")));
-   publicationDialog(uiText("历史")+" · "+publicationSummary(kind,row),body);
-  }):null));
+ card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null));
  if(canPublish)copyCard(card,publicationExportText(kind,row));
  return card;
 }

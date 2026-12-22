@@ -494,19 +494,22 @@ export function attachPasswordToggle(input, button, {showLabel, hideLabel, slash
   sync();
   return {reset(){input.type="password";sync();}};
 }
+// Existing static fields and dynamic forms share the same eye toggle.
+export function wrapPasswordInput(input,{showLabel,hideLabel}={}) {
+ const wrap=document.createElement("span");wrap.className="password-wrap";
+ const toggle=document.createElement("button");toggle.type="button";toggle.className="passwordToggle";
+ toggle.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>';
+ if(input.parentNode)input.replaceWith(wrap);
+ wrap.append(input,toggle);
+ const {reset}=attachPasswordToggle(input,toggle,{showLabel,hideLabel,slash:toggle.querySelector(".slash")});
+ return {root:wrap,input,toggle,reset};
+}
 export function createPasswordField(label,{autocomplete="current-password",required=true,minLength,showLabel,hideLabel}={}) {
-  const input=document.createElement("input");
-  input.type="password"; input.autocomplete=autocomplete; input.required=required;
-  if(minLength)input.minLength=minLength;
-  if(label)input.setAttribute("aria-label",label);
-  const wrap=document.createElement("span"); wrap.className="password-wrap";
-  const toggle=document.createElement("button");
-  toggle.type="button"; toggle.className="passwordToggle";
-  toggle.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/></svg>';
-  wrap.append(input,toggle);
-  const {reset}=attachPasswordToggle(input,toggle,{showLabel,hideLabel,slash:toggle.querySelector(".slash")});
-  const root=label?createField(label,wrap):wrap;
-  return {root,input,toggle,reset};
+ const input=document.createElement("input");input.type="password";input.autocomplete=autocomplete;input.required=required;
+ if(minLength)input.minLength=minLength;
+ if(label)input.setAttribute("aria-label",label);
+ const field=wrapPasswordInput(input,{showLabel,hideLabel});
+ return {...field,root:label?createField(label,field.root):field.root};
 }
 // Shared date range: UI + end.min sync only; callers keep their validation.
 export function createDateRange({startLabel,endLabel,startValue="",endValue="",required=false,span=false,fieldClassName,className="pair",onChange,formatDays}={}) {
