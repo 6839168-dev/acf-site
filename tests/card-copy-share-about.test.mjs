@@ -90,10 +90,47 @@ assert.deepEqual(messages["分享"], ["Share", "Compartir"]);
 assert.match(app, /阅读情况：已读 /);
 assert.match(app, /接收范围：/);
 
-// About card with brand version, in personal settings.
-assert.match(app, /about\.id="aboutPanel"/);
-assert.match(app, /brand\.version/);
-assert.match(app, /fmtDate\(brand\.released\)/);
+// About card: actual DOM output for each supported locale, closed by default
+// in the existing Personal Settings fold group.
+assert.match(app,/\.before\(createSoftwareAbout\(\)\)/);
+const {createSoftwareAbout}=await import("../work/about.js");
+const {brand}=await import("../work/brand.js");
+class Element {
+  constructor(tag){this.tagName=tag;this.children=[];this.attributes={};this.textContent="";}
+  append(...children){this.children.push(...children);}
+  setAttribute(key,value){this.attributes[key]=value;}
+}
+const priorDocument=globalThis.document;
+globalThis.document={createElement:tag=>new Element(tag)};
+try {
+  for(const [locale,title,version,date,website] of [
+    ["zh-CN","关于软件","版本：v1.0.0","发布日期：12/17/2026","官方网站："],
+    ["en","About the software","Version: v1.0.0","Release date: 12/17/2026","Official website: "],
+    ["es","Acerca del software","Versión: v1.0.0","Fecha de publicación: 12/17/2026","Sitio web oficial: "]
+  ]){
+    const panel=createSoftwareAbout(locale);
+    assert.equal(panel.id,"aboutPanel");
+    assert.equal(panel.tagName,"details");
+    assert.equal(panel.open,false);
+    assert.equal(panel.attributes.name,"personal-settings");
+    assert.equal(panel.children.length,7);
+    assert.equal(panel.children[0].textContent,title);
+    assert.equal(panel.children[1].children[0].textContent,brand.names[locale]);
+    assert.equal(panel.children[2].textContent,version);
+    assert.equal(panel.children[3].textContent,date);
+    const langIndex=locale==="en"?0:1;
+    for(const [index,key] of [[4,"面向企业及团队的日常工作管理软件，支持工作记录、工作计划、工作安排、通知公告、审批与催办、报表统计及数据备份。各角色按相应权限使用功能。"],[5,"支持语言：简体中文、英语、西班牙语。"]]){
+      assert.equal(panel.children[index].textContent,locale==="zh-CN"?key:messages[key][langIndex]);
+    }
+    assert.equal(panel.children[6].textContent,website);
+    assert.equal(panel.children[6].children[0].tagName,"a");
+    assert.equal(panel.children[6].children[0].href,brand.website);
+    assert.equal(panel.children[6].children[0].textContent,"openaa.com");
+  }
+}finally{
+  if(priorDocument===undefined)delete globalThis.document;
+  else globalThis.document=priorDocument;
+}
 
 // Backup warnings: legacy sections remain; automatic expiry was removed.
 assert.match(app, /legacySections/);

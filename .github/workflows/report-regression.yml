@@ -153,6 +153,9 @@ jobs:
       - name: Verify database query performance indexes and RLS behavior
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/query-performance-test.sql
 
+      - name: Verify public RPC exposure and privileged helper grants
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/rpc-exposure-test.sql
+
       - name: Verify large publication recycle pagination and atomic clear
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/publication-recycle-pagination-test.sql
 

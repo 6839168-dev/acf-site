@@ -17,7 +17,7 @@ import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } fro
 import { createClient } from "./supabase-client.js";
 import { createReportManagement } from "./management.js";
 import { projectUrl, publishableKey } from "./config.js";
-import { brand } from "./brand.js";
+import {createSoftwareAbout} from "./about.js";
 import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
 const action = bindAction(safe);
 localizePage();
@@ -2072,22 +2072,8 @@ ownerEmailForm.onsubmit=async event=>{
  finally{ownerEmailBusy=false;ownerEmailSubmit.removeAttribute("aria-busy");controls.forEach(f=>f.disabled=false);if(!ownerEmailPanel.open)clearOwnerEmailForm();}
 };
 // INITIALIZE
-// About card: brand, version and release notes in personal settings.
-{
- const about=createFoldCard(uiText("关于软件"),{name:"personal-settings"});
- about.id="aboutPanel";
- const lines=[
-  (brand.names[language]||brand.names["zh-CN"])+" · v"+brand.version,
-  uiText("正式上线：")+fmtDate(brand.released),
-  uiText("更新记录"),
-  uiText("· v1.0.0 正式上线：工作报表、工作计划、安排/通知、审批与催办。"),
-  uiText("· 额外授权合并为10组，领导自带前5组；员工权限保存改为原子操作。"),
-  uiText("· 记录卡片支持长按复制；报表、计划、安排/通知统一下载与分享；日期统一为月/日/年显示。"),
-  brand.attribution+" · "+brand.website,
- ];
- for(const line of lines)about.append(node("p",line));
- $("preferences").querySelector(".personalActions").before(about);
-}
+// About card: fixed product identity and localized product information.
+$("preferences").querySelector(".personalActions").before(createSoftwareAbout());
 const itemFields = ["shift", "area", "line", "job", "hours", "status", "note"];
 let eligibleDrafts = [];
 
