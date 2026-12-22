@@ -31,14 +31,20 @@ begin
  if (select title from public.my_publication_drafts('arrangement') where id=first)<>'设备安排'
    or (select jsonb_array_length(items) from public.my_publication_drafts('arrangement') where id=first)<>1
  then raise exception 'title or single body not saved';end if;
+ -- Cached old clients may still save untitled multi-item arrangements during rollout.
+ if (select title from public.my_publication_drafts('arrangement')
+     where id=public.save_publication_draft('arrangement',payload-'title',array[a.employee],gen_random_uuid()))
+   is not null then raise exception 'legacy untitled arrangement not accepted';end if;
+ if (select jsonb_array_length(items) from public.my_publication_drafts('arrangement')
+     where id=public.save_publication_draft('arrangement',
+      jsonb_set(payload-'title','{items}','[{"content":"a"},{"content":"b"}]'::jsonb),
+      array[a.employee],gen_random_uuid()))<>2
+ then raise exception 'legacy multi-item arrangement lost';end if;
  begin
-  perform public.save_publication_draft('arrangement',payload-'title',array[a.employee],gen_random_uuid());
-  raise exception 'missing arrangement title wrongly accepted';
- exception when raise_exception then if sqlerrm<>'发布内容无效' then raise;end if;end;
- begin
-  perform public.save_publication_draft('arrangement',jsonb_set(payload,'{items}',
-   '[{"content":"a"},{"content":"b"}]'::jsonb),array[a.employee],gen_random_uuid());
-  raise exception 'legacy multi-item payload still accepted';
+  perform public.save_publication_draft('arrangement',
+   jsonb_set(payload,'{items}','[{"content":"a"},{"content":"b"}]'::jsonb),
+   array[a.employee],gen_random_uuid());
+  raise exception 'new titled multi-item payload wrongly accepted';
  exception when raise_exception then if sqlerrm<>'发布内容无效' then raise;end if;end;
  -- Legacy draft is still visible with its original title and items.
  if not exists(select 1 from public.my_publication_drafts('arrangement') where title is null

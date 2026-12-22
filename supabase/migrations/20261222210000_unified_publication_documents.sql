@@ -30,7 +30,12 @@ begin
   period_end:=(payload->>'period_end')::date;
   if period_start is null or period_end is null or period_end<period_start then raise exception '发布内容无效'; end if;
   title:=nullif(btrim(coalesce(payload->>'title','')),'');
-  if title is null or jsonb_array_length(cleaned)<>1 then raise exception '发布内容无效'; end if;
+  -- Old cached PWA clients and historic drafts still send title NULL and
+  -- sometimes multiple items; accept those unchanged while the new editor
+  -- requires a title and writes exactly one body item.
+  if title is not null and jsonb_array_length(cleaned)<>1 then
+   raise exception '发布内容无效';
+  end if;
  else
   period_start:=null; period_end:=null;
   title:=nullif(btrim(coalesce(payload->>'title','')),'');
