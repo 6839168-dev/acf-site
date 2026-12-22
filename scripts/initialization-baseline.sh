@@ -65,6 +65,10 @@ SQL
       printf '%s\n' 'INSERT INTO acf_private.report_system_state(singleton) VALUES (true);'
     } > "$candidate"
     test -s "$candidate"
+    # Record the actual tool versions, without connection strings or keys.
+    db_psql -c "show server_version" > /tmp/acf-baseline-postgres-version.txt
+    docker exec "$db" pg_dump --version > /tmp/acf-baseline-pg-dump-version.txt
+    supabase --version > /tmp/acf-baseline-supabase-version.txt
     (cd /tmp && sha256sum acf-baseline-candidate.sql > acf-baseline-candidate.sha256)
     echo "Historical migration lines: $(cat supabase/migrations/*.sql | wc -l)"
     echo "Baseline candidate lines: $(wc -l < "$candidate")"
