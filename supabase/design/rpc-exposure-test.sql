@@ -1,5 +1,7 @@
 -- Run against the fully migrated isolated database. This only reads
--- privileges and invokes the deliberately public display-config RPC.
+-- privileges. Real HTTP behavior is verified in owner-email-auth.test.mjs
+-- after the fresh local Auth and REST services start; keep the catalog
+-- checks independent of the API integration and its error handling.
 begin;
 do $audit$
 declare f record; helper regprocedure;
@@ -44,31 +46,10 @@ begin
      or not has_function_privilege('service_role',helper,'EXECUTE')
    then raise exception 'owner email helper grant changed: %',helper; end if;
  end loop;
+ if not has_function_privilege('anon','public.system_display_config()','EXECUTE')
+   or not has_function_privilege('authenticated','public.system_display_config()','EXECUTE')
+ then raise exception 'login display configuration grant changed'; end if;
  if not has_function_privilege('authenticated','public.save_publication_draft(text,jsonb,uuid[],uuid)','EXECUTE')
  then raise exception 'idempotent publication save not accessible'; end if;
-end $audit$;
-
-set local role anon;
-do $audit$
-declare cfg jsonb; keys text[];
-begin
- cfg:=public.system_display_config();
- select array_agg(key order by key) into keys from jsonb_object_keys(cfg) as k(key);
- if keys is distinct from array['default_language','system_name_en','system_name_es',
-    'system_name_zh','unit_name_en','unit_name_es','unit_name_zh']
- then raise exception 'unexpected public configuration fields: %',keys; end if;
- begin
-   perform public.acf_owner_auth_address('qa-no-account');
-   raise exception 'anonymous owner lookup executed';
- exception when insufficient_privilege then null; end;
-end $audit$;
-reset role;
-set local role authenticated;
-do $audit$
-begin
- begin
-   perform public.acf_owner_auth_address('qa-no-account');
-   raise exception 'authenticated owner lookup executed';
- exception when insufficient_privilege then null; end;
 end $audit$;
 rollback;

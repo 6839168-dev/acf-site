@@ -24,6 +24,29 @@ const jwtHeader=JSON.parse(Buffer.from(token.split(".")[0],"base64url").toString
 console.log("Local Auth JWT algorithm:",jwtHeader.alg);
 const identity=await request("/auth/v1/user",anon,token,undefined,"GET");
 assert.ok(identity.ok&&identity.data?.id===uid,"Valid token rejected by Auth: "+identity.status);
+// Verify the actual REST contract on the fresh local database. The catalog
+// audit separately checks all five service-only helpers and every app grant.
+// Successful service-role access proves the function exists; an arbitrary
+// 404 or a database connection failure is not an authorization success.
+const display=await request("/rest/v1/rpc/system_display_config",anon,anon,{});
+assert.ok(display.ok&&display.data&&typeof display.data==="object","Anonymous display configuration failed: "+display.status);
+assert.deepEqual(Object.keys(display.data).sort(),[
+ "default_language","system_name_en","system_name_es","system_name_zh",
+ "unit_name_en","unit_name_es","unit_name_zh"
+],"Public display configuration exposes unexpected fields");
+const ownerLookup="/rest/v1/rpc/acf_owner_auth_address";
+const lookupBody={login_name:oldEmail};
+const allowedLookup=await request(ownerLookup,service,service,lookupBody);
+assert.ok(allowedLookup.ok&&allowedLookup.data===oldEmail,"Service-only owner lookup failed: "+allowedLookup.status);
+async function assertOwnerLookupDenied(actor,expectedStatus){
+ const denied=await request(ownerLookup,anon,actor,lookupBody);
+ assert.equal(denied.status,expectedStatus,"Owner lookup must reject this database role");
+ assert.equal(denied.data?.code,"42501","Owner lookup must fail due to insufficient privilege");
+}
+await assertOwnerLookupDenied(anon,401);
+await assertOwnerLookupDenied(token,403);
+console.log("Public display configuration and protected RPC access verified through local REST");
+
 const before=await profile(token);
 assert.equal(before.data?.length,1,"Owner profile missing");
 const unauthorized=await change("invalid-test-token",body);
@@ -57,6 +80,7 @@ async function createEmployee(account,name){
  return signed.data;
 }
 const employee=await createEmployee(occupiedEmail,"Integration employee");
+await assertOwnerLookupDenied(employee.access_token,403);
 const employeeDenied=await change(employee.access_token,body);
 assert.equal(employeeDenied.status,403,"Employee must not change owner credentials");
 assert.equal(employeeDenied.data?.error,"没有权限或登录已失效","Employee denial must come from owner authorization");
@@ -64,6 +88,7 @@ assert.equal(employeeDenied.data?.error,"没有权限或登录已失效","Employ
 // preserving the same authorization rules used by the deployed application.
 import {execFileSync} from "node:child_process";
 const leader=await createEmployee("acf-integration-leader","Integration leader");
+await assertOwnerLookupDenied(leader.access_token,403);
 assert.match(leader.user.id,/^[0-9a-f-]{36}$/i);
 execFileSync("psql",["postgresql://postgres:postgres@127.0.0.1:54322/postgres","-X","-v","ON_ERROR_STOP=1","-c","update public.profiles set is_leader=true where id='"+leader.user.id+"'::uuid"],{stdio:"pipe"});
 const leaderProfile=await request("/rest/v1/profiles?select=is_leader,is_admin,active&id=eq."+leader.user.id,anon,leader.access_token,undefined,"GET");
