@@ -94,7 +94,7 @@ export function excelDate(value) {
       date.getUTCDate() !== day) return null;
   return (ms - Date.UTC(1899, 11, 30)) / 86400000;
 }
-const xlsxStyles =
+const baseXlsxStyles =
   xlsxXml +
   '<styleSheet xmlns="' +
   xlsxNs +
@@ -115,6 +115,18 @@ const xlsxStyles =
   // Index 7: like index 1 (bordered, centred, wrapped) plus the mm/dd/yyyy
   // number format, so detail dates stay real, sortable/filterable dates.
   '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1" applyFont="1" applyNumberFormat="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+// Additional borderless styles exclusively for formal publications.
+// Existing indexes 0–7 stay unchanged for the work-report/plan exporters.
+const xlsxDocumentStyles=[
+ '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>',
+ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>'
+].join("");
+const xlsxStyles=baseXlsxStyles.replace('cellXfs count="8"','cellXfs count="13"')
+ .replace("</cellXfs>",xlsxDocumentStyles+"</cellXfs>");
 
 // Shared sheet builder: callers own rows, merges, breaks and page setup.
 // Letter paper (paperSize 1); setup.scale prints at a fixed scale with
@@ -292,6 +304,58 @@ function printTextLines(value, width) {
     );
 }
 
+
+// One shared portrait, borderless, Word-like Excel layout for both types of
+// published document. Body and names are never shortened: long sections are
+// broken into print-safe rows and explicit Letter-paper page breaks.
+export function publicationXlsx({kind,title,periodStart,periodEnd,recipients=[],body,
+  publisher="",publishedAt=""}={}){
+ if(!["arrangement","notice"].includes(kind))throw Error("无效的文件类型");
+ const heading=kind==="arrangement"
+  ?"工作安排 / Work Arrangement / Plan de trabajo"
+  :"通知公告 / Notice / Aviso";
+ const name=String(title||"").trim(),content=String(body||"").trim();
+ if(!name||!content)throw Error("文件标题或正文不能为空");
+ const period=kind==="arrangement" ?
+  (periodStart&&periodEnd?(usDate(periodStart)+(periodStart===periodEnd?"":" — "+usDate(periodEnd))):""):"";
+ const names=(Array.isArray(recipients)?recipients:[]).map(x=>String(x||"").trim()).filter(Boolean).join("、");
+ const sheets=[],makeSheet=sheetMaker(sheets);
+ const setup={orientation:"portrait",scale:85,
+  margins:{left:0.65,right:0.65,top:0.7,bottom:0.7}};
+ makeSheet("正式文件",[10,12,14,14,12,10],setup,(row,merges,breaks,rows)=>{
+  let used=0;
+  const pageBudget=680; // 11-inch Letter less margins at 85% scale.
+  const add=(text,style,height)=>{
+   if(used+height>pageBudget&&used>0){breaks.push(rows.length);used=0;}
+   row([text],style,height);
+   const line=rows.length;merges.push("A"+line+":F"+line);
+   used+=height;
+  };
+  const long=(text,style=9)=>{
+   const chunks=splitPrintText(String(text||""),55,16);
+   for(const chunk of chunks){
+    const height=Math.max(26,Math.min(330,16*printTextLines(chunk,55)+12));
+    add(chunk,style,height);
+   }
+  };
+  add(heading,9,31);
+  long(name,8);
+  add("",9,12);
+  if(kind==="arrangement")
+   long("工作日期 / Work dates / Fechas de trabajo： "+period,11);
+  long("接收对象 / Recipients / Destinatarios： "+names,11);
+  add("",9,15);
+  // Existing line breaks and blank paragraphs must be kept byte-for-byte.
+  long(content,9);
+  add("",9,20);
+  // Keep the last two right-aligned lines on the same printed page.
+  if(used+72>pageBudget&&used>0){breaks.push(rows.length);used=0;}
+  add("发布人 / Issued by / Publicado por： "+String(publisher),10,34);
+  add("发布时间 / Issued on / Fecha de publicación： "+String(publishedAt),10,34);
+ });
+ const safe=name.replace(/[\\\\/:*?"<>|]/g,"").slice(0,40)||"文件";
+ return buildWorkbook(sheets,(kind==="arrangement"?"工作安排":"通知公告")+"-"+safe+".xlsx");
+}
 
 // Readable multi-sheet export, separate from the lossless JSON backup required
 // before a permanent employee deletion.
