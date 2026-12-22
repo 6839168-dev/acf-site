@@ -159,6 +159,11 @@ jobs:
       - name: Verify large publication recycle pagination and atomic clear
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/publication-recycle-pagination-test.sql
 
+      - name: Capture staged initialization inventory
+        run: |
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -qAt -v ON_ERROR_STOP=1 -f supabase/tests/current/initialization-inventory.sql > /tmp/acf-staged-inventory.jsonl
+          test -s /tmp/acf-staged-inventory.jsonl
+
       - name: Restore migration files for fresh-start verification
         run: |
           mv /tmp/acf-new-migrations/*.sql supabase/migrations/
@@ -170,6 +175,11 @@ jobs:
           set -euo pipefail
           supabase stop --no-backup
           supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
+          # Compare the fresh install before introducing any Auth test accounts.
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -qAt -v ON_ERROR_STOP=1 -f supabase/tests/current/initialization-inventory.sql > /tmp/acf-fresh-inventory.jsonl
+          test -s /tmp/acf-fresh-inventory.jsonl
+          diff -u /tmp/acf-staged-inventory.jsonl /tmp/acf-fresh-inventory.jsonl
+          echo "Initialization inventory matches ($(wc -l < /tmp/acf-fresh-inventory.jsonl) records)"
           eval "$(supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
           export ACF_TEST_ANON_KEY="$ANON_KEY" ACF_TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
           # Create the fixture with Auth itself so instance_id, identity and
