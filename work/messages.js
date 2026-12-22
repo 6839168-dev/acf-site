@@ -287,6 +287,7 @@ export const messages = {
   "时长*": ["Hours *", "Horas *"],
   "小时": [" h", " h"],
   "小时|summary": [" hours", " horas"],
+  "（续）": [" (cont.)", " (cont.)"],
   "完成情况": ["Status", "Estado"],
   "完成": ["Complete", "Completado"],
   "未完成": ["Incomplete", "Pendiente"],
