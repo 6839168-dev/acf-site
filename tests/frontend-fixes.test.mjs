@@ -137,7 +137,7 @@ assert.ok(app.includes('decision==="returned"&&!reason.value.trim()'));
 assert.match(app, /该催办已存在，未重复发送/);
 assert.match(app, /部分催办已存在，未重复发送/);
 assert.match(app, /added=check\(await db\.rpc\("assign_plan_tasks"/);
-assert.match(app, /while\(itemEditor\.entries\.length>1\)itemEditor\.remove/);
+assert.match(app, /body\.value="";title\.value="";/); // Both publication kinds use one shared body, no item-list reset.
 assert.match(app, /initialRecipients\.includes\(c\.value\)/);
 assert.match(app, /pendingWorkDates\.has\(t\.work_date\)/);
 assert.match(app, /pendingPlanPeriods\.has\(t\.period_start/);

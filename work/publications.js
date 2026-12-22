@@ -66,7 +66,7 @@ function recipientPicker(candidates,selected=null,extra=[]){
 function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],submitLabel=null,onSubmit=null}={}){
  const form=node("div");form.className="requestForm publicationEditor";
  const title=node("input");title.required=true;title.maxLength=200;
- title.value=initial.title||(kind==="arrangement"?uiText("工作安排"):"");
+ title.value=initial.title||(kind==="arrangement"&&initial.items?.length?uiText("工作安排"):"");
  const titleLabel=kind==="arrangement"?"工作安排标题":"通知标题";
  title.setAttribute("aria-label",uiText(titleLabel));
  form.append(createField(uiText(titleLabel),title,{span:true}));
@@ -114,7 +114,7 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  let baseline=snapshot();
  return {root:form,read,snapshot,isDirty:()=>baseline!==snapshot(),get fields(){return [title,body];},
   clearItems(){
-   body.value="";title.value=kind==="arrangement"?uiText("工作安排"):"";
+   body.value="";title.value="";
    if(start&&end){
     const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
     start.dispatchEvent(new Event("input",{bubbles:true}));

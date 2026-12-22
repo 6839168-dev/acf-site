@@ -797,13 +797,6 @@ export const messages = {
   "通知标题不能为空": ["Notice title cannot be empty", "El título no puede estar vacío"],
   "发布时间：": ["Published: ", "Publicado: "],
   "版本：": ["Version: ", "Versión: "],
-  "接收范围：": ["Recipients: ", "Destinatarios: "],
-  "阅读情况：已读 ": ["Read status: read ", "Estado de lectura: leído "],
-  "阅读情况：": ["Read status: ", "Estado de lectura: "],
-  "未发布": ["Not published", "Sin publicar"],
-  "已读（": ["Read (", "Leído ("],
-  "未读（": ["Unread (", "Sin leer ("],
-  "人）：": ["): ", "): "],
   "暂无内容": ["Nothing here yet", "Sin contenido"],
 
   "接收人 ": ["Recipients ", "Destinatarios "],
