@@ -173,6 +173,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
           supabase stop --no-backup
           supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
           # Compare the fresh install before introducing any Auth test accounts.
@@ -180,55 +181,54 @@ jobs:
           test -s /tmp/acf-fresh-inventory.jsonl
           diff -u /tmp/acf-staged-inventory.jsonl /tmp/acf-fresh-inventory.jsonl
           echo "Initialization inventory matches ($(wc -l < /tmp/acf-fresh-inventory.jsonl) records)"
-          eval "$(supabase status -o env | grep -E '^(ANON_KEY|SERVICE_ROLE_KEY)=')"
-          export ACF_TEST_ANON_KEY="$ANON_KEY" ACF_TEST_SERVICE_KEY="$SERVICE_ROLE_KEY"
-          # Create the fixture with Auth itself so instance_id, identity and
-          # password metadata are initialized by GoTrue, not guessed in SQL.
-          export ACF_TEST_OWNER_ID="$(node --input-type=module <<'JS'
-          const internalEmail="acf-owner-integration".padEnd(64,"0").replace(/[^a-f0-9]/g,"a")+"@login.acf.invalid";
-          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users",{
-            method:"POST",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
-            body:JSON.stringify({email:internalEmail,password:"AcfLocalTest-Old-2026!",email_confirm:true})
-          });
-          if(!response.ok)throw Error("Local Auth fixture creation failed: "+response.status+" "+await response.text());
-          const user=await response.json();
-          if(!/^[0-9a-f-]{36}$/i.test(user.id??""))throw Error("Missing local Auth fixture ID");
-          process.stdout.write(user.id);
-          JS
-          )"
-          test -n "$ACF_TEST_OWNER_ID"
-          # First-administrator bootstrap in the migrated schema:
-          # profile (non-admin) -> set is_admin with the sole-admin guard
-          # briefly disabled -> register system_owner. Binding first would
-          # make protect_system_owner reject the is_admin update, and a
-          # direct is_admin insert is rejected by guard_sole_admin_profile.
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -v owner_id="$ACF_TEST_OWNER_ID" <<'SQL'
-          insert into public.profiles(id,display_name) values (:'owner_id','Integration owner');
-          alter table public.profiles disable trigger guard_sole_admin_profile;
-          update public.profiles set is_admin=true where id=:'owner_id';
-          alter table public.profiles enable trigger guard_sole_admin_profile;
-          insert into acf_private.system_owner(user_id) values (:'owner_id');
-          SQL
-          node --input-type=module <<'JS'
-          const response=await fetch("http://127.0.0.1:54321/auth/v1/admin/users/"+process.env.ACF_TEST_OWNER_ID,{
-            method:"PUT",headers:{apikey:process.env.ACF_TEST_SERVICE_KEY,Authorization:"Bearer "+process.env.ACF_TEST_SERVICE_KEY,"Content-Type":"application/json"},
-            body:JSON.stringify({email:"acf-owner-integration@example.invalid",password:"AcfLocalTest-Old-2026!",email_confirm:true,app_metadata:{acf_auth_address:"acf-owner-integration@example.invalid",acf_account:"acf-owner-integration@example.invalid",acf_account_actor:process.env.ACF_TEST_OWNER_ID}})
-          });
-          if(!response.ok)throw Error("Local owner setup failed: "+response.status+" "+await response.text());
-          JS
-          # No design files are installed here: supabase start above applied
-          # every migration in supabase/migrations (old + 20261217 batches)
-          # to the fresh database, exactly as a production deploy would.
-          supabase functions serve > /tmp/acf-owner-edge.log 2>&1 &
-          EDGE_PID=$!
-          trap 'kill "$EDGE_PID" 2>/dev/null || true; supabase stop --no-backup >/dev/null 2>&1 || true' EXIT
-          for attempt in $(seq 1 60); do
-            if curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/change-owner-email >/dev/null && curl -fsS -X OPTIONS -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" http://127.0.0.1:54321/functions/v1/manage-employees >/dev/null; then break; fi
-            if [ "$attempt" = 60 ]; then tail -60 /tmp/acf-owner-edge.log; exit 1; fi
+          # Generate from the verified fresh database before Auth fixtures.
+          bash scripts/initialization-baseline.sh generate
+          bash scripts/test-local-auth.sh
+
+      - name: Rehearse candidate baseline in a new empty stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only this disposable checkout changes. Restore all migration files
+          # even on failure, and never link a production project.
+          migration_dir="$(mktemp -d /tmp/acf-baseline-migrations.XXXXXX)"
+          cleanup() {
+            supabase stop --no-backup >/dev/null 2>&1 || true
+            shopt -s nullglob
+            files=("$migration_dir"/*.sql)
+            if (( ${#files[@]} )); then mv "${files[@]}" supabase/migrations/; fi
+            rmdir "$migration_dir"
+          }
+          trap cleanup EXIT
+          mv supabase/migrations/*.sql "$migration_dir/"
+          supabase start -x studio,mailpit,imgproxy,storage-api,realtime,logflare,vector,supavisor
+          bash scripts/initialization-baseline.sh restore
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -qAt -v ON_ERROR_STOP=1 -f supabase/tests/current/initialization-inventory.sql > /tmp/acf-baseline-inventory.jsonl
+          test -s /tmp/acf-baseline-inventory.jsonl
+          diff -u /tmp/acf-fresh-inventory.jsonl /tmp/acf-baseline-inventory.jsonl
+          echo "Baseline inventory matches ($(wc -l < /tmp/acf-baseline-inventory.jsonl) records)"
+          # Re-run tests written for the final schema, not historical mid-chain
+          # snapshots whose old business rules were subsequently replaced.
+          for test in query-performance-test rpc-exposure-test publication-recycle-pagination-test; do
+            psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "supabase/tests/current/$test.sql"
+          done
+          # PostgREST started before the candidate was installed. Reload and
+          # verify that the real anonymous API sees the installed schema.
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+          eval "$(supabase status -o env | grep -E '^ANON_KEY=')"
+          for attempt in $(seq 1 30); do
+            if curl -fsS -X POST -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:54321/rest/v1/rpc/system_display_config >/dev/null; then break; fi
+            if [ "$attempt" = 30 ]; then echo "Candidate REST schema did not become available" >&2; exit 1; fi
             sleep 2
           done
-          node tests/employee-auth-transaction.test.mjs
-          if ! node tests/owner-email-auth.test.mjs; then
-            tail -60 /tmp/acf-owner-edge.log
-            exit 1
-          fi
+          bash scripts/test-local-auth.sh
+
+      - name: Preserve verified initialization candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: acf-initialization-candidate
+          path: |
+            /tmp/acf-baseline-candidate.sql
+            /tmp/acf-baseline-candidate.sha256
+          if-no-files-found: error
+          retention-days: 30
