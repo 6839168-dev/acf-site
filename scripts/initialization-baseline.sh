@@ -35,6 +35,10 @@ case ${1:-} in
         sed -e 's/^CREATE SCHEMA public;$/CREATE SCHEMA IF NOT EXISTS public;/' \
             -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public /b' \
             -e '/^ALTER DEFAULT PRIVILEGES FOR ROLE .* IN SCHEMA public /d'
+      # Reconcile API object grants explicitly. The pristine platform's default
+      # ACLs may otherwise add permissions during CREATE even when the dump
+      # describes the correct source ACL. All changes remain transactional.
+      db_psql -f - < scripts/baseline-public-acl.sql
       # Schema-selected dumps do not include triggers on auth.users. Capture
       # only external triggers implemented by an ACF routine, plus their state.
       db_psql <<'SQL'
