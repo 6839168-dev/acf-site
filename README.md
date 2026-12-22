@@ -39,7 +39,7 @@
 | scripts/vendor-supabase.mjs | 生成本地 Supabase 浏览器 SDK（work/vendor/，不入库） |
 | supabase/migrations/ | 按时间排序的数据库迁移、约束、行级安全策略和事务函数 |
 | supabase/functions/ | acf-login、manage-employees、change-owner-email 及共用的 _shared/account.ts |
-| tests/、supabase/tests/、supabase/design/ | Node 回归、SQL 回归与各批次设计测试 |
+| tests/、supabase/tests/、supabase/tests/current/ | Node 回归、旧版 SQL 回归与新版各批次 SQL 回归 |
 | vercel.json | Vercel 构建命令、dist 输出目录与安全/缓存响应头 |
 
 ## 本地运行与初始化
@@ -57,7 +57,7 @@
 
 ## 回归、备份与恢复
 
-CI（.github/workflows/report-regression.yml）在隔离数据库上跑完整回归：先在旧结构上跑 supabase/tests/ 的 13 个 SQL 用例，再逐批应用 2026-12-17/18 迁移并跑各批次 supabase/design/ 设计测试（含 1005 条通知回收记录的分页和原子分类清空专项），最后全新启动验证全部迁移可自动应用，并用真实本地 Auth 跑管理员邮箱、员工凭据及删除权限分离、先停用再删除、注销/恢复/重新启用/会话撤销/永久清除集成测试。前端侧有 23 个 Node 回归文件（日期、权限与授权组、管理下拉、会话、分页、备份界面、静态构建白名单、三语词表等，四路并行）加 2 个 Chrome 浏览器测试（本地 SDK、启动与渲染性能）。同一分支的新运行会取消被取代的 PR 运行，main 推送不取消；纯文档（.md）推送跳过 CI。本地手动跑 SQL 用例时，在独立测试项目按序应用迁移，再用同一数据库连接完整执行每个文件的 BEGIN 至 ROLLBACK；重置用例要求空业务库。设备端待验收场景维护在开发档案。
+CI（.github/workflows/report-regression.yml）在隔离数据库上跑完整回归：先在旧结构上跑 supabase/tests/ 的 13 个 SQL 用例，再逐批应用 2026-12-17/18 迁移并跑各批次 supabase/tests/current/ 设计测试（含 1005 条通知回收记录的分页和原子分类清空专项），最后全新启动验证全部迁移可自动应用，并用真实本地 Auth 跑管理员邮箱、员工凭据及删除权限分离、先停用再删除、注销/恢复/重新启用/会话撤销/永久清除集成测试。前端侧有 23 个 Node 回归文件（日期、权限与授权组、管理下拉、会话、分页、备份界面、静态构建白名单、三语词表等，四路并行）加 2 个 Chrome 浏览器测试（本地 SDK、启动与渲染性能）。同一分支的新运行会取消被取代的 PR 运行，main 推送不取消；纯文档（.md）推送跳过 CI。本地手动跑 SQL 用例时，在独立测试项目按序应用迁移，再用同一数据库连接完整执行每个文件的 BEGIN 至 ROLLBACK；重置用例要求空业务库。设备端待验收场景维护在开发档案。
 
 发布数据库变更前备份认证和业务数据，记录静态版本、迁移编号与函数版本。恢复演练使用独立实例，核对 auth、public、acf_private、员工 UUID、报表版本、行级安全策略及清理定时任务。验证旧账号、报表汇总与访问范围后再决定生产切换。
 

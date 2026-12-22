@@ -105,7 +105,7 @@ jobs:
           done
       - name: Apply migration batches 0-1 (clear legacy data, permission cutover)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217010000_clear_legacy_data.sql -f /tmp/acf-new-migrations/20261217020000_operation_permission_cutover.sql -f supabase/design/operation-permissions-test.sql -f supabase/design/operation-access-test.sql -f supabase/design/operation-actors-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217010000_clear_legacy_data.sql -f /tmp/acf-new-migrations/20261217020000_operation_permission_cutover.sql -f supabase/tests/current/operation-permissions-test.sql -f supabase/tests/current/operation-access-test.sql -f supabase/tests/current/operation-actors-test.sql
 
       - name: Apply migration batch 2 (work and plan system)
         # Each test file runs once. draft_save_retry / plan-submit /
@@ -117,29 +117,29 @@ jobs:
         # 2026-12-18; do not re-add repeats without a state change
         # between them.
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/design/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/design/report-management-cutover-test.sql -f supabase/design/plan-storage-test.sql -f supabase/design/plan-draft-test.sql -f supabase/design/plan-submit-test.sql -f supabase/design/plan-approval-test.sql -f supabase/design/plan-tasks-test.sql -f supabase/design/plan-recycle-test.sql -f supabase/design/plan-employee-data-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217030000_plan_work_system.sql -f supabase/tests/current/report-workflow-cutover-test.sql -f supabase/tests/draft_save_retry.sql -f supabase/tests/current/report-management-cutover-test.sql -f supabase/tests/current/plan-storage-test.sql -f supabase/tests/current/plan-draft-test.sql -f supabase/tests/current/plan-submit-test.sql -f supabase/tests/current/plan-approval-test.sql -f supabase/tests/current/plan-tasks-test.sql -f supabase/tests/current/plan-recycle-test.sql -f supabase/tests/current/plan-employee-data-test.sql
 
       - name: Apply migration batch 3 (sole owner, owner email, publications)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217040000_owner_and_publications.sql -f supabase/design/sole-owner-test.sql -f supabase/design/owner-email-change-test.sql -f supabase/design/arrangements-notices-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217040000_owner_and_publications.sql -f supabase/tests/current/sole-owner-test.sql -f supabase/tests/current/owner-email-change-test.sql -f supabase/tests/current/arrangements-notices-test.sql
 
       - name: Apply migration batch 4 (configuration and backup)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217050000_configuration_and_backup.sql -f supabase/design/report-pagination-config-test.sql -f supabase/design/backup-publications-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217050000_configuration_and_backup.sql -f supabase/tests/current/report-pagination-config-test.sql -f supabase/tests/current/backup-publications-test.sql
 
       - name: Apply migration batch 5 (permission groups and audit fixes)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217060000_permission_groups_and_audit_fixes.sql -f supabase/design/permission-groups-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217060000_permission_groups_and_audit_fixes.sql -f supabase/tests/current/permission-groups-test.sql
 
       - name: Apply migration batch 6 (leader logs, locked grants, log narrowing, session revocation and audit, plan pagination, administrator report guard, daily operation logs, publication kind filter)
         run: |
-          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/design/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/design/plan-pagination-test.sql -f /tmp/acf-new-migrations/20261218050000_admin_report_delete_guard.sql -f supabase/design/admin-report-guard-test.sql -f /tmp/acf-new-migrations/20261218060000_daily_operation_logs.sql -f supabase/design/daily-operation-logs-test.sql -f /tmp/acf-new-migrations/20261218070000_fix_publication_kind_filter.sql -f supabase/design/publication-kind-filter-test.sql
+          psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261217070000_leader_read_logs.sql -f /tmp/acf-new-migrations/20261218010000_preserve_locked_grants.sql -f /tmp/acf-new-migrations/20261218020000_narrow_management_logs.sql -f /tmp/acf-new-migrations/20261218030000_session_revocation_and_audit.sql -f supabase/tests/current/session-revocation-audit-test.sql -f /tmp/acf-new-migrations/20261218040000_my_plan_versions_pagination.sql -f supabase/tests/current/plan-pagination-test.sql -f /tmp/acf-new-migrations/20261218050000_admin_report_delete_guard.sql -f supabase/tests/current/admin-report-guard-test.sql -f /tmp/acf-new-migrations/20261218060000_daily_operation_logs.sql -f supabase/tests/current/daily-operation-logs-test.sql -f /tmp/acf-new-migrations/20261218070000_fix_publication_kind_filter.sql -f supabase/tests/current/publication-kind-filter-test.sql
 
       - name: Verify publication retries and independent same-title notices
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219010000_publication_save_receipts.sql -f supabase/design/publication-retry-test.sql
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219010000_publication_save_receipts.sql -f supabase/tests/current/publication-retry-test.sql
 
       - name: Verify credential change rollback and revocation
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219020000_atomic_employee_credentials.sql -f supabase/design/atomic-employee-credentials-test.sql
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f /tmp/acf-new-migrations/20261219020000_atomic_employee_credentials.sql -f supabase/tests/current/atomic-employee-credentials-test.sql
 
       - name: Apply post-credential migrations in chronological order
         run: |
@@ -151,13 +151,13 @@ jobs:
           done
 
       - name: Verify database query performance indexes and RLS behavior
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/query-performance-test.sql
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/query-performance-test.sql
 
       - name: Verify public RPC exposure and privileged helper grants
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/rpc-exposure-test.sql
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/rpc-exposure-test.sql
 
       - name: Verify large publication recycle pagination and atomic clear
-        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/design/publication-recycle-pagination-test.sql
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/publication-recycle-pagination-test.sql
 
       - name: Restore migration files for fresh-start verification
         run: |

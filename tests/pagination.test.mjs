@@ -128,12 +128,12 @@ const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
 const [app,management,ui,migration,storage,recycle,workflow]=await Promise.all([
   read("work/app.js"),read("work/management.js"),read("work/ui.js"),
   read("supabase/migrations/20261218040000_my_plan_versions_pagination.sql"),
-  read("supabase/design/plan-storage.sql"),
-  read("supabase/design/plan-recycle.sql"),
+  read("supabase/archive/design/plan-storage.sql"),
+  read("supabase/archive/design/plan-recycle.sql"),
   read(".github/workflows/report-regression.yml"),
 ]);
 // Migration: four-parameter replacement, outer order + limit/offset,
-// revoke/grant, DB-first deployment note. Design sources stay in sync.
+// revoke/grant, DB-first deployment note. Archived design snapshots check the historical signatures.
 assert.match(migration,/drop function public\.my_plan_versions\(date,date\);/);
 assert.match(migration,/create function public\.my_plan_versions\(from_date date, to_date date, page_size integer default 1000, page_offset integer default 0\)/);
 assert.match(migration,/order by latest\.period_start desc,latest\.period_end desc\s+limit page_size offset page_offset;/);
