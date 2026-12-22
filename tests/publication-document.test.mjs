@@ -84,7 +84,7 @@ assert.doesNotMatch(ui,/await publicationFile\(/);
 assert.doesNotMatch(ui,/\\.txt"/);
 assert.match(ui,/function publicationRecordCard/);
 assert.match(ui,/publicationCardDates/);
-assert.match(styles,/\\.publicationCard \\.dailyHead strong/);
+assert.ok(styles.includes(".publicationCard .dailyHead strong"));
 assert.match(styles,/white-space:normal; overflow-wrap:anywhere/);
 assert.doesNotMatch(app,/planRecordItem,planItemCount,copyCard/);
 assert.match(migration,/create or replace function acf_private\.validate_backup_publications/);
