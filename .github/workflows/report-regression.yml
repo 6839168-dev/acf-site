@@ -160,6 +160,9 @@ jobs:
       - name: Verify public RPC exposure and privileged helper grants
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/rpc-exposure-test.sql
 
+      - name: Verify work applicant dismissal and notification grants
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/work-applicant-dismissal-test.sql
+
       - name: Verify large publication recycle pagination and atomic clear
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/publication-recycle-pagination-test.sql
 
@@ -213,7 +216,7 @@ jobs:
           echo "Baseline inventory matches ($(wc -l < /tmp/acf-baseline-inventory.jsonl) records)"
           # Re-run tests written for the final schema, not historical mid-chain
           # snapshots whose old business rules were subsequently replaced.
-          for test in query-performance-test rpc-exposure-test publication-recycle-pagination-test; do
+          for test in query-performance-test rpc-exposure-test work-applicant-dismissal-test publication-recycle-pagination-test; do
             psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f "supabase/tests/current/$test.sql"
           done
           # PostgREST started before the candidate was installed. Reload and

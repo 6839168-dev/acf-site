@@ -2,9 +2,11 @@
 -- The local Supabase stack already assigns default privileges when a new
 -- object is created. A schema-only dump assumes objects are created with
 -- ordinary PostgreSQL defaults; on restore, platform defaults can add
--- privileges absent in the source. Rebuild the two affected API roles'
+-- privileges absent in the source. Rebuild the three Supabase API roles'
 -- grants from the verified source, without touching extension objects or
--- ownership, other roles, RLS, or the platform's default privilege policy.
+-- ownership, roles outside anon/authenticated/service_role, RLS, or the
+-- platform's default privilege policy. service_role must also be replayed:
+-- a hosted-only or authenticated-only application RPC may explicitly withhold it.
 set search_path = pg_catalog;
 with relations as (
   select c.oid, c.relkind, c.relacl, c.relowner,
@@ -25,14 +27,14 @@ with relations as (
     and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype='e')
 ), statements as (
   select 0 as phase,target as object_name,
-    format('REVOKE ALL PRIVILEGES ON %s FROM anon, authenticated;',target) as statement
+    format('REVOKE ALL PRIVILEGES ON %s FROM anon, authenticated, service_role;',target) as statement
   from objects
   union all
   select 1,o.target,
     format('GRANT %s ON %s TO %I%s;',string_agg(a.privilege_type,', ' order by a.privilege_type),
       o.target,pg_get_userbyid(a.grantee),case when a.is_grantable then ' WITH GRANT OPTION' else '' end)
   from objects o cross join lateral aclexplode(o.acl) a
-  where a.grantee in ('anon'::regrole,'authenticated'::regrole)
+  where a.grantee in ('anon'::regrole,'authenticated'::regrole,'service_role'::regrole)
   group by o.target,a.grantee,a.is_grantable
   union all
   -- Table-level REVOKE may also clear column grants. Recreate any source
@@ -43,6 +45,6 @@ with relations as (
   from relations r join pg_attribute a on a.attrelid=r.oid
   cross join lateral aclexplode(a.attacl) g
   where a.attnum>0 and not a.attisdropped
-    and g.grantee in ('anon'::regrole,'authenticated'::regrole)
+    and g.grantee in ('anon'::regrole,'authenticated'::regrole,'service_role'::regrole)
 )
 select statement from statements order by phase,object_name collate "C",statement collate "C";
