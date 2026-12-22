@@ -1716,13 +1716,13 @@ function employeePurgeButton(id,name,refresh=()=>loadAdmin(true),current=()=>tru
   },"danger");
 }
 function employeeBackupButton(id) {
-  return createDownloadAction(uiText("下载员工数据备份"),async()=>{
+  return createDownloadAction(uiText("下载员工资料 Excel"),async()=>{
     if(backupBusy||preflightBusy||restoreBusy||!me?.active||!me.is_admin)return;
     const owner=me.id;
     const stillCurrent=()=>me?.id===owner&&me.active&&me.is_admin;
     backupBusy=true;
     try{
-      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工数据备份")}))return;
+      if(!await askConfirm(uiText("备份文件含内部资料，请妥善保管。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("下载员工资料 Excel")}))return;
       if(!stillCurrent())return;
       const data=check(await db.rpc("employee_removal_backup",{employee:id}));
       if(!stillCurrent())return;

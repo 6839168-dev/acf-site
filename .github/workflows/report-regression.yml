@@ -73,6 +73,7 @@ jobs:
             'node tests/plan-export.test.mjs' \
             'node tests/plan-recycle-ui.test.mjs' \
             'node tests/report-pagination-config.test.mjs' \
+            'node tests/muse-qa.test.mjs' \
             'node tests/frontend-fixes.test.mjs' \
             'node tests/pagination.test.mjs' \
             'node tests/daily-operation-logs.test.mjs' \
