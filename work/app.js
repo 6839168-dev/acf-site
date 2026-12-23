@@ -565,7 +565,7 @@ function personalSettingsSnapshot() {
 let savedPersonalSettings = null;
 let settingsSaving=false;
 function settingsCurrent(owner,permission=()=>true){return me?.id===owner&&me.active&&permission();}
-function settingsSubmit(fn){return safe(async e=>{if(settingsSaving||!me?.active)return;settingsSaving=true;try{await fn(e,me.id);}finally{settingsSaving=false;}});}
+function settingsSubmit(fn){return safe(async e=>{if(settingsSaving||!me?.active)return;settingsSaving=true;try{await fn(e,me.id);}finally{settingsSaving=false;refreshUnsavedBadges();}});}
 $("preferencesTab").onclick = () => {
   for (const section of $("preferences").querySelectorAll("details")) section.open=false;
   $("navigationPreferences").hidden = !(hasManagementRole());
@@ -656,11 +656,15 @@ function systemConfigValues() {
     values[key]=key==="report_page_days"?Number($(id).value):$(id).value.trim();
   return values;
 }
-function systemConfigDirty() {
-  if(!settings||$("systemConfigForm").hidden)return false;
+function systemConfigDirtyFields() {
+  if(!settings||$("systemConfigForm").hidden)return [];
   const values=systemConfigValues();
-  return configFields.some(([,key])=>values[key]!==settings[key]);
+  return configFields.filter(([,key])=>{
+    const saved=key==="report_page_days"?Number(settings[key]):String(settings[key]??"").trim();
+    return values[key]!==saved;
+  }).map(([id])=>$(id));
 }
+function systemConfigDirty() { return systemConfigDirtyFields().length>0; }
 $("systemConfigForm").onsubmit=settingsSubmit(async(e,owner)=>{
   e.preventDefault();
   try {
@@ -723,18 +727,66 @@ function safe(fn) {
     } finally { busyButton?.removeAttribute("aria-busy"); }
   };
 }
-function hasUnsavedSettings() {
-  if(!me) return false;
+function unsavedSettingsItems() {
+  if(!me) return [];
+  const items=[];
+  const fieldLabel=el=>el.labels?.[0]?.childNodes[0]?.textContent.trim()||el.id;
   if(!$("admin").hidden) {
-    if(String(settings.submission_deadline_days ?? "")!==$("deadline").value) return true;
-    if(systemConfigDirty()) return true;
-    if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.hasUnsavedChanges?.())) return true;
+    // Only judge the deadline when its form is actually shown to this
+    // user; a hidden/unsynced form must not block navigation.
+    if(settings&&!$("systemForm").hidden
+      &&String(settings.submission_deadline_days ?? "")!==$("deadline").value)
+      items.push({label:uiText("报表提交期限"),element:$("deadline")});
+    for(const el of systemConfigDirtyFields())
+      items.push({label:fieldLabel(el),element:el});
+    for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]"))
+      if(d.hasUnsavedChanges?.())
+        items.push({label:d.querySelector(":scope > summary")?.textContent.trim()||uiText("员工管理"),element:d});
   }
   if(!$("preferences").hidden) {
-    if(ownerEmailBusy || (ownerEmailPanel.open && ownerEmailFields.some(f=>f.value))) return true;
-    return savedPersonalSettings !== null && personalSettingsSnapshot() !== savedPersonalSettings;
+    if(ownerEmailBusy || (ownerEmailPanel.open && ownerEmailFields.some(f=>f.value)))
+      items.push({label:uiText("更换邮箱"),element:ownerEmailPanel});
+    else if(savedPersonalSettings !== null && personalSettingsSnapshot() !== savedPersonalSettings)
+      items.push({label:uiText("个人设置"),element:$("prefForm")});
   }
-  return false;
+  return items;
+}
+function hasUnsavedSettings() { return unsavedSettingsItems().length>0; }
+// Mark the fold-card summaries that contain unsaved settings so the
+// user can see where they are without opening every section.
+function refreshUnsavedBadges() {
+  const dirty=new Set(unsavedSettingsItems().map(({element})=>{
+    let node=element;
+    while(node&&!(node.tagName==="DETAILS"&&node.parentElement?.id!=="admin"
+      &&node.parentElement?.id!=="preferences")) node=node.parentElement;
+    return node;
+  }).filter(Boolean));
+  for(const card of document.querySelectorAll("#admin > details, #preferences details.foldCard")) {
+    const summary=card.querySelector(":scope > summary");
+    if(!summary) continue;
+    let badge=summary.querySelector(":scope > .unsavedBadge");
+    if(dirty.has(card)) {
+      if(!badge){badge=document.createElement("span");badge.className="unsavedBadge";summary.append(badge);}
+      badge.textContent=uiText("未保存");
+    } else badge?.remove();
+  }
+}
+for(const eventName of ["input","change"])
+  document.addEventListener(eventName,event=>{
+    if(event.target.closest?.("#admin,#preferences")) refreshUnsavedBadges();
+  });
+// "Keep editing" goes straight to the first unsaved field: unfold its
+// sections, scroll to it, focus and briefly highlight it.
+function locateUnsavedSetting(item) {
+  if(!item) return;
+  let node=item.element;
+  while(node){ if(node.tagName==="DETAILS") node.open=true; node=node.parentElement; }
+  const target=item.element.matches?.("input,select,textarea")?item.element
+    :item.element.querySelector?.("input,select,textarea")||item.element;
+  target.scrollIntoView({block:"center"});
+  target.focus?.({preventScroll:true});
+  target.classList?.add("unsavedHighlight");
+  setTimeout(()=>target.classList?.remove("unsavedHighlight"),2500);
 }
 // Intercept only navigation controls, before their existing handlers run.
 let settingsNavigationPending=false;
@@ -764,7 +816,13 @@ document.addEventListener("click",async event=>{
       if(!hasUnsavedSettings()){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if([...$("admin").querySelectorAll("details[data-employee-editor][open]")].some(d=>d.isSaving?.())) return;
-    if(!await askDiscard(uiText("有未保存的设置，确定放弃修改吗？"))) return;
+    const unsavedItems=unsavedSettingsItems();
+    if(unsavedItems.length&&!await askDiscard(
+      uiText("有未保存的设置，确定放弃修改吗？")+"\n"
+      +unsavedItems.map(item=>"· "+item.label).join("\n"))) {
+      locateUnsavedSetting(unsavedItems[0]);
+      return;
+    }
     for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
     $("deadline").value=settings.submission_deadline_days ?? "";
     syncSystemConfigForm();
@@ -774,6 +832,7 @@ document.addEventListener("click",async event=>{
     $("customWords").value=(prefs.quick_words ?? settings.quick_words).join("\n");
     wordMode();
     clearOwnerEmailForm();ownerEmailPanel.open=false;
+    refreshUnsavedBadges();
     settingsNavigationReplay=true;
     try { target.click(); } finally { settingsNavigationReplay=false; }
   } catch(error) { msg(translateError(error.message)); }

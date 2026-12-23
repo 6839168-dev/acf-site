@@ -17,6 +17,7 @@ export const messages = {
   "写工作安排": ["Write an assignment","Redactar asignación"],
   "写通知": ["Write a notice","Redactar aviso"],
   "继续编辑": ["Keep editing","Seguir editando"],
+  "未保存": ["Unsaved","Sin guardar"],
   "放弃修改": ["Discard changes","Descartar cambios"],
   "领导自带": ["Included for leaders","Incluido para líderes"],
   "保留草稿": ["Keep draft","Conservar borrador"],
