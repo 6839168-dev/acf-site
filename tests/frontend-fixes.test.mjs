@@ -425,3 +425,8 @@ assert.match(app,/unsavedItems\.map\(item=>"· "\+item\.label\)/);
 assert.match(app,/locateUnsavedSetting\(unsavedItems\[0\]\)/);
 assert.match(app,/function refreshUnsavedBadges\(\)/);
 assert.deepEqual(messages["未保存"],["Unsaved","Sin guardar"]);
+// Regression: the badge lookup must match the top fold card that
+// contains the dirty field. The previous ancestor walk skipped cards
+// directly under #admin/#preferences, so the badge never appeared.
+assert.match(app,/items\.some\(\(\{element\}\)=>element===card\|\|card\.contains\(element\)\|\|element\.contains\?\.\(card\)\)/);
+assert.doesNotMatch(app,/parentElement\?\.id!=="admin"/);
