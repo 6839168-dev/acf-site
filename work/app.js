@@ -730,7 +730,7 @@ function safe(fn) {
 function unsavedSettingsItems() {
   if(!me) return [];
   const items=[];
-  const fieldLabel=el=>el.labels?.[0]?.childNodes[0]?.textContent.trim()||el.id;
+  const fieldLabel=el=>el.labels?.[0]?.querySelector("span")?.textContent.trim()||el.labels?.[0]?.childNodes[0]?.textContent.trim()||el.id;
   if(!$("admin").hidden) {
     // Only judge the deadline when its form is actually shown to this
     // user; a hidden/unsynced form must not block navigation.
@@ -746,8 +746,17 @@ function unsavedSettingsItems() {
   if(!$("preferences").hidden) {
     if(ownerEmailBusy || (ownerEmailPanel.open && ownerEmailFields.some(f=>f.value)))
       items.push({label:uiText("更换邮箱"),element:ownerEmailPanel});
-    else if(savedPersonalSettings !== null && personalSettingsSnapshot() !== savedPersonalSettings)
-      items.push({label:uiText("个人设置"),element:$("prefForm")});
+    else if(savedPersonalSettings !== null && personalSettingsSnapshot() !== savedPersonalSettings) {
+      // Name the actual changed fields so the badge and the
+      // keep-editing jump land on the right fold card.
+      const saved=JSON.parse(savedPersonalSettings);
+      const current=JSON.parse(personalSettingsSnapshot());
+      const fields=[$("defaultShift"),$("showPersonalFunctions"),$("wordMode"),$("customWords")];
+      fields.forEach((el,index)=>{
+        if(current[index]!==saved[index]) items.push({label:fieldLabel(el),element:el});
+      });
+      if(!items.length) items.push({label:uiText("个人设置"),element:$("prefForm")});
+    }
   }
   return items;
 }
@@ -755,17 +764,15 @@ function hasUnsavedSettings() { return unsavedSettingsItems().length>0; }
 // Mark the fold-card summaries that contain unsaved settings so the
 // user can see where they are without opening every section.
 function refreshUnsavedBadges() {
-  const dirty=new Set(unsavedSettingsItems().map(({element})=>{
-    let node=element;
-    while(node&&!(node.tagName==="DETAILS"&&node.parentElement?.id!=="admin"
-      &&node.parentElement?.id!=="preferences")) node=node.parentElement;
-    return node;
-  }).filter(Boolean));
+  // A card is dirty when an unsaved element is the card itself, sits
+  // inside it (deadline/system-config fields, employee editor), or
+  // wraps it (the personal-settings form wraps its fold cards).
+  const items=unsavedSettingsItems();
   for(const card of document.querySelectorAll("#admin > details, #preferences details.foldCard")) {
     const summary=card.querySelector(":scope > summary");
     if(!summary) continue;
     let badge=summary.querySelector(":scope > .unsavedBadge");
-    if(dirty.has(card)) {
+    if(items.some(({element})=>element===card||card.contains(element)||element.contains?.(card))) {
       if(!badge){badge=document.createElement("span");badge.className="unsavedBadge";summary.append(badge);}
       badge.textContent=uiText("未保存");
     } else badge?.remove();
