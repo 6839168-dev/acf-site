@@ -415,3 +415,13 @@ assert.match(app,/if\(unchanged\)syncSystemConfigForm\(\)/);
 assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction\("change-owner-email"/);
 assert.match(app,/if\(confirmation!==uiText\("确认清理"\)\|\|!current\(\)\) return;/);
 assert.match(app,/verified.user\?\.id!==owner/);
+
+// Unsaved-settings guard names the dirty items, "keep editing" locates
+// the first one, fold summaries carry an unsaved badge, and a hidden
+// deadline form never blocks navigation.
+assert.match(app,/function unsavedSettingsItems\(\)/);
+assert.match(app,/settings&&!\$\("systemForm"\)\.hidden/);
+assert.match(app,/unsavedItems\.map\(item=>"· "\+item\.label\)/);
+assert.match(app,/locateUnsavedSetting\(unsavedItems\[0\]\)/);
+assert.match(app,/function refreshUnsavedBadges\(\)/);
+assert.deepEqual(messages["未保存"],["Unsaved","Sin guardar"]);
