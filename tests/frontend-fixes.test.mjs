@@ -430,3 +430,23 @@ assert.deepEqual(messages["未保存"],["Unsaved","Sin guardar"]);
 // directly under #admin/#preferences, so the badge never appeared.
 assert.match(app,/items\.some\(\(\{element\}\)=>element===card\|\|card\.contains\(element\)\|\|element\.contains\?\.\(card\)\)/);
 assert.doesNotMatch(app,/parentElement\?\.id!=="admin"/);
+
+
+// Language switching checks actual unsaved form changes, not historical
+// typing, and Keep Editing navigates without clearing the editor.
+assert.doesNotMatch(app,/hasTypedInput/);
+assert.match(app,/function workEntrySnapshot\(\)/);
+assert.match(app,/function workEntryDirty\(\)/);
+assert.match(app,/function markWorkEntrySaved\(\)/);
+assert.match(app,/function reset\(\) \{[\s\S]*?markWorkEntrySaved\(\);/);
+assert.match(app,/function editRecord\(r\) \{[\s\S]*?markWorkEntrySaved\(\);[\s\S]*?view\("entry"\);/);
+assert.match(app,/if\(!workEntryDirty\(\)\)reset\(\);/);
+assert.match(app,/function languageUnsavedTarget\(\)/);
+assert.match(app,/return targets.find\(item=>!\$\(item.section\).hidden\)\|\|targets\[0\]\|\|null;/);
+assert.match(app,/function resumeLanguageEditing\(target\)/);
+assert.match(app,/if\(\$\(target.section\).hidden\)view\(target.section,false\);/);
+assert.match(app,/resumeLanguageEditing\(unsaved\);/);
+assert.match(app,/requestForm\?\.hasUnsavedChanges\?\.\(\)/);
+assert.match(app,/function publicationUnsavedTarget\(\)/);
+assert.match(app,/form.hasUnsavedChanges=\(\)=>snapshot\(\)!==initial;/);
+assert.match(app,/form.hasUnsavedChanges=\(\)=>!sent/);
