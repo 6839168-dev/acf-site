@@ -846,7 +846,7 @@ document.addEventListener("click",async event=>{
   finally { settingsNavigationPending=false; }
 },true);
 window.addEventListener("beforeunload",event=>{
-  if(languageReload || (!hasUnsavedSettings()&&!planContent.value.trim()&&!planSave.disabled&&!publicationDirty())) return;
+  if(languageReload || (!languageUnsavedTarget()&&!planSave.disabled)) return;
   event.preventDefault();
   event.returnValue="";
 });
