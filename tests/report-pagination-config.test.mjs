@@ -36,8 +36,8 @@ assert.match(app,/\$\("systemConfigForm"\)\.hidden=!me\.is_admin/);
 assert.match(app,/values\.factory_timezone!==settings\.factory_timezone[\s\S]*?askConfirm\(uiText\("修改时区/);
 assert.match(app,/db\.rpc\("save_system_configuration",\{config:values\}\)/);
 assert.match(app,/applyDisplayConfig\(settings,language\)/);
-// Legacy backup warning is shown in the restore preview.
-assert.match(app,/result\.configuration_legacy/);
+// Backups lacking the current settings shape must be refused.
+assert.doesNotMatch(app,/result\.configuration_legacy/);
 
 // Display configuration helpers: configured names and default language.
 const display=await import("data:text/javascript;base64,"+Buffer.from(
@@ -73,8 +73,7 @@ assert.ok(fallback.includes("机电工工作日报表"),"default table title mis
 for(const key of ["查看更多","时区","报表每次加载天数","默认语言","系统名称","单位名称",
   "日报表标题","计划表标题","保存系统配置","无权修改系统配置","系统配置无效","时区无效",
   "没有查看权限","查询日期范围无效",
-  "修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？",
-  "这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"]){
+  "修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"]){
  const value=messages[key];
  assert.ok(Array.isArray(value)&&value.length===2,"Missing translation: "+key);
  for(const item of value)assert.ok(item.trim()&&!/[一-鿿]/.test(item),"Invalid translation: "+key);

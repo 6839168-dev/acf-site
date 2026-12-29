@@ -6,22 +6,31 @@ export function validSystemBackup(data,kind){
   return Boolean(data?.format==="openaa-"+kind+"-backup-v1"&&data.schema_version===1&&data.data&&/^[a-f0-9]{64}$/.test(data.checksum||""));
 }
 
-export function hasLegacyBusinessSections(result,backup){
- const businessData=result.kind==="full"?backup.data?.business
-  :result.kind==="business"?backup.data:null;
- const legacySections=businessData&&["plan_recycle_bin","publication_drafts","publications",
-  "publication_versions","publication_recipients","publication_reads",
-  "publication_hides","publication_audit"].some(key=>!(key in businessData));
- return Boolean(legacySections);
-}
 export function eligibleRestoreKind(result,backup){
  const restoreKind=result.kind==="configuration"&&backup.format==="openaa-configuration-backup-v1"&&/^[a-f0-9]{64}$/.test(result.current_configuration_checksum||"")?"configuration":
   result.kind==="business"&&backup.format==="openaa-business-backup-v1"&&result.missing_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_business_checksum||"")?"business":
   result.kind==="full"&&backup.format==="openaa-full-backup-v1"&&result.restore_enabled===true&&result.missing_current_employees===0&&result.retired_current_employees===0&&/^[a-f0-9]{64}$/.test(result.current_full_checksum||"")?"full":null;
  return restoreKind;
 }
-export function validBackupPreview(result){
- return result?.checksum_valid===true&&typeof result.restore_enabled==="boolean"&&typeof result.missing_current_employees==="number"&&typeof result.retired_current_employees==="number"&&["business","configuration","full"].includes(result.kind);
+// Only restore complete backups produced by the current system. Incomplete
+// sections are rejected rather than silently populated with old defaults.
+const requiredBusinessSections=["plan_recycle_bin","publication_drafts","publications",
+ "publication_versions","publication_recipients","publication_reads",
+ "publication_hides","publication_audit"];
+export function validBackupPreview(result,backup){
+ if(!(result?.checksum_valid===true&&typeof result.restore_enabled==="boolean"
+   &&typeof result.missing_current_employees==="number"
+   &&typeof result.retired_current_employees==="number"
+   &&["business","configuration","full"].includes(result.kind))
+   ||result.configuration_legacy===true)return false;
+ const payload=backup?.data;
+ const business=result.kind==="business"?payload:result.kind==="full"?payload?.business:null;
+ const config=result.kind==="configuration"?payload:result.kind==="full"?payload?.configuration:null;
+ if(result.kind!=="configuration"&&(!business||typeof business!=="object"
+   ||!requiredBusinessSections.every(key=>Object.hasOwn(business,key))))return false;
+ if(result.kind!=="business"&&(!config||typeof config!=="object"
+   ||!["area_translations","factory_timezone","report_page_days","default_language"].every(key=>Object.hasOwn(config,key))))return false;
+ return true;
 }
 export async function readBackupFile(file){
  if(!/\.json$/i.test(file.name))throw Error("invalid");

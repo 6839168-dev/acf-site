@@ -4,7 +4,7 @@ import {createApprovalGroup,createFoldedApprovalCard,appendApprovalReasons,appen
 import {createDraftSaver} from "./draft-save.js";
 import {createPlanPageState} from "./plan-pages.js";
 import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
-import {jsonBackupFile,validSystemBackup,hasLegacyBusinessSections,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
+import {jsonBackupFile,validSystemBackup,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
 import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
 import {createPublications} from "./publications.js";
@@ -1523,14 +1523,6 @@ function showBackupPreview(filename,result,backup,owner){
  const missing=node("p",uiText("缺少对应员工的数量")+"："+result.missing_current_employees);
  if(result.missing_current_employees>0)missing.className="uiWarning";
  dialog.append(missing);
- const warning=text=>{const el=node("p",text);el.className="uiWarning";dialog.append(el);return el;};
- if(result.configuration_legacy)
-  warning(uiText("这是旧版备份，不含系统名称、时区等新配置，恢复后新配置将恢复为默认值。"));
- // Old-format business/full backups predate the publication and plan
- // recycle sections: absent sections restore as empty, wiping current data.
- const legacySections=hasLegacyBusinessSections(result,backup);
- if(legacySections)
-  warning(uiText("⚠ 这是旧版备份，不含安排/通知与计划回收站数据。恢复将清空当前全部安排/通知（含阅读记录）与计划回收站，请确认后再恢复。"));
  const retired=node("p",uiText("已注销登录账号的员工数量")+"："+result.retired_current_employees);
  if(result.retired_current_employees>0)retired.className="uiWarning";
  dialog.append(retired);
@@ -1570,8 +1562,7 @@ function showBackupPreview(filename,result,backup,owner){
    restoring=true;restoreBusy=true;restore.disabled=true;
    const status=node("p");status.setAttribute("role","status");backupFooter.before(status);
    try{
-    const confirmExtra=legacySections?uiText("旧版备份恢复将清空当前安排/通知与计划回收站。"):"";
-    if(!await askConfirm(uiText(restoreText.confirm)+(confirmExtra?"\n\n"+confirmExtra:""),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
+    if(!await askConfirm(uiText(restoreText.confirm),{cancelLabel:uiText("取消恢复"),confirmLabel:uiText("确认恢复"),variant:"danger"}))return;
     if(!stillCurrent()||!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
     status.textContent=uiText("恢复中，请勿关闭窗口。");
     await executeBackupRestore({kind:restoreKind,result,backup,
@@ -1622,7 +1613,7 @@ backupFile.onchange=safe(async()=>{
   const result=check(await db.rpc("preview_backup_restore",{backup}));
   if(!stillCurrent())return;
   if(!check(await db.rpc("is_system_owner"))||!stillCurrent())return;
-  if(!validBackupPreview(result))throw Error(uiText("备份格式无效"));
+  if(!validBackupPreview(result,backup))throw Error(uiText("备份格式无效"));
   showBackupPreview(file.name,result,backup,owner);
  }finally{
   msg("");preflightBusy=false;backupChoose.disabled=false;backupChoose.removeAttribute("aria-busy");

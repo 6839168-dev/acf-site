@@ -288,13 +288,18 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
 }
 
 // Preflight and restore eligibility: all three formats, missing identities,
-// retired identities, legacy sections, checksum tokens and malformed files.
+// retired identities, current-shape checks, checksum tokens and malformed files.
 {
- const {eligibleRestoreKind,validBackupPreview,hasLegacyBusinessSections,readBackupFile}=await import("../work/backup.js");
+ const {eligibleRestoreKind,validBackupPreview,readBackupFile}=await import("../work/backup.js");
  for(const kind of ["business","configuration","full"]){
-  const backup={format:"openaa-"+kind+"-backup-v1",data:{}};
+  const business=Object.fromEntries(["plan_recycle_bin","publication_drafts","publications",
+    "publication_versions","publication_recipients","publication_reads",
+    "publication_hides","publication_audit"].map(k=>[k,[]]));
+   const config={area_translations:{},factory_timezone:"America/New_York",report_page_days:7,default_language:"zh-CN"};
+   const backup={format:"openaa-"+kind+"-backup-v1",data:kind==="business"?business:
+    kind==="configuration"?config:{business,configuration:config}};
   const result={kind,checksum_valid:true,restore_enabled:true,missing_current_employees:0,retired_current_employees:0,["current_"+kind+"_checksum"]:"a".repeat(64)};
-  assert.equal(validBackupPreview(result),true);
+  assert.equal(validBackupPreview(result,backup),true);
   assert.equal(eligibleRestoreKind(result,backup),kind);
   assert.equal(eligibleRestoreKind({...result,["current_"+kind+"_checksum"]:"bad"},backup),null);
   assert.equal(eligibleRestoreKind(result,{...backup,format:"wrong"}),null);
@@ -303,10 +308,10 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
    assert.equal(eligibleRestoreKind({...result,retired_current_employees:1},backup),null);
    assert.equal(eligibleRestoreKind({...result,restore_enabled:false},backup),null);
   }
-  assert.equal(validBackupPreview({...result,checksum_valid:false}),false);
+  assert.equal(validBackupPreview({...result,checksum_valid:false},backup),false);
+   assert.equal(validBackupPreview({...result,configuration_legacy:true},backup),false);
+   assert.equal(validBackupPreview(result,{...backup,data:{}}),false);
  }
- assert.equal(hasLegacyBusinessSections({kind:"business"},{data:{}}),true);
- assert.equal(hasLegacyBusinessSections({kind:"configuration"},{data:{}}),false);
  assert.deepEqual(await readBackupFile(new File(['{"data":1}'],"test.json")),{data:1});
  for(const [name,body] of [["test.txt","{}"],["test.json","[]"],["test.json","null"],["test.json","broken"]])
   await assert.rejects(readBackupFile(new File([body],name)),/invalid/);
