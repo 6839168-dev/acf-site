@@ -716,14 +716,16 @@ function legacyClipboardCopy(value) {
   field.readOnly=true; // Avoid opening the iOS keyboard.
   field.setAttribute("aria-hidden","true");
   field.style.cssText="position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none";
-  document.body.append(field);
+  const previous=document.activeElement;
+  const host=previous?.closest?.("dialog[open]")||document.body;
+  host.append(field);
   try{
     field.focus({preventScroll:true});
     field.select();
     field.setSelectionRange(0,field.value.length);
     return document.execCommand("copy")===true;
   }catch{return false;}
-  finally{field.remove();}
+  finally{field.remove();try{previous?.focus?.({preventScroll:true});}catch{}}
 }
 export async function copyText(value) {
   const text=String(value??"");
@@ -736,52 +738,85 @@ export async function copyText(value) {
     return true;
   }catch{return false;}
 }
-// Shared long-press / right-click / Enter copy. A long press is recognized
-// by duration but executed from pointerup/contextmenu (a trusted user event),
-// never from setTimeout. A cancelled drag does not copy and mobile contextmenu
-// cannot trigger a second copy for the same hold.
+// Shared long-press / right-click / Enter copy. Touch menus are NOT
+// activation events: suppress the menu, and copy from the release instead.
+// Use touchend when touch events exist (iOS may cancel the pointer stream),
+// otherwise use pointerup. Never write from a timer or duplicate a gesture.
 export function bindCopy(card,getText,{onSuccess,onError,holdMs=550,ariaLabel}={}) {
   card.classList.add("copyCard");
   if(ariaLabel){card.tabIndex=0;card.setAttribute("aria-label",ariaLabel);}
-  let pressedAt=null,x=0,y=0,moved=false,handled=false,busy=false;
+  let press=null, direct=false, mouseHandled=false, busy=false;
   const blocked=event=>
     event.target.closest("button,input,textarea,select,label,a,summary,[contenteditable]")||
     event.target.closest(".copyCard")!==card;
+  const begin=(kind,id,point)=>({
+    kind,id,x:point.clientX,y:point.clientY,at:Date.now(),moved:false,menu:false
+  });
+  const move=(point)=>{
+    if(press&&(Math.abs(point.clientX-press.x)>10||Math.abs(point.clientY-press.y)>10))
+      press.moved=true;
+  };
   const run=async()=>{
     if(busy)return;
     busy=true;
     try{
       const value=typeof getText==="function"?getText():getText;
       if(await copyText(value))onSuccess?.();
-      else onError?.();
+      else onError?.(String(value??""));
     }finally{busy=false;}
   };
+  const release=(event,point)=>{
+    if(!press)return;
+    if(point)move(point);
+    const held=!press.moved&&!blocked(event)&&(press.menu||Date.now()-press.at>=holdMs);
+    press=null;
+    if(held){mouseHandled=!direct;void run();}
+  };
   card.addEventListener("pointerdown",event=>{
-    if(blocked(event))return;
-    handled=false;
-    if(event.button!==0){pressedAt=null;return;}
-    pressedAt=Date.now();x=event.clientX;y=event.clientY;moved=false;
+    if(blocked(event)||event.isPrimary===false)return;
+    direct=event.pointerType==="touch"||event.pointerType==="pen";
+    mouseHandled=false;
+    press=event.button===0?begin("pointer",event.pointerId,event):null;
   });
   card.addEventListener("pointermove",event=>{
-    if(pressedAt!==null&&(Math.abs(event.clientX-x)>10||Math.abs(event.clientY-y)>10))
-      moved=true;
+    if(press?.kind==="pointer"&&press.id===event.pointerId)move(event);
   });
   card.addEventListener("pointerup",event=>{
-    if(pressedAt===null)return;
-    const held=!moved&&!blocked(event)&&Date.now()-pressedAt>=holdMs;
-    pressedAt=null;
-    if(held&&!handled){handled=true;void run();}
+    if(press?.kind==="pointer"&&press.id===event.pointerId)release(event,event);
   });
   for(const name of ["pointercancel","pointerleave"])
-    card.addEventListener(name,()=>{pressedAt=null;});
+    card.addEventListener(name,event=>{
+      if(press?.kind==="pointer"&&(!event||press.id===event.pointerId))press=null;
+    });
+  // Real touch events take precedence over the parallel pointer stream.
+  // Do not clear a touch press just because Safari fires pointercancel.
+  card.addEventListener("touchstart",event=>{
+    if(blocked(event))return;
+    direct=true;mouseHandled=false;
+    press=event.touches.length===1?begin("touch",event.touches[0].identifier,event.touches[0]):null;
+  },{passive:true});
+  card.addEventListener("touchmove",event=>{
+    if(press?.kind!=="touch")return;
+    const point=Array.from(event.touches).find(t=>t.identifier===press.id);
+    if(event.touches.length!==1||!point)press=null;
+    else move(point);
+  },{passive:true});
+  card.addEventListener("touchend",event=>{
+    if(press?.kind!=="touch")return;
+    if(event.touches.length){press=null;return;}
+    const point=Array.from(event.changedTouches).find(t=>t.identifier===press.id);
+    if(point)release(event,point);
+  },{passive:true});
+  card.addEventListener("touchcancel",()=>{if(press?.kind==="touch")press=null;},{passive:true});
   card.addEventListener("contextmenu",event=>{
     if(blocked(event))return;
     event.preventDefault();
-    if(handled)return;
-    // iOS may emit contextmenu before the hold timer's nominal threshold.
-    // The event itself is a trusted long-press (or desktop right click).
-    if(pressedAt!==null&&moved)return;
-    pressedAt=null;handled=true;void run();
+    if(direct||event.pointerType==="touch"||event.pointerType==="pen"){
+      if(press&&!press.moved)press.menu=true;
+      return;
+    }
+    if(mouseHandled||press?.moved)return;
+    press=null;mouseHandled=true;void run();
   });
   card.addEventListener("keydown",event=>{
     if(event.target===card&&(event.key==="Enter"||event.key===" ")){
@@ -789,6 +824,29 @@ export function bindCopy(card,getText,{onSuccess,onError,holdMs=550,ariaLabel}={
     }
   });
   return card;
+}
+
+// Only shown if both clipboard paths fail. A direct button press gives a
+// fresh user gesture; the read-only text also supports native manual copying.
+export function copyFallbackDialog(value,onSuccess){
+  const hint=node("p",uiText("点击复制，或长按文字手动复制。"));
+  const field=document.createElement("textarea");
+  field.readOnly=true;field.value=String(value??"");field.rows=6;
+  field.setAttribute("aria-label",uiText("待复制内容"));
+  const retry=styleButton(node("button",uiText("复制")),"primary");
+  retry.type="button";
+  const {dialog,show}=createDialog(uiText("复制失败，请重试"),[hint,field,createDialogActions(retry)]);
+  retry.onclick=async()=>{
+    if(retry.disabled)return;
+    retry.disabled=true;
+    try{
+      if(await copyText(field.value)){
+        if(dialog.open){dialog.close();onSuccess?.();}
+      }else if(dialog.open){field.focus();field.select();}
+    }finally{retry.disabled=false;}
+  };
+  show();
+  retry.focus();
 }
 // Shared one-button information dialog (replaces native alert).
 export function messageDialog(title, description, {confirmLabel, closeLabel, size} = {}) {
