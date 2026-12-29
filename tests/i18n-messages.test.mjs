@@ -116,19 +116,12 @@ for (const file of htmlFiles) {
   }
 }
 
-// 3. Indirect keys: values that reach uiText through a variable. Extracted
-// sets first (grant-group labels, management toolbar labels, preset
-// areas/quick words, backup section labels, install instructions), then
-// the explicit list for data values and label tables.
+// 3. Indirect keys: only system-owned values may reach uiText.
+// Admin-editable areas, lines and quick words are deliberately excluded.
 const app = sources.get("work/app.js");
 const management = sources.get("work/management.js");
 const indirect = new Set(grantGroups.map((g) => g.label));
 for (const m of management.matchAll(/\badd\("([^"]+)"/g)) indirect.add(m[1]);
-for (const [name, source] of [["presetAreas", sources.get("work/app-helpers.js")], ["presetWords", app]]) {
-  const m = new RegExp(name + " = new Set\\(\\[([^\\]]*)\\]\\)").exec(source);
-  assert.ok(m, name + " set not found");
-  for (const key of literalsIn(m[1])) indirect.add(key);
-}
 {
   const m = /const backupSectionLabels=\{([\s\S]*?)\};/.exec(app);
   assert.ok(m, "backupSectionLabels not found in app.js");
