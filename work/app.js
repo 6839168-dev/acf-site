@@ -690,7 +690,6 @@ function systemConfigDirtyFields() {
     return values[key]!==saved;
   }).map(([id])=>$(id));
 }
-function systemConfigDirty() { return systemConfigDirtyFields().length>0; }
 $("systemConfigForm").onsubmit=settingsSubmit(async(e,owner)=>{
   e.preventDefault();
   try {
@@ -831,13 +830,21 @@ document.addEventListener("click",async event=>{
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   const dirtyPublication=publicationDirty()
     &&!Object.values(publicationKinds).some(c=>target.id===c.tab&&!$(c.section).hidden);
-  if(!hasUnsavedSettings()&&!dirtyPlan&&!dirtyPublication&&!planSave.disabled)return;
+  // The four personal tabs and the main Records/Admin handlers already
+  // check canLeave(). Guard the remaining destinations here, exactly once,
+  // before their handlers can detach the request editor.
+  const requestForm=$("workflowPanel").querySelector(".requestForm");
+  const guardedByHandler=target.closest("#workRecordsSwitch,#personalPlanTab,#personalRevisionTab,#personalApplicationsTab,#recordsTab,#adminTab");
+  const requestGuardForm=!guardedByHandler&&requestForm?.isConnected&&typeof requestForm.canLeave==="function"
+    ?requestForm:null;
+  if(!hasUnsavedSettings()&&!dirtyPlan&&!dirtyPublication&&!requestGuardForm&&!planSave.disabled)return;
   event.preventDefault();
   event.stopImmediatePropagation();
   if(settingsNavigationPending) return;
   settingsNavigationPending=true;
   try {
     if(planSave.disabled)return;
+    if(requestGuardForm&&!await requestGuardForm.canLeave())return;
     if(dirtyPublication){
       if(!await askDiscard(uiText("有未保存的内容，确定放弃吗？")))return;
       discardPublicationEdits();
@@ -1039,7 +1046,7 @@ async function init(expectedUserId) {
   $("app").hidden=false;
   $("startupStatus").hidden=true;
   // A restored language navigation replaces the default fetch when possible.
-  const allowedReturn=["entryTab","recordsTab","planTab","personalPlanTab","teamTab","teamPlanTab","arrangementsTab","noticesTab","adminTab","preferencesTab"];
+  const allowedReturn=["entryTab","recordsTab","planTab","personalPlanTab","personalRevisionTab","personalApplicationsTab","teamTab","teamPlanTab","arrangementsTab","noticesTab","adminTab","preferencesTab"];
   const backgroundError=error=>msg(translateError(error.message));
   if(allowedReturn.includes(previous)&&!$(previous).hidden)$(previous).click();
   else void initialPage().catch(backgroundError);
@@ -3731,7 +3738,13 @@ $("interfaceLanguage").onchange=safe(async()=>{
     if(me) check(await db.rpc("set_interface_language",{selected:picker.value}));
     else sessionStorage.setItem("acf.loginLanguage",picker.value);
     if (me) {
-      const tab = $("preferences").hidden ? document.querySelector('nav button[aria-pressed="true"]')?.id : "preferencesTab";
+      const personalActive=!personalSwitch.root.hidden
+        ?[...personalSwitch.buttons.values()].find(button=>button.getAttribute("aria-pressed")==="true")?.id
+        :null;
+      const tab=$("preferences").hidden
+        ?(personalActive==="workRecordsSwitch"?"recordsTab":personalActive)
+          ||document.querySelector('nav button[aria-pressed="true"]')?.id
+        :"preferencesTab";
       if (tab) sessionStorage.setItem("acf.languageReturnTab",tab);
     }
     rememberLanguage(picker.value);

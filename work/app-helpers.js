@@ -1,9 +1,9 @@
 // Stateless helpers extracted from app.js: no DOM, account state, or
 // network access. Business/catalog values remain exactly as stored.
 
-// Keep sorting lightweight; the Excel writer is loaded only on demand,
-// so app.js must not import compareEmployees from export.js (which
-// carries its own identical copy for its internal sorts).
+// Shared employee ordering for the UI and the on-demand Excel writer.
+// Export.js imports this tiny pure helper without loading the workbook code
+// in the initial page bundle.
 export const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(nameB,locale,{numeric:true})||String(idA).localeCompare(String(idB));
 
 // Plan/arrangement items render as a numbered list in copy text; items
