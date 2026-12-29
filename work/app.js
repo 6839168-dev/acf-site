@@ -19,6 +19,7 @@ import {normalizeShift,shiftLabel} from "./shifts.js";
 import {employeePickerLabel} from "./employee-labels.js";
 import { createReportManagement } from "./management.js";
 import {reportText} from "./copy-format.js";
+import {areaLabel} from "./area-labels.js";
 import { projectUrl, publishableKey } from "./config.js";
 import {createSoftwareAbout} from "./about.js";
 import { compareEmployees, numberedItems, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
@@ -98,12 +99,13 @@ let me = null,
   names = {};
 let prefs = { default_shift: "日班", quick_words: null },
   settings = null;
+const displayArea=value=>areaLabel(value,language,settings?.area_translations);
 function options(id, values) {
   $(id).replaceChildren();
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = v || uiText("不填写");
+    o.textContent = (id==="area"?displayArea(v):v) || uiText("不填写");
     $(id).append(o);
   }
 }
@@ -1077,7 +1079,7 @@ function editRecord(r) {
       ["area", "line"].includes(k) &&
       ![...$(k).options].some((o) => o.value === r[k])
     ) {
-      const o = new Option(r[k], r[k]);
+      const o = new Option(k==="area"?displayArea(r[k]):r[k], r[k]);
       $(k).add(o);
     }
     $(k).value = r[k];
@@ -1367,7 +1369,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
     group.forEach((r, i) =>
       card.append(recordItem(r, i, showTeam, shifts.length > 1)),
     );
-    copyCard(card, reportText(group, name), uiText("长按或按回车复制当天记录"));
+    copyCard(card, reportText(group, name, language, settings?.area_translations), uiText("长按或按回车复制当天记录"));
     wrap.append(card);
     (showTeam ? daySections.get(group[0].work_date) : output).append(wrap);
   };
@@ -1390,7 +1392,7 @@ function recordItem(r, i, showTeam, mixed) {
   const meta = document.createElement("span");
   meta.textContent =
     "，" +
-    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", r.area, r.line]
+    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", displayArea(r.area), r.line]
       .filter(Boolean)
       .join("，");
   head.append(num, status, meta);
@@ -1428,7 +1430,7 @@ async function makeReport() {
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
   const {reportXlsx}=await import("./export.js");
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language,
-    {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es]});
+    {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es],areaTranslations:settings?.area_translations});
 }
 const backupActions=[
   ["backupBusiness","export_business_backup","business",uiText("下载业务数据备份")],
@@ -2374,7 +2376,7 @@ function editItem(item, baseIds) {
       item[key] &&
       ![...field.options].some((option) => option.value === item[key])
     )
-      field.add(new Option(item[key], item[key]));
+      field.add(new Option(key==="area"?displayArea(item[key]):item[key], item[key]));
     field.value = item[key] ?? field.value;
     const label = node("label", labels[key]);
     if(field.required){const marker=node("span","*");marker.className="requiredMark";label.append(" ",marker);}
@@ -2502,7 +2504,7 @@ function workRequestCopyText(application,name,kind){
  if(application.cancellation_reason)lines.push(uiText("取消原因：")+uiText(application.cancellation_reason));
  lines.push("");
  application.items.forEach((item,i)=>{
-  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),item.area,item.line].filter(Boolean).join("，"),item.job);
+  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),displayArea(item.area),item.line].filter(Boolean).join("，"),item.job);
   if(item.note)lines.push(uiText("备注：")+item.note);
  });
  return lines.join("\n");
