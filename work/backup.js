@@ -14,22 +14,25 @@ export function eligibleRestoreKind(result,backup){
 }
 // Only restore complete backups produced by the current system. Incomplete
 // sections are rejected rather than silently populated with old defaults.
-const requiredBusinessSections=["plan_recycle_bin","publication_drafts","publications",
- "publication_versions","publication_recipients","publication_reads",
- "publication_hides","publication_audit"];
+const requiredBusinessSections=["report_versions","work_drafts","report_requests","report_tasks","report_recycle_bin","report_task_history","report_review_dismissals","plan_drafts","plan_versions","plan_requests","plan_tasks","plan_review_dismissals","draft_save_receipts","plan_recycle_bin","publication_drafts","publications","publication_versions","publication_recipients","publication_reads","publication_hides","publication_audit"];
+const requiredConfigurationFields=["submission_deadline_days","factory_timezone","areas","inactive_areas","area_translations","lines","inactive_lines","quick_words","inactive_quick_words","report_page_days","system_name_zh","system_name_en","system_name_es","unit_name_zh","unit_name_en","unit_name_es","print_title_zh","print_title_en","print_title_es","plan_print_title_zh","plan_print_title_en","plan_print_title_es","default_language"];
+const requiredFullSections=["business","configuration","employees","owner_id","user_preferences","operation_grants","operation_grant_audit","employee_identity_log","report_management_logs","owner_email_audit"];
 export function validBackupPreview(result,backup){
  if(!(result?.checksum_valid===true&&typeof result.restore_enabled==="boolean"
    &&typeof result.missing_current_employees==="number"
    &&typeof result.retired_current_employees==="number"
    &&["business","configuration","full"].includes(result.kind))
-   ||result.configuration_legacy===true)return false;
+   ||result.configuration_legacy===true
+   ||!validSystemBackup(backup,result.kind))return false;
  const payload=backup?.data;
  const business=result.kind==="business"?payload:result.kind==="full"?payload?.business:null;
  const config=result.kind==="configuration"?payload:result.kind==="full"?payload?.configuration:null;
+ if(result.kind==="full"&&(!payload||typeof payload!=="object"
+   ||!requiredFullSections.every(key=>Object.hasOwn(payload,key))))return false;
  if(result.kind!=="configuration"&&(!business||typeof business!=="object"
-   ||!requiredBusinessSections.every(key=>Object.hasOwn(business,key))))return false;
+   ||!requiredBusinessSections.every(key=>Array.isArray(business[key]))))return false;
  if(result.kind!=="business"&&(!config||typeof config!=="object"
-   ||!["area_translations","factory_timezone","report_page_days","default_language"].every(key=>Object.hasOwn(config,key))))return false;
+   ||!requiredConfigurationFields.every(key=>Object.hasOwn(config,key))))return false;
  return true;
 }
 export async function readBackupFile(file){
