@@ -25,5 +25,10 @@ begin
  if to_regprocedure('acf_private.expand_backup_configuration(jsonb)') is null then
   raise exception 'Legacy configuration backup expander missing';
  end if;
+ -- Permanently deleting an unused process must not keep stale en/es names
+ -- which could unexpectedly reappear on a newly created process.
+ if position('area_translations=case when kind=''areas'' then area_translations - label'
+   in pg_get_functiondef('public.remove_inactive_catalog_value(text,text)'::regprocedure))=0
+ then raise exception 'Permanent catalog removal leaves orphan translations';end if;
 end $test$;
 rollback;
