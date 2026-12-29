@@ -59,8 +59,50 @@ async function renderBenchmark(){
   target.remove();
   return {syntheticCards:groups.length,syntheticItems:groups.length*20,synchronousMs,firstYieldMs,batchedMs,yields};
 }
+async function verifyPersonalNav(){
+  const layouts=[];
+  for(const [locale,labels] of [
+    ["zh-CN",["我的报表","我的计划","修改补交","我的申请"]],
+    ["en",["Reports","Plans","Edit/Late","Requests"]],
+    ["es",["Informes","Planes","Corregir","Solicitudes"]]
+  ]){
+    localStorage.setItem("acf.interfaceLanguage",locale);
+    const frame=document.createElement("iframe");
+    frame.width="390";frame.height="1600";frame.src="/cloud-work.html";
+    document.body.append(frame);
+    try{
+      const deadline=performance.now()+15000;
+      let doc;
+      while(performance.now()<deadline){
+        doc=frame.contentDocument;
+        if(doc?.getElementById("personalApplicationsTab")&&doc.getElementById("startupStatus")?.hidden)break;
+        await new Promise(r=>setTimeout(r,25));
+      }
+      const buttons=["workRecordsSwitch","personalPlanTab","personalRevisionTab","personalApplicationsTab"].map(id=>doc?.getElementById(id));
+      if(buttons.some(b=>!b))throw Error("Missing personal navigation buttons");
+      // Isolated visual test, no test or production user login. Reveal only
+      // the actual app-generated navigation to measure the rendered layout.
+      doc.getElementById("login").hidden=true;
+      doc.getElementById("app").hidden=false;
+      const nav=buttons[0].parentElement;nav.hidden=false;
+      for(const b of buttons)b.hidden=false;
+      if(JSON.stringify(buttons.map(b=>b.textContent))!==JSON.stringify(labels))throw Error("Wrong navigation labels/order: "+locale);
+      for(const width of [320,375,390,760]){
+        frame.width=String(width);
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+        const rects=buttons.map(b=>b.getBoundingClientRect());
+        if(rects.some(r=>Math.abs(r.top-rects[0].top)>1||r.height<44))throw Error("Navigation wraps or touch target too small: "+locale+" "+width);
+        if(buttons.some(b=>b.scrollWidth>b.clientWidth+1))throw Error("Navigation label overflows: "+locale+" "+width+" "+JSON.stringify(buttons.map(b=>[b.textContent,b.scrollWidth,b.clientWidth])));
+        if(Math.max(...rects.map(r=>r.width))-Math.min(...rects.map(r=>r.width))>1)throw Error("Unequal navigation widths: "+locale+" "+width);
+        layouts.push(locale+" "+width);
+      }
+    }finally{frame.remove();}
+  }
+  localStorage.removeItem("acf.interfaceLanguage");
+  return layouts;
+}
 let result;
-try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark()};}
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav()};}
 catch(error){result={ok:false,error:String(error.stack||error)};}
 await fetch("/result",{method:"POST",body:JSON.stringify(result)});
 `;
