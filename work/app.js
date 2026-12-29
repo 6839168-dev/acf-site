@@ -21,7 +21,7 @@ import { createReportManagement } from "./management.js";
 import {reportText} from "./copy-format.js";
 import { projectUrl, publishableKey } from "./config.js";
 import {createSoftwareAbout} from "./about.js";
-import { compareEmployees, numberedItems, createAreaLabel, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
+import { compareEmployees, numberedItems, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
 const action = bindAction(safe);
 localizePage();
 // Configured system/unit name and default language also apply before login.
@@ -98,13 +98,12 @@ let me = null,
   names = {};
 let prefs = { default_shift: "日班", quick_words: null },
   settings = null;
-const areaLabel = createAreaLabel(uiText);
 function options(id, values) {
   $(id).replaceChildren();
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = (id === "area" ? areaLabel(v) : v) || uiText("不填写");
+    o.textContent = v || uiText("不填写");
     $(id).append(o);
   }
 }
@@ -116,11 +115,9 @@ function renderOptions() {
   options("area", ["", ...settings.areas]);
   options("line", ["", ...settings.lines]);
   $("quick").replaceChildren();
-  const presetWords = new Set(["检查", "维修", "更换", "调整", "清理", "恢复正常"]);
   for (const w of prefs.quick_words ?? settings.quick_words) {
-    const label = prefs.quick_words == null && presetWords.has(w) ? uiText(w) : w;
-    $("quick").append(action(label, () => {
-      $("job").value += ($("job").value ? " " : "") + label;
+    $("quick").append(action(w, () => {
+      $("job").value += ($("job").value ? " " : "") + w;
     }));
   }
 }
@@ -1393,7 +1390,7 @@ function recordItem(r, i, showTeam, mixed) {
   const meta = document.createElement("span");
   meta.textContent =
     "，" +
-    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", areaLabel(r.area), r.line]
+    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", r.area, r.line]
       .filter(Boolean)
       .join("，");
   head.append(num, status, meta);
@@ -2505,7 +2502,7 @@ function workRequestCopyText(application,name,kind){
  if(application.cancellation_reason)lines.push(uiText("取消原因：")+uiText(application.cancellation_reason));
  lines.push("");
  application.items.forEach((item,i)=>{
-  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),areaLabel(item.area),item.line].filter(Boolean).join("，"),item.job);
+  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),item.area,item.line].filter(Boolean).join("，"),item.job);
   if(item.note)lines.push(uiText("备注：")+item.note);
  });
  return lines.join("\n");

@@ -16,22 +16,23 @@ const es=reportText(rows,"Empleado A","es");
 assert.match(zh,/12\/22\/2026，共3项，共2\.5小时/);
 assert.match(zh,/1、完成，1小时，包装，1/);
 assert.match(en,/12\/22\/2026, Total: 3 items, 2\.5 hours/);
-assert.match(en,/1\. Complete, 1 h, Packaging, 1/);
+assert.match(en,/1\. Complete, 1 h, 包装, 1/);
 assert.match(es,/12\/22\/2026, Total: 3 elementos, 2\.5 horas/);
-assert.match(es,/1\. Completado, 1 h, Embalaje, 1/);
-assert.match(es,/Laminación del sustrato inferior/);
+assert.match(es,/1\. Completado, 1 h, 包装, 1/);
+assert.match(es,/贴合下基材/);
 assert.match(es,/Notas: 检查后正常/);
-assert.doesNotMatch(es,/共|小时|备注：|包装|贴合下基材/);
+assert.doesNotMatch(es,/共|小时|备注：|Embalaje|Laminación del sustrato inferior/);
 assert.match(es,/光电传感器坏了，更换处理/,"entered work stays in its original language");
 
-// Exported user data uses selected locale while official column headings remain
-// deliberately trilingual. Stored statuses, areas and notes must not mutate.
+// Fixed statuses and headings follow the selected locale, while the stored
+// areas, lines, job, notes, and employee names must remain verbatim.
 const reportRows=rows.map(row=>({...row,date:row.work_date,person:"Empleado A",
   user_id:"u1",notes:row.note,effective_submitted_at:"2026-12-22T10:00:00Z"}));
 const workbook=reportXlsx(reportRows,"2026-12-22","2026-12-22","es");
 const xml=Buffer.from(await workbook.arrayBuffer()).toString("utf8");
-assert.match(xml,/Embalaje/);
-assert.match(xml,/Laminación del sustrato inferior/);
+assert.match(xml,/包装/);
+assert.match(xml,/贴合下基材/);
+assert.doesNotMatch(xml,/Embalaje|Laminación del sustrato inferior/);
 assert.match(xml,/Completado/);
 assert.match(xml,/12\/22\/2026 · mar/);
 assert.doesNotMatch(xml,/12\/22\/2026 · 周二/);
