@@ -233,6 +233,34 @@ personalSwitch.buttons.get("work").id="workRecordsSwitch";
 const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
 const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
+// Plan modifications and returned applications share the single-content editor.
+async function editPlanRequestContent({title,items,originalItems=[],reviewNote="",reasonLabel,requireChange=false}){
+ const editor=node("div");
+ if(reviewNote)editor.append(node("p",uiText("退回原因：")+reviewNote));
+ if(originalItems.length){
+  const original=createFoldCard(uiText("原内容"));
+  for(const item of originalItems){const p=node("p",item.content);p.className="preWrap";original.append(p);}
+  editor.append(original);
+ }
+ const label=uiText("计划内容");
+ const field=createTextarea(label,{ariaOnly:true,rows:4});
+ field.required=true;field.maxLength=10000;
+ field.value=items.map(item=>item.content).join("\n");
+ const initial=field.value;
+ editor.append(createField(label,field));
+ const reason=createReasonField(reasonLabel);
+ const ok=await confirmDialog(title,uiText("修改内容经审批通过后才生效。"),{
+  fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交申请"),
+  canClose:()=>(field.value===initial&&!reason.value.trim())||askDiscard(),
+  validate:()=>{
+   const content=field.value.trim();
+   if(!content)return uiText("计划内容不能为空");
+   if(requireChange&&content===initial.trim())return uiText("内容没有变化");
+   return true;
+  }
+ });
+ return ok?{proposed:[{content:field.value.trim()}],reason:reason.value.trim()||null}:null;
+}
 async function refreshPersonalPlans(append=false){
  const owner=me?.id;
  const bounds=personalPlanQuery.read();if(!owner||!bounds){personalPlanPages.reset();personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
@@ -249,36 +277,12 @@ async function refreshPersonalPlans(append=false){
  for(const v of page.rows){
   const card=createPlanVersionCard(v);
   const modify=action(uiText("申请修改"),async()=>{
-    const itemEditor=createItemListEditor({
-     createField:(value="")=>{
-      const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
-      field.setAttribute("aria-label",uiText("计划内容"));
-      const row=document.createElement("div"),label=document.createElement("label");
-      label.append(document.createTextNode(""),field);row.append(label);
-      return {root:row,field,label};
-     },
-     minItems:0,safe,
-     removeLabel:uiText("删除此项"),
-     addLabel:uiText("新增一项"),
-     renumber:entries=>entries.forEach((entry,i)=>{
-      entry.data.label.firstChild.textContent=uiText("第")+(i+1);
-     }),
-     initial:v.items.map(item=>item.content),
-    });
-    const fields=()=>itemEditor.entries.map(e=>e.data.field);
-    const editor=document.createElement("div");
-    const original=createFoldCard(uiText("原内容"));
-    for(const item of v.items){const p=document.createElement("p");p.textContent=item.content;original.append(p);}
-    editor.append(original,itemEditor.root,itemEditor.addButton);
-    const reason=document.createElement("textarea");reason.placeholder=uiText("修改原因（选填）");
-    const initialFields=JSON.stringify(v.items.map(item=>item.content));
-    const ok=await confirmDialog(uiText("申请修改计划"),uiText("修改内容经审批通过后才生效。"),{fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交申请"),canClose:()=> (JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),validate:()=>{
-      if(!fields().length||fields().some(f=>!f.value.trim()))return uiText("计划内容不能为空");
-      if(JSON.stringify(fields().map(f=>f.value.trim()))===initialFields)return uiText("内容没有变化");
-      return true;}});
-    if(!ok)return;
-    const proposed=fields().map(f=>({content:f.value.trim()}));
-    check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,proposed,reason:reason.value.trim()||null}));
+    const current=draftSessionGuard();
+    const result=await editPlanRequestContent({title:uiText("申请修改计划"),items:v.items,
+      originalItems:v.items,reasonLabel:uiText("修改原因（选填）"),requireChange:true});
+    if(!result||!current())return;
+    check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,...result}));
+    if(!current())return;
     msg(uiText("已提交修改申请"));
     await refreshPersonalPlans();await pending();
   });
@@ -2793,36 +2797,12 @@ async function applications(review, filter = "", requestId = null, business = "w
           current,
           controls:()=>card.querySelectorAll("button"),
           confirm:async()=>{
-          const itemEditor=createItemListEditor({
-            createField:(value="")=>{
-              const field=document.createElement("textarea");field.value=value;field.maxLength=10000;
-              field.setAttribute("aria-label",uiText("计划内容"));
-              const row=document.createElement("div"),label=document.createElement("label");
-              label.append(document.createTextNode(""),field);row.append(label);
-              return {root:row,field,label};
-            },
-            minItems:0,safe,removeLabel:uiText("删除此项"),addLabel:uiText("新增一项"),
-            renumber:entries=>entries.forEach((entry,i)=>{
-              entry.data.label.firstChild.textContent=uiText("第")+(i+1);
-            }),
-            initial:(q.proposed_items||[]).map(item=>item.content),
-          });
-          const fields=()=>itemEditor.entries.map(e=>e.data.field);
-          const editor=document.createElement("div");
-          if(q.review_note)editor.append(node("p",uiText("退回原因：")+q.review_note));
-          editor.append(itemEditor.root,itemEditor.addButton);
-          const reason=document.createElement("textarea");reason.placeholder=uiText("原因（选填）");
-          const initialFields=JSON.stringify(fields().map(f=>f.value));
-          const ok=await confirmDialog(uiText("修改后重新申请"),
-            uiText("修改内容经审批通过后才生效。"),
-            {fields:[editor,reason],cancelLabel:uiText("取消"),confirmLabel:uiText("提交申请"),
-             canClose:()=>(JSON.stringify(fields().map(f=>f.value))===initialFields&&!reason.value.trim())||askDiscard(),
-             validate:()=>{if(!fields().length||fields().some(f=>!f.value.trim())){
-               return uiText("计划内容不能为空");}return true;}});
-          if(!ok)return false;
-          proposed=fields().map(f=>({content:f.value.trim()}));
-          requestReason=reason.value.trim()||null;
-          return true;
+           const result=await editPlanRequestContent({title:uiText("修改后重新申请"),
+             items:q.proposed_items||[],originalItems:q.original_items||[],reviewNote:q.review_note,
+             reasonLabel:uiText("原因（选填）")});
+           if(!result)return false;
+           proposed=result.proposed;requestReason=result.reason;
+           return true;
           },
           commit:async()=>check(await db.rpc("request_plan_change",{starts:q.period_start,ends:q.period_end,
             expected_revision:q.base_revision,proposed,reason:requestReason})),
