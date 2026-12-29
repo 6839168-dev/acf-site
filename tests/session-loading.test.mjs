@@ -60,7 +60,7 @@ assert.ok(app.includes("promptSessionChange")&&app.includes("location.reload()")
 
 // Business switches sit at the top of the content area, same place in both views.
 assert.ok(app.includes('$("entry").before(teamSwitch.root)'),"Team switch must precede all sections");
-assert.ok(app.includes('$("entry").before(personalSwitch.root)'),"Personal switch must precede all sections");
+assert.ok(app.includes('document.querySelector("nav").after(personalSwitch.root)'),"Personal switch must sit directly under main navigation");
 
 // Rename + trilingual sync for every new/changed string.
 assert.ok(html.includes(">管理</button>")&&!html.includes("后台管理")&&!html.includes("系统管理"),"Admin tab renamed to 管理");
@@ -79,3 +79,47 @@ if(withTimeout){
   await assert.rejects(withTimeout(new Promise(()=>{}),10,"timeout"),/timeout/);
 }
 console.log("Session watch, startup timeout/retry, loading placeholders, switch placement, rename and trilingual sync passed");
+
+
+ // Exercise actual routing functions with a lightweight DOM: the selected
+ // personal tab controls one content area and never changes management.
+ {
+  const viewCode=app.slice(app.indexOf("function isPersonalRecordAction("),app.indexOf("function syncEntryDate("));
+  const routeCode=app.slice(app.indexOf("function setRecordAction("),app.indexOf("async function showRecordActions("));
+  const names=["entry","records","planEntry","personalPlans","teamPlans","arrangements","notices","admin","preferences","recordsTab","recordActionGroup","workflowPanel","managementPanel","recordList"];
+  const elements=Object.fromEntries(names.map(name=>[name,{hidden:true,classList:{toggle(){}},replaceChildren(){},querySelector(){return this.form;}}]));
+  elements.recordsTab.hidden=false;
+  let selected="",mainSelected="",calls=[];
+  const buttons=new Map(["work","plan","revision","applications"].map(key=>[key,{hidden:false}]));
+  const makeSwitch=()=>({root:{hidden:false},select(){}});
+  const personalSwitch={root:{hidden:false},buttons,select(key){selected=key;}};
+  const me={id:"self",active:true};
+  const run=new Function("$","personalSwitch","entrySwitch","planTab","teamSwitch","teamPlanTab","mainNav","me","personalPlanQuery","today","refreshPersonalPlans","selectRequestDate","applications","calls",
+   "let team=false,activeRecordAction='',managementDropdown=null,applicationRenderSeq=0;"+
+   viewCode+routeCode+
+   'async function showRecordActions(){};async function openRecords(){team=false;closeRecordAction();view("records",false);calls.push("work");}'+
+   'return {view,openPersonalReportTab,setRecordAction,closeRecordAction,setTeam:value=>team=value};')(
+   id=>elements[id],personalSwitch,makeSwitch(),{hidden:false},makeSwitch(),{hidden:false},
+   {select(key){mainSelected=key;}},me,{reset:date=>calls.push(date)},()=>"2026-12-29",
+   ()=>calls.push("plans"),()=>calls.push("revision"),()=>calls.push("applications"),calls);
+  run.view("records",false);
+  assert.equal(selected,"work");assert.equal(elements.records.hidden,false);assert.equal(elements.recordActionGroup.hidden,true);
+  await run.openPersonalReportTab("plan");
+  assert.equal(selected,"plan");assert.equal(elements.personalPlans.hidden,false);assert.equal(elements.records.hidden,true);assert.equal(elements.recordActionGroup.hidden,true);
+  await run.openPersonalReportTab("revision");
+  assert.equal(selected,"revision");assert.equal(elements.personalPlans.hidden,true);assert.equal(elements.records.hidden,true);assert.equal(elements.recordActionGroup.hidden,false);
+  assert.equal(mainSelected,"records");assert.equal(calls.at(-1),"revision");
+  elements.workflowPanel.form={canLeave:async()=>false};
+  await run.openPersonalReportTab("plan");assert.equal(selected,"revision");
+  elements.workflowPanel.form=null;
+  await run.openPersonalReportTab("applications");
+  assert.equal(selected,"applications");assert.equal(calls.at(-1),"applications");assert.equal(elements.records.hidden,true);
+  await run.openPersonalReportTab("work");
+  assert.equal(selected,"work");assert.equal(elements.records.hidden,false);assert.equal(elements.recordActionGroup.hidden,true);
+  run.setRecordAction("revision");assert.equal(selected,"revision");assert.equal(elements.records.hidden,true);
+  run.setRecordAction("applications");assert.equal(selected,"applications");
+  buttons.get("plan").hidden=true;await run.openPersonalReportTab("plan");assert.equal(selected,"applications");
+  run.setTeam(true);run.view("admin",false);assert.equal(personalSwitch.root.hidden,true);assert.equal(elements.recordActionGroup.hidden,false);
+ }
+ assert.match(app,/key:"work",title:uiText\("我的报表","nav"\)[\s\S]*?key:"plan",title:uiText\("我的计划","nav"\)[\s\S]*?key:"revision",title:uiText\("修改补交"\)[\s\S]*?key:"applications",title:uiText\("我的申请","nav"\)/);
+ console.log("Unified personal report navigation, exclusive content, permissions and draft guard passed");
