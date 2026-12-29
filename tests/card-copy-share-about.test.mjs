@@ -78,15 +78,57 @@ await wait(30);
 card.handlers.pointerup(pointer(card));
 assert.deepEqual(copied,[],"pointer cancellation does not copy");
 
-// iOS can dispatch contextmenu slightly before the nominal hold threshold;
-// the contextmenu copies once and a following pointerup must not copy again.
+// On iOS the menu can arrive before the browser grants clipboard activation.
+// Touchend owns the real touch gesture; pointercancel/up and contextmenu
+// cannot steal or duplicate its copy.
+const touchPoint=(identifier=1,clientX=0,clientY=0)=>({identifier,clientX,clientY});
+const touchEvent=(card,{touches=[],changedTouches=[],interactive=false}={})=>({
+  target:target(card,interactive),touches,changedTouches,preventDefault(){}
+});
+const touchPointer=(card,extra={})=>({...pointer(card),pointerType:"touch",pointerId:7,...extra});
+const touchStart=(card,point=touchPoint())=>{
+  card.handlers.pointerdown(touchPointer(card));
+  card.handlers.touchstart(touchEvent(card,{touches:[point]}));
+};
+const touchEnd=(card,point=touchPoint())=>
+  card.handlers.touchend(touchEvent(card,{changedTouches:[point]}));
 const early=stubCard();
 bindCopy(early,()=> "early-context",{holdMs:550});
-early.handlers.pointerdown(pointer(early));
-early.handlers.contextmenu({target:target(early),preventDefault(){}});
-early.handlers.pointerup(pointer(early));
+touchStart(early);
+early.handlers.contextmenu({...touchEvent(early),pointerType:"touch"});
+early.handlers.pointercancel(touchPointer(early));
 await wait(10);
-assert.deepEqual(copied,["early-context"],"early iOS long-press contextmenu copies once");
+assert.deepEqual(copied,[],"early menu must not write the clipboard");
+early.handlers.pointerup(touchPointer(early));
+assert.deepEqual(copied,[],"parallel pointer stream must not duplicate the touch");
+touchEnd(early);
+await wait(10);
+assert.deepEqual(copied,["early-context"],"touchend copies once after early menu");
+early.handlers.contextmenu(touchEvent(early));
+await wait(10);
+assert.deepEqual(copied,["early-context"],"late menu must not duplicate copy");
+copied=[];
+
+// Short touches and movement/cancel stay silent even with a menu event.
+touchStart(early);touchEnd(early);
+touchStart(early);
+early.handlers.touchmove(touchEvent(early,{touches:[touchPoint(1,30,0)]}));
+early.handlers.contextmenu(touchEvent(early));
+touchEnd(early);
+touchStart(early);early.handlers.touchcancel(touchEvent(early));
+early.handlers.contextmenu(touchEvent(early));touchEnd(early);
+await wait(10);
+assert.deepEqual(copied,[],"tap, scroll or touchcancel does not copy");
+
+// Pointer-only touch screens remain supported.
+const pointerOnly=stubCard();
+bindCopy(pointerOnly,()=> "pointer-only",{holdMs:20});
+pointerOnly.handlers.pointerdown(touchPointer(pointerOnly));
+pointerOnly.handlers.contextmenu({...touchEvent(pointerOnly),pointerType:"touch"});
+assert.deepEqual(copied,[],"pointer-only touch menu cannot copy before release");
+pointerOnly.handlers.pointerup(touchPointer(pointerOnly));
+await wait(10);
+assert.deepEqual(copied,["pointer-only"]);
 copied=[];
 
 // Desktop right click and keyboard remain usable.
@@ -122,6 +164,35 @@ insideGesture=false;
 await wait(10);
 assert.deepEqual(legacyCopies,["first-copy"],"first hold copied synchronously");
 assert.equal(apiCalls,0,"no async clipboard call after a successful synchronous copy");
+// Reproduce the reported failure under a mock that only grants activation
+// when the finger releases. The early menu must not even attempt clipboard IO.
+legacyCopies=[];apiCalls=0;
+let errors=0,successesOnTouch=0;
+const mobile=stubCard();
+bindCopy(mobile,()=> "touch-first",{holdMs:20,onSuccess:()=>successesOnTouch++,onError:()=>errors++});
+touchStart(mobile);
+mobile.handlers.contextmenu(touchEvent(mobile));
+mobile.handlers.pointercancel(touchPointer(mobile));
+await wait(30);
+assert.deepEqual(legacyCopies,[]);
+assert.equal(apiCalls,0);
+insideGesture=true;touchEnd(mobile);insideGesture=false;
+await wait(10);
+assert.deepEqual(legacyCopies,["touch-first"]);
+assert.equal(successesOnTouch,1);
+assert.equal(errors,0);
+
+// A genuine rejection passes the original text to the retry dialog caller,
+// and a later independent gesture can still work.
+let fallbackText;
+const rejected=stubCard();
+bindCopy(rejected,()=> "retry payload",{holdMs:20,onError:value=>{fallbackText=value;}});
+touchStart(rejected);await wait(30);touchEnd(rejected);await wait(10);
+assert.equal(fallbackText,"retry payload");
+insideGesture=true;
+touchStart(rejected);await wait(30);touchEnd(rejected);insideGesture=false;
+await wait(10);
+assert.deepEqual(legacyCopies,["touch-first","retry payload"]);
 navigator.clipboard.writeText=priorWrite;
 if(priorCopyDocument===undefined)delete globalThis.document;
 else globalThis.document=priorCopyDocument;
