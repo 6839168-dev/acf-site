@@ -16,12 +16,14 @@ export function reportText(list,name,locale=language,areaTranslations={}){
     .filter(Boolean).join(separator);
   const summary=usDate(list[0].work_date)+separator+t("共")+list.length
     +t("项，共")+sumHours(list)+uiText("小时","summary",locale);
-  const entries=list.flatMap((row,index)=>{
-    const meta=[t(row.status),fmtHours(row.hours)+t("小时"),
-      mixed?shiftLabel(row.shift,locale):"",areaLabel(row.area,locale,areaTranslations),row.line]
-      .filter(Boolean).join(separator);
-    return [(index+1)+(locale==="zh-CN"?"、":". ")+meta,
-      row.job,...(row.note?[t("备注：")+row.note]:[])];
+  const present=value=>value!=null&&String(value).trim()!=="";
+  const entries=list.map((row,index)=>{
+    const processLine=[areaLabel(row.area,locale,areaTranslations),row.line]
+      .filter(present).join(" ");
+    const fields=[mixed?shiftLabel(row.shift,locale):"",processLine,row.job,
+      fmtHours(row.hours)+t("小时"),t(row.status),present(row.note)?t("备注：")+row.note:""]
+      .filter(present).join(separator);
+    return (index+1)+(locale==="zh-CN"?"、":". ")+fields;
   });
   return [heading,summary,...entries].join("\n");
 }
