@@ -1,6 +1,8 @@
 import { usDate } from "./dates.js";
 import {shiftLabel} from "./shifts.js";
 import {areaLabel} from "./area-labels.js";
+import {compareEmployees} from "./app-helpers.js";
+export {compareEmployees};
 import {uiText,language} from "./i18n.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -425,9 +427,6 @@ export function employeeViewXlsx(data,locale=language) {
  return buildWorkbook(sheets,uiText("员工资料",undefined,locale)+"-"+data.employee.id+".xlsx");
 }
 
-export function compareEmployees(nameA, idA, nameB, idB, locale) {
-  return nameA.localeCompare(nameB, locale, {numeric:true}) || String(idA).localeCompare(String(idB));
-}
 export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   const dailyTitle = titles?.daily?.filter(Boolean).join("\n") ||
     "机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento";
@@ -556,7 +555,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             printTextLines(r.job, 54),
             printTextLines(r.notes, 12),
             printTextLines(r.person, 14),
-            printTextLines(r.area, 12),
+            printTextLines(localArea(r.area), 12),
             printTextLines(r.status, 12),
           ) +
           8,
