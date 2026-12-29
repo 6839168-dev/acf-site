@@ -482,7 +482,8 @@ assert.match(app,/if\(languageReload \|\| \(!languageUnsavedTarget\(\)&&!planSav
 
 // Navigation must guard an in-progress work request even when leaving via
 // the top-level tabs; the four personal tabs own their single guard already.
-assert.match(app,/const requestGuardForm=!personalTab&&requestForm\?\.isConnected/);
+assert.match(app,/const requestGuardForm=!guardedByHandler&&requestForm\?\.isConnected/);
+assert.match(app,/#recordsTab,#adminTab/);
 assert.match(app,/if\(requestGuardForm&&!await requestGuardForm\.canLeave\(\)\)return;/);
 assert.match(app,/if\(!hasUnsavedSettings\(\)&&!dirtyPlan&&!dirtyPublication&&!requestGuardForm&&!planSave\.disabled\)return;/);
 // Restore the exact active subtab after the page reloads in another language.
