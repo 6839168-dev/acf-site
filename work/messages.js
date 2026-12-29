@@ -796,7 +796,6 @@ export const messages = {
   "工作安排标题不能为空": ["Work arrangement title cannot be empty","El título de la asignación no puede estar vacío"],
   "工作日期：": ["Work dates: ","Fechas de trabajo: "],
   "接收对象：": ["Recipients: ","Destinatarios: "],
-  "新增一项": ["Add item", "Añadir elemento"],
   "内容不能为空": ["Content cannot be empty", "El contenido no puede estar vacío"],
   "通知标题不能为空": ["Notice title cannot be empty", "El título no puede estar vacío"],
   "发布时间：": ["Published: ", "Publicado: "],
