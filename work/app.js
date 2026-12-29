@@ -1671,13 +1671,42 @@ function renderCatalog() {
     const list=node("div"),entry=createInput("text",uiText("新增")+title,{ariaOnly:true});
     group.dataset.catalog=key; group.open=opened.has(key);
     group.append(list);
-    const addRow=node("div"); addRow.className="catalogAdd"; addRow.append(entry);
+    const addRow=node("div"); addRow.className="catalogAdd";
+    if(key!=="areas")addRow.append(entry);
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
+    const translations={...(settings.area_translations||{})};
+    async function editArea(initial=""){
+      const labels=["中文","English","Español"];
+      const values=[initial,translations[initial]?.en||"",translations[initial]?.es||""];
+      const inputs=labels.map((label,i)=>{
+        const field=createInput("text",label,{ariaOnly:true,value:values[i]});
+        field.maxLength=100;
+        if(i===0)field.required=true;
+        return field;
+      });
+      const [zh,en,es]=inputs;
+      const confirmed=await confirmDialog(uiText(initial?"修改":"新增")+uiText("工序"),"",{
+        fields:inputs.map((field,i)=>createField(labels[i],field)),
+        cancelLabel:uiText("取消"),confirmLabel:uiText("保存"),
+        validate:()=>{
+          const name=zh.value.trim();
+          if(!name)return uiText("请输入名称");
+          if([...active,...disabled].includes(name)&&name!==initial)return uiText("该名称已存在");
+          if([name,en.value.trim(),es.value.trim()].some(v=>v.length>100))return uiText("名称不能超过100个字符");
+          return true;
+        }
+      });
+      return confirmed?{name:zh.value.trim(),en:en.value.trim(),es:es.value.trim()}:null;
+    }
     async function save(){
       if(!current()||!group.isConnected)return;
-      const saved=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
-        choices:active,inactive:disabled}).single());
+      const args={previous:settings[key],previous_inactive:settings[inactive],
+        choices:active,inactive:disabled};
+      const request=key==="areas"
+        ?db.rpc("save_area_catalog",{...args,previous_translations:settings.area_translations||{},translations})
+        :db.rpc("save_catalog_choices",{kind:key,...args});
+      const saved=check(await request.single());
       if(!current())return;
       settings=saved;
       renderOptions();renderCatalog();
@@ -1698,7 +1727,18 @@ function renderCatalog() {
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
         const buttons=node("div"); buttons.className="uiActions uiActions--inline";
-        row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
+        row.append(node("span",value),buttons); buttons.append(controls(key==="areas"?uiText("修改"):uiText("改名"),async()=>{
+          if(key==="areas"){
+            const result=await editArea(value);
+            if(!result)return false;
+            if(result.name!==value){
+              // Keep the original translations for historical records.
+              values[index]=result.name;
+              disabled.push(value);
+            }
+            translations[result.name]={en:result.en,es:result.es};
+            return true;
+          }
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
           if ([...active,...disabled].includes(renamed)) throw Error(uiText("该名称已存在"));
@@ -1735,7 +1775,15 @@ function renderCatalog() {
         },enabled?"danger":"success"));
       });
     }
-    addRow.append(controls(uiText("新增"),()=>{
+    addRow.append(controls(uiText("新增"),async()=>{
+      if(key==="areas"){
+        const result=await editArea();
+        if(!result)return false;
+        if(active.length>=100)throw Error(uiText("名称或选项数量超限"));
+        active.push(result.name);
+        translations[result.name]={en:result.en,es:result.es};
+        return true;
+      }
       const value=entry.value.trim();
       if (!value) throw Error(uiText("请输入名称"));
       if ([...active,...disabled].includes(value)) throw Error(uiText("名称已存在或已停用"));
