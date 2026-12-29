@@ -4,8 +4,9 @@ import {uiText,language} from "./i18n.js";
 import {usDate} from "./dates.js";
 import {shiftLabel} from "./shifts.js";
 import {fmtHours,sumHours} from "./app-helpers.js";
+import {areaLabel} from "./area-labels.js";
 
-export function reportText(list,name,locale=language){
+export function reportText(list,name,locale=language,areaTranslations={}){
   if(!list.length)return "";
   const t=(source,context)=>uiText(source,context,locale);
   const separator=locale==="zh-CN"?"，":", ";
@@ -17,7 +18,7 @@ export function reportText(list,name,locale=language){
     +t("项，共")+sumHours(list)+uiText("小时","summary",locale);
   const entries=list.flatMap((row,index)=>{
     const meta=[t(row.status),fmtHours(row.hours)+t("小时"),
-      mixed?shiftLabel(row.shift,locale):"",row.area,row.line]
+      mixed?shiftLabel(row.shift,locale):"",areaLabel(row.area,locale,areaTranslations),row.line]
       .filter(Boolean).join(separator);
     return [(index+1)+(locale==="zh-CN"?"、":". ")+meta,
       row.job,...(row.note?[t("备注：")+row.note]:[])];

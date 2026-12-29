@@ -19,6 +19,7 @@ import {normalizeShift,shiftLabel} from "./shifts.js";
 import {employeePickerLabel} from "./employee-labels.js";
 import { createReportManagement } from "./management.js";
 import {reportText} from "./copy-format.js";
+import {areaLabel} from "./area-labels.js";
 import { projectUrl, publishableKey } from "./config.js";
 import {createSoftwareAbout} from "./about.js";
 import { compareEmployees, numberedItems, fmtHours, sumHours, expandReport, withDraftConflictRefresh } from "./app-helpers.js";
@@ -98,12 +99,13 @@ let me = null,
   names = {};
 let prefs = { default_shift: "日班", quick_words: null },
   settings = null;
+const displayArea=value=>areaLabel(value,language,settings?.area_translations);
 function options(id, values) {
   $(id).replaceChildren();
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = v || uiText("不填写");
+    o.textContent = (id==="area"?displayArea(v):v) || uiText("不填写");
     $(id).append(o);
   }
 }
@@ -1077,7 +1079,7 @@ function editRecord(r) {
       ["area", "line"].includes(k) &&
       ![...$(k).options].some((o) => o.value === r[k])
     ) {
-      const o = new Option(r[k], r[k]);
+      const o = new Option(k==="area"?displayArea(r[k]):r[k], r[k]);
       $(k).add(o);
     }
     $(k).value = r[k];
@@ -1367,7 +1369,7 @@ function renderDays(target, list, showTeam = false, current = null, append = fal
     group.forEach((r, i) =>
       card.append(recordItem(r, i, showTeam, shifts.length > 1)),
     );
-    copyCard(card, reportText(group, name), uiText("长按或按回车复制当天记录"));
+    copyCard(card, reportText(group, name, language, settings?.area_translations), uiText("长按或按回车复制当天记录"));
     wrap.append(card);
     (showTeam ? daySections.get(group[0].work_date) : output).append(wrap);
   };
@@ -1390,7 +1392,7 @@ function recordItem(r, i, showTeam, mixed) {
   const meta = document.createElement("span");
   meta.textContent =
     "，" +
-    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", r.area, r.line]
+    [fmtHours(r.hours) + uiText("小时"), mixed ? shiftLabel(r.shift) : "", displayArea(r.area), r.line]
       .filter(Boolean)
       .join("，");
   head.append(num, status, meta);
@@ -1428,7 +1430,7 @@ async function makeReport() {
   if (!records.length) throw Error(uiText("所选范围没有可导出的报表"));
   const {reportXlsx}=await import("./export.js");
   return reportXlsx(records.map(r => ({...r,date:r.work_date,person:isTeam ? (names[r.user_id] || r.user_id) : me.display_name,notes:r.note})),from,to,language,
-    {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es]});
+    {daily:[settings?.print_title_zh,settings?.print_title_en,settings?.print_title_es],areaTranslations:settings?.area_translations});
 }
 const backupActions=[
   ["backupBusiness","export_business_backup","business",uiText("下载业务数据备份")],
@@ -1669,13 +1671,42 @@ function renderCatalog() {
     const list=node("div"),entry=createInput("text",uiText("新增")+title,{ariaOnly:true});
     group.dataset.catalog=key; group.open=opened.has(key);
     group.append(list);
-    const addRow=node("div"); addRow.className="catalogAdd"; addRow.append(entry);
+    const addRow=node("div"); addRow.className="catalogAdd";
+    if(key!=="areas")addRow.append(entry);
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
+    const translations={...(settings.area_translations||{})};
+    async function editArea(initial=""){
+      const labels=["中文","English","Español"];
+      const values=[initial,translations[initial]?.en||"",translations[initial]?.es||""];
+      const inputs=labels.map((label,i)=>{
+        const field=createInput("text",label,{ariaOnly:true,value:values[i]});
+        field.maxLength=100;
+        if(i===0)field.required=true;
+        return field;
+      });
+      const [zh,en,es]=inputs;
+      const confirmed=await confirmDialog(uiText(initial?"修改":"新增")+uiText("工序"),"",{
+        fields:inputs.map((field,i)=>createField(labels[i],field)),
+        cancelLabel:uiText("取消"),confirmLabel:uiText("保存"),
+        validate:()=>{
+          const name=zh.value.trim();
+          if(!name)return uiText("请输入名称");
+          if([...active,...disabled].includes(name)&&name!==initial)return uiText("该名称已存在");
+          if([name,en.value.trim(),es.value.trim()].some(v=>v.length>100))return uiText("名称不能超过100个字符");
+          return true;
+        }
+      });
+      return confirmed?{name:zh.value.trim(),en:en.value.trim(),es:es.value.trim()}:null;
+    }
     async function save(){
       if(!current()||!group.isConnected)return;
-      const saved=check(await db.rpc("save_catalog_choices",{kind:key,previous:settings[key],previous_inactive:settings[inactive],
-        choices:active,inactive:disabled}).single());
+      const args={previous:settings[key],previous_inactive:settings[inactive],
+        choices:active,inactive:disabled};
+      const request=key==="areas"
+        ?db.rpc("save_area_catalog",{...args,previous_translations:settings.area_translations||{},translations})
+        :db.rpc("save_catalog_choices",{kind:key,...args});
+      const saved=check(await request.single());
       if(!current())return;
       settings=saved;
       renderOptions();renderCatalog();
@@ -1696,7 +1727,18 @@ function renderCatalog() {
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
         const buttons=node("div"); buttons.className="uiActions uiActions--inline";
-        row.append(node("span",value),buttons); buttons.append(controls(uiText("改名"),async()=>{
+        row.append(node("span",value),buttons); buttons.append(controls(key==="areas"?uiText("修改"):uiText("改名"),async()=>{
+          if(key==="areas"){
+            const result=await editArea(value);
+            if(!result)return false;
+            if(result.name!==value){
+              // Keep the original translations for historical records.
+              values[index]=result.name;
+              disabled.push(value);
+            }
+            translations[result.name]={en:result.en,es:result.es};
+            return true;
+          }
           const renamed=(await askInput(uiText("修改")+title,value))?.trim();
           if (!renamed || renamed===value) return false;
           if ([...active,...disabled].includes(renamed)) throw Error(uiText("该名称已存在"));
@@ -1733,7 +1775,15 @@ function renderCatalog() {
         },enabled?"danger":"success"));
       });
     }
-    addRow.append(controls(uiText("新增"),()=>{
+    addRow.append(controls(uiText("新增"),async()=>{
+      if(key==="areas"){
+        const result=await editArea();
+        if(!result)return false;
+        if(active.length>=100)throw Error(uiText("名称或选项数量超限"));
+        active.push(result.name);
+        translations[result.name]={en:result.en,es:result.es};
+        return true;
+      }
       const value=entry.value.trim();
       if (!value) throw Error(uiText("请输入名称"));
       if ([...active,...disabled].includes(value)) throw Error(uiText("名称已存在或已停用"));
@@ -2374,7 +2424,7 @@ function editItem(item, baseIds) {
       item[key] &&
       ![...field.options].some((option) => option.value === item[key])
     )
-      field.add(new Option(item[key], item[key]));
+      field.add(new Option(key==="area"?displayArea(item[key]):item[key], item[key]));
     field.value = item[key] ?? field.value;
     const label = node("label", labels[key]);
     if(field.required){const marker=node("span","*");marker.className="requiredMark";label.append(" ",marker);}
@@ -2502,7 +2552,7 @@ function workRequestCopyText(application,name,kind){
  if(application.cancellation_reason)lines.push(uiText("取消原因：")+uiText(application.cancellation_reason));
  lines.push("");
  application.items.forEach((item,i)=>{
-  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),item.area,item.line].filter(Boolean).join("，"),item.job);
+  lines.push((i+1)+"、"+[uiText(item.status),item.hours+uiText("小时"),shiftLabel(item.shift),displayArea(item.area),item.line].filter(Boolean).join("，"),item.job);
   if(item.note)lines.push(uiText("备注：")+item.note);
  });
  return lines.join("\n");

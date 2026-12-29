@@ -94,7 +94,7 @@ await import("./approval-operations.test.mjs");
 // Only the system's fixed UI text is translated. Catalog and shortcut
 // values must be rendered and inserted as the raw strings saved by admin.
 assert.ok(!app.includes("createAreaLabel")&&!app.includes("presetWords"));
-assert.match(app,/o\.textContent = v \|\| uiText\("不填写"\);/);
+assert.match(app,/o\.textContent = \(id==="area"\?displayArea\(v\):v\) \|\| uiText\("不填写"\);/);
 assert.match(app,/\$\("quick"\)\.append\(action\(w, \(\) => \{/);
 assert.match(app,/\$\("job"\)\.value \+= \(\$\("job"\)\.value \? " " : ""\) \+ w;/);
 
@@ -109,3 +109,10 @@ for(const [kind,values] of Object.entries(expectedCatalog)){
  assert.ok(resetSeed.includes(sql),"cutover seed mismatch: "+kind);
 }
 assert.match(resetSeed,/inactive_quick_words,inactive_areas,inactive_lines/);
+
+// The area catalog is a dedicated atomic write with a translation snapshot.
+// The independent line-number and quick-word RPC is unchanged.
+assert.match(app,/db\.rpc\("save_area_catalog",\{\.\.\.args,previous_translations:/);
+assert.match(app,/db\.rpc\("save_catalog_choices",\{kind:key,\.\.\.args\}\)/);
+assert.match(app,/const displayArea=value=>areaLabel\(value,language,settings\?\.area_translations\);/);
+assert.match(app,/translations\[result\.name\]=\{en:result\.en,es:result\.es\};/);
