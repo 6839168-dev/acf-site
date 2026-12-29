@@ -224,12 +224,27 @@ personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=[uiText("报表"),uiText("我的报表"),uiText("我的计划")];
 $("recordsTab").textContent=personalWords[0];
-const personalSwitch=createBusinessSwitch({workLabel:personalWords[1],planLabel:personalWords[2],label:personalWords[0],onSelect:key=>{if(key==="work")$("recordsTab").click();}});
+const personalSwitch=createSegmentedNav([
+ {key:"work",title:uiText("我的报表","nav")},
+ {key:"plan",title:uiText("我的计划","nav")},
+ {key:"revision",title:uiText("修改补交")},
+ {key:"applications",title:uiText("我的申请","nav")},
+],{label:personalWords[0],className:"personalReportNav",onSelect:safe(openPersonalReportTab)});
 personalSwitch.root.hidden=true;
-$("entry").before(personalSwitch.root);
-personalSwitch.buttons.get("work").id="workRecordsSwitch";
+document.querySelector("nav").after(personalSwitch.root);
+const personalWorkTab=personalSwitch.buttons.get("work");
 const personalPlanTab=personalSwitch.buttons.get("plan");
-personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
+const personalRevisionTab=personalSwitch.buttons.get("revision");
+const personalApplicationsTab=personalSwitch.buttons.get("applications");
+for(const [button,id,label] of [
+ [personalWorkTab,"workRecordsSwitch",personalWords[1]],
+ [personalPlanTab,"personalPlanTab",personalWords[2]],
+ [personalRevisionTab,"personalRevisionTab",uiText("修改与补交")],
+ [personalApplicationsTab,"personalApplicationsTab",uiText("我的申请")],
+]){
+ button.id=id;button.setAttribute("aria-label",label);button.title=label;
+}
+personalPlanTab.hidden=personalRevisionTab.hidden=true;
 // Plan modifications and returned applications share the single-content editor.
 async function editPlanRequestContent({title,items,originalItems=[],reviewNote="",reasonLabel,requireChange=false}){
  const editor=node("div");
@@ -475,16 +490,6 @@ planTab.onclick=safe(async()=>{
  view("planEntry",false);
  await refreshPlanDrafts();
 });
-personalPlanTab.onclick=safe(async()=>{
- if(!me?.active||personalPlanTab.hidden)return;
- team=false;
- view("personalPlans",false);
- personalPlanQuery.reset(today());
- await refreshPersonalPlans();
-});
-
-
-
 function renderPlanComparison(request){
  const root=document.createElement("div");
  const before=request.original_items||[],after=request.proposed_items||[];
@@ -572,7 +577,8 @@ function applyPersonalNavigation() {
   planTab.hidden = $("entryTab").hidden || !me?.active;
   $("arrangementsTab").hidden = !me?.active;
   $("noticesTab").hidden = !me?.active;
-  personalPlanTab.hidden = $("recordsTab").hidden || !me?.active;
+  personalPlanTab.hidden = personalRevisionTab.hidden = $("recordsTab").hidden || !me?.active;
+  personalApplicationsTab.hidden=personalWorkTab.hidden=$("recordsTab").hidden;
 }
 function personalSettingsSnapshot() {
   return JSON.stringify([
@@ -819,7 +825,7 @@ function locateUnsavedSetting(item) {
 let settingsNavigationPending=false;
 let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
-  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#arrangementsTab,#noticesTab,#adminTab,#preferencesTab,#logout");
+  const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#personalRevisionTab,#personalApplicationsTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#arrangementsTab,#noticesTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
   if(ownerEmailBusy||settingsSaving){event.preventDefault();event.stopImmediatePropagation();return;}
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
@@ -874,16 +880,18 @@ const mainNav=createSegmentedNav(
   [["entry","entryTab"],["records","recordsTab"],["team","teamTab"],["arrangements","arrangementsTab"],["notices","noticesTab"],["admin","adminTab"]]
    .map(([key,id])=>({key,button:$(id)})),
   {root:document.querySelector("nav"),className:"",level:"primary"});
+function isPersonalRecordAction(key){return key==="revision"||key==="applications";}
 function view(id, refresh = true) {
+  const personalFlow=id==="records"&&!team&&isPersonalRecordAction(activeRecordAction);
   for (const k of ["entry", "records", "planEntry", "personalPlans", "teamPlans", "arrangements", "notices", "admin", "preferences"])
-    $(k).hidden = k !== id;
+    $(k).hidden = k !== id || (k==="records"&&personalFlow);
   entrySwitch.root.hidden = !["entry","planEntry"].includes(id) || planTab.hidden;
   entrySwitch.select(id==="planEntry"?"plan":"work");
-  personalSwitch.root.hidden = !(id==="personalPlans" || (id==="records"&&!team)) || personalPlanTab.hidden;
-  personalSwitch.select(id==="personalPlans"?"plan":"work");
+  personalSwitch.root.hidden = !(id==="personalPlans" || (id==="records"&&!team)) || $("recordsTab").hidden;
+  personalSwitch.select(personalFlow?activeRecordAction:id==="personalPlans"?"plan":"work");
   teamSwitch.root.hidden = !(id==="teamPlans" || (id==="records"&&team)) || teamPlanTab.hidden;
   teamSwitch.select(id==="teamPlans"?"plan":"work");
-  $("recordActionGroup").hidden = !(id==="admin" || (id==="records"&&!team));
+  $("recordActionGroup").hidden = !(id==="admin" || personalFlow);
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
   mainNav.select(active);
   if (id === "entry" && refresh) refreshDaily();
@@ -1431,7 +1439,7 @@ function recordItem(r, i, showTeam, mixed) {
   return a;
 }
 let dailySeq = 0;
-$("recordsTab").onclick = safe(() => openRecords(false));
+$("recordsTab").onclick = safe(() => openPersonalReportTab("work"));
 $("teamTab").onclick = safe(() => openRecords(true));
 
 async function makeReport() {
@@ -2516,7 +2524,7 @@ async function requestEditor(date, previous, originCurrent=()=>true) {
   const initial = snapshot();
   const cancel = action(uiText("取消"), async () => {
     if (snapshot() !== initial && !await askDiscard(uiText("当前内容尚未提交，确定取消吗？"))) return;
-    closeRecordAction();
+    await openRecords(false);
   });
   form.hasUnsavedChanges=()=>snapshot()!==initial;
   form.canLeave = async () => !submit.disabled && (!form.hasUnsavedChanges() || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
@@ -3078,33 +3086,24 @@ async function assignTasks(business="work") {
   }
   form.append(reason,actions);panel.replaceChildren(form);sync();
 }
-let activeRecordAction = "", recordNav = null, managementDropdown = null, recordActionItems = [];
-// Personal actions (修改与补交/我的申请) sit under the main nav on 我的记录
-// as buttons. Management actions live at the top of the 管理 area in one
-// dropdown row: collapsed it shows the first item （报表审批， with its pending
-// count in red) and no content; choosing an item opens that content below.
-// The report page itself keeps only the work/plan switch, filters and export.
+let activeRecordAction = "", managementDropdown = null, recordActionItems = [];
+// Personal reports use one four-button navigation. The workflow panel is
+// separate from read-only report lists and the management dropdown.
 function placeRecordActions(management) {
   const group = $("recordActionGroup");
   if (management) $("admin").prepend(group);
-  else document.querySelector("nav").after(group);
+  else personalSwitch.root.after(group);
 }
 function syncRecordActionBar() {
   $("recordActions").hidden = !recordActionItems.length;
 }
 function setRecordAction(key) {
+  const previous=activeRecordAction;
   activeRecordAction = key;
   $("recordActionGroup").classList.toggle("expanded", Boolean(key));
   managementDropdown?.select(key);
-  if (!managementDropdown) {
-    recordNav=createSegmentedNav(
-      [...$("recordActions").querySelectorAll("[data-record-action]")]
-       .map(button=>({key:button.dataset.recordAction,button})),
-      {root:$("recordActions"),className:""});
-    recordNav.select(key);
-    for (const button of $("recordActions").querySelectorAll("[data-record-action]"))
-      button.setAttribute("aria-expanded", String(button.dataset.recordAction === key));
-  }
+  // Reminder shortcuts and direct application transitions use this same path.
+  if(!team&&(isPersonalRecordAction(key)||(isPersonalRecordAction(previous)&&!$("recordActionGroup").hidden)))view("records",false);
 }
 function closeRecordAction() {
   applicationRenderSeq++;
@@ -3123,13 +3122,28 @@ async function runRecordAction(item) {
   try { await item.handler(); }
   catch (error) { closeRecordAction(); throw error; }
 }
-function recordAction(item) {
-  const button = action(item.title, () => runRecordAction(item));
-  styleButton(button, "navigation");
-  button.dataset.recordAction = item.key;
-  button.setAttribute("aria-pressed", String(activeRecordAction === item.key));
-  button.setAttribute("aria-expanded", String(activeRecordAction === item.key));
-  return button;
+async function openPersonalReportTab(key){
+ const button=personalSwitch.buttons.get(key),owner=me?.id;
+ if(!owner||!button||button.hidden||$("recordsTab").hidden)return;
+ const form=$("recordActionGroup").hidden?null:$("workflowPanel").querySelector(".requestForm");
+ if(form?.canLeave&&!await form.canLeave())return;
+ if(me?.id!==owner)return;
+ if(key==="work")return openRecords(false);
+ team=false;
+ closeRecordAction();
+ await showRecordActions();
+ if(me?.id!==owner)return;
+ if(key==="plan"){
+  view("personalPlans",false);
+  personalPlanQuery.reset(today());
+  return refreshPersonalPlans();
+ }
+ if(!isPersonalRecordAction(key))return;
+ setRecordAction(key);
+ try{
+  if(key==="revision")await selectRequestDate();
+  else await applications(false);
+ }catch(error){closeRecordAction();throw error;}
 }
 async function showRecordActions() {
   const bar = $("recordActions");
@@ -3140,11 +3154,8 @@ async function showRecordActions() {
   // a view-only employee does not get an empty management row.
   placeRecordActions(team);
   if (!team) {
-    if (me.active) recordActionItems.push({key:"revision",title:uiText("修改与补交"),handler:selectRequestDate});
-    recordActionItems.push({key:"applications",title:uiText("我的申请"),handler:() => applications(false)});
-    bar.append(...recordActionItems.map(recordAction));
     syncRecordActionBar();
-    setRecordAction(recordActionItems.some(item=>item.key===activeRecordAction) ? activeRecordAction : "");
+    setRecordAction(isPersonalRecordAction(activeRecordAction) ? activeRecordAction : "");
     return;
   }
   // 报表审批 first: it is the collapsed dropdown's displayed item.
@@ -3688,7 +3699,7 @@ function languageUnsavedTarget(){
     ...(workEntryDirty()?[{section:"entry",element:workLastEdited?.isConnected?workLastEdited:$("job")}]:[]),
     ...(planContent.value.trim()?[{section:"planEntry",element:planContent}]:[]),
     ...(publication?[publication]:[]),
-    ...(requestForm?.hasUnsavedChanges?.()?[{section:"admin",element:requestForm}]:[]),
+    ...(requestForm?.hasUnsavedChanges?.()?[{section:team?"admin":"records",element:requestForm}]:[]),
     ...(employeeDirty?[{section:"admin",element:employeeInputs.find(field=>field.value.trim())}]:[]),
     ...unsavedSettingsItems().map(item=>({section:$("preferences").contains(item.element)?"preferences":"admin",element:item.element}))
   ];
