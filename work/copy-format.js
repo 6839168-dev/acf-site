@@ -1,5 +1,6 @@
-// Pure formatting of a day's copied work records. All stored business values
-// stay untouched; only system-owned labels, statuses and fixed shifts translate.
+// Pure formatting of copied work records. User-entered content remains raw;
+// the selected language only changes fixed labels/shifts and the admin-entered
+// per-language process display name.
 import {uiText,language} from "./i18n.js";
 import {usDate} from "./dates.js";
 import {shiftLabel} from "./shifts.js";
