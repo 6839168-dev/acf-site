@@ -1,6 +1,5 @@
 import { usDate } from "./dates.js";
 import {shiftLabel} from "./shifts.js";
-import {createAreaLabel} from "./app-helpers.js";
 import {uiText,language} from "./i18n.js";
 const xlsxMime =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -432,7 +431,6 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   const dailyTitle = titles?.daily?.filter(Boolean).join("\n") ||
     "机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento";
   const localText=value=>uiText(value,undefined,locale);
-  const localArea=createAreaLabel(localText);
   const mode = from === to ? "day" : "range",
     period = from === to ? from : from + "_" + to;
   const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
@@ -524,7 +522,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             excelDate(r.date) ?? usDate(r.date),
             r.person,
             shiftLabel(r.shift,locale),
-            localArea(r.area),
+            r.area,
             r.line,
             r.job,
             r.continuation ? "" : hours(r),
@@ -649,7 +647,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
                 r.continuation ? seq + uiText("（续）",undefined,locale) : ++seq,
                 r.person,
                 shiftLabel(r.shift,locale),
-                localArea(r.area),
+                r.area,
                 r.line,
                 r.job,
                 r.continuation ? "" : hours(r),
