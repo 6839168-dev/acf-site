@@ -830,12 +830,12 @@ document.addEventListener("click",async event=>{
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   const dirtyPublication=publicationDirty()
     &&!Object.values(publicationKinds).some(c=>target.id===c.tab&&!$(c.section).hidden);
-  // The four personal tabs already call canLeave() themselves. Every other
-  // navigation (including main tabs, logout and team switches) must respect
-  // the same live request editor before removing its DOM.
+  // The four personal tabs and the main Records/Admin handlers already
+  // check canLeave(). Guard the remaining destinations here, exactly once,
+  // before their handlers can detach the request editor.
   const requestForm=$("workflowPanel").querySelector(".requestForm");
-  const personalTab=target.closest("#workRecordsSwitch,#personalPlanTab,#personalRevisionTab,#personalApplicationsTab");
-  const requestGuardForm=!personalTab&&requestForm?.isConnected&&typeof requestForm.canLeave==="function"
+  const guardedByHandler=target.closest("#workRecordsSwitch,#personalPlanTab,#personalRevisionTab,#personalApplicationsTab,#recordsTab,#adminTab");
+  const requestGuardForm=!guardedByHandler&&requestForm?.isConnected&&typeof requestForm.canLeave==="function"
     ?requestForm:null;
   if(!hasUnsavedSettings()&&!dirtyPlan&&!dirtyPublication&&!requestGuardForm&&!planSave.disabled)return;
   event.preventDefault();
