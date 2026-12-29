@@ -461,6 +461,11 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
 function publicationDirty(){
  return Object.values(publicationState).some(s=>s.editor?.isDirty());
 }
+function publicationUnsavedTarget(){
+ for(const [kind,state] of Object.entries(publicationState))
+  if(state.editor?.isDirty())return {section:publicationKinds[kind].section,element:state.editor.fields[0]};
+ return null;
+}
 async function openPublication(kind,id,version){
  const config=publicationKinds[kind];
  if(!currentUser()?.active||$(config.tab).hidden)return;
@@ -484,5 +489,5 @@ async function openPublication(kind,id,version){
 function discardPublicationEdits(){
  for(const state of Object.values(publicationState))state.editor?.clearItems();
 }
-return {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits,openPublicationRecycle};
+return {publicationKinds,publicationSummary,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle};
 }
