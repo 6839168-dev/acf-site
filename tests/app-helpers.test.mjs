@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {compareEmployees, numberedItems, presetAreas, createAreaLabel, fmtHours, sumHours, expandReport, isDraftConflict, withDraftConflictRefresh}
+import {compareEmployees, numberedItems, fmtHours, sumHours, expandReport, isDraftConflict, withDraftConflictRefresh}
   from "../work/app-helpers.js";
 
 // compareEmployees: locale name order, numeric-aware, id breaks ties.
@@ -14,16 +14,6 @@ assert.equal(compareEmployees("Same","a","Same","a","en"),0);
 assert.deepEqual(numberedItems(["检查","维修"]),["1、检查","2、维修"]);
 assert.deepEqual(numberedItems([{content:"检查"},{content:"维修"}]),["1、检查","2、维修"]);
 assert.deepEqual(numberedItems([]),[]);
-
-// presetAreas/areaLabel: only preset values go through the injected
-// uiText; custom names (and empty) pass through untouched.
-assert.equal(presetAreas.size,13);
-const seen=[];
-const areaLabel=createAreaLabel((v)=>{seen.push(v);return "T:"+v;});
-assert.equal(areaLabel("包装"),"T:包装");
-assert.equal(areaLabel("自定义区"),"自定义区");
-assert.equal(areaLabel(""),"");
-assert.deepEqual(seen,["包装"]);
 
 // fmtHours/sumHours: at most two decimals, numeric coercion.
 assert.equal(fmtHours(8),"8");
@@ -99,3 +89,23 @@ await import("./approval-cards.test.mjs");
 
 // Exercise approval confirmation, identity and retry states in the existing CI entry.
 await import("./approval-operations.test.mjs");
+
+
+// Only the system's fixed UI text is translated. Catalog and shortcut
+// values must be rendered and inserted as the raw strings saved by admin.
+assert.ok(!app.includes("createAreaLabel")&&!app.includes("presetWords"));
+assert.match(app,/o\.textContent = v \|\| uiText\("不填写"\);/);
+assert.match(app,/\$\("quick"\)\.append\(action\(w, \(\) => \{/);
+assert.match(app,/\$\("job"\)\.value \+= \(\$\("job"\)\.value \? " " : ""\) \+ w;/);
+
+// The approved 2026-12-29 production catalog is the immutable initial
+// installation baseline, not an instruction to overwrite a running system.
+const seed=await readFile(new URL("../supabase/migrations/20261211184518_work_preferences_settings.sql",import.meta.url),"utf8");
+const resetSeed=await readFile(new URL("../supabase/migrations/20261217010000_clear_legacy_data.sql",import.meta.url),"utf8");
+const expectedCatalog={"quick_words":["维修","保养","更换","检查","调整","清理"],"areas":["混料","磨粉","挤出","挤出养生区","贴合下基材","贴合上基材","贴合码垛","贴合冷压","贴合养生区","多片锯","开槽","IXPE","包装","空压机","RGV","其它"],"lines":["1","2","3","4","1A","1B","2A","2B","5","6","7","8","9","10"]};
+for(const [kind,values] of Object.entries(expectedCatalog)){
+ const sql="array["+values.map(v=>"'"+v.replaceAll("'","''")+"'").join(",")+"]";
+ assert.ok(seed.includes(sql),"initial seed mismatch: "+kind);
+ assert.ok(resetSeed.includes(sql),"cutover seed mismatch: "+kind);
+}
+assert.match(resetSeed,/inactive_quick_words,inactive_areas,inactive_lines/);
