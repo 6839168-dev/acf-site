@@ -1,7 +1,5 @@
 // Stateless helpers extracted from app.js: no DOM, account state, or
-// network access. Anything needing translation receives uiText from the
-// caller, so this module stays importable (and testable) on its own and
-// never pulls in the message table.
+// network access. Business/catalog values remain exactly as stored.
 
 // Keep sorting lightweight; the Excel writer is loaded only on demand,
 // so app.js must not import compareEmployees from export.js (which
@@ -11,11 +9,6 @@ export const compareEmployees=(nameA,idA,nameB,idB,locale)=>nameA.localeCompare(
 // Plan/arrangement items render as a numbered list in copy text; items
 // arrive either as plain strings or as {content} rows.
 export const numberedItems=items=>items.map((item,i)=>(i+1)+"、"+(typeof item==="string"?item:item.content));
-
-// Preset areas are stored data values with message-table entries; only
-// they go through uiText, custom area names display as entered.
-export const presetAreas = new Set(["混料","磨粉","挤出","挤出养生区","贴合下基材","贴合上基材","贴合码垛","贴合冷压","贴合养生区","开槽","包装","空压机","其它"]);
-export const createAreaLabel=(uiText)=>(v)=>presetAreas.has(v)?uiText(v):v;
 
 // Hours display trims to at most two decimals ("8", "8.5", "8.25").
 export const fmtHours=(n)=>String(Math.round(Number(n)*100)/100);
