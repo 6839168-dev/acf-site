@@ -96,3 +96,22 @@ assert.doesNotMatch(details, /12\/01\/2026/, "detail date must not be inline tex
 assert.match(report.get("xl/worksheets/sheet3.xml"), /12\/01\/2026 · 周二/);
 assert.match(sheet1, /11\/30\/2026 – 12\/06\/2026/);
 console.log("Plan Excel three-column multi-period print layout passed");
+
+// Long translations must influence the printable row height, not just
+// the visible cell text. A short Chinese stored key must not clip Spanish.
+{
+  const source={date:"2026-12-01",person:"张三",user_id:"u1",shift:"日班",
+    area:"混料",line:"1",job:"巡检",hours:2,status:"完成",notes:"",
+    effective_submitted_at:"2026-12-01T10:00:00Z"};
+  const ordinary=await unzip(reportXlsx([source],"2026-12-01","2026-12-01","es"));
+  const translatedName="Proceso de fabricación para revisión diaria";
+  const translated=await unzip(reportXlsx([source],"2026-12-01","2026-12-01","es",
+    {areaTranslations:{"混料":{es:translatedName}}}));
+  const daily=(entries)=>entries.get("xl/worksheets/sheet1.xml");
+  const heights=xml=>[...xml.matchAll(/<row r="\\d+" ht="([0-9.]+)"/g)].map(m=>Number(m[1]));
+  const baseline=heights(daily(ordinary));
+  const localized=heights(daily(translated));
+  assert.match(daily(translated),/Proceso de fabricación para revisión diaria/);
+  assert.ok(Math.max(...localized)>Math.max(...baseline),
+    "Long Spanish process label must increase daily report row height");
+}
