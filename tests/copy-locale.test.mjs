@@ -63,3 +63,28 @@ const employeeZh=employeeViewXlsx(employeeData,"zh-CN");
 assert.equal(employeeZh.name,"员工资料-u1.xlsx");
 
 console.log("Localized copy and Excel data in zh/en/es passed");
+
+// Process names are admin-maintained display aliases, not report values.
+// English / Spanish are compact; missing or renamed names fall back to Chinese.
+const {areaLabel}=await import("../work/area-labels.js");
+const aliases={
+ "混料":{en:"Mixing",es:"Mezcla"},
+ "贴合养生区":{en:"Lamination curing",es:"Curado de laminación"},
+ "包装":{en:"Packing",es:"Embalaje"},
+ "多片锯":{en:"Multi-blade saw",es:"Sierra múltiple"}
+};
+assert.equal(areaLabel("混料","zh-CN",aliases),"混料");
+assert.equal(areaLabel("混料","en",aliases),"Mixing");
+assert.equal(areaLabel("混料","es",aliases),"Mezcla");
+assert.equal(areaLabel("新工序","es",aliases),"新工序");
+assert.equal(areaLabel("混料","es",{"混料":{en:"Mixing"}}),"混料");
+assert.equal(areaLabel("","es",aliases),"");
+const localized=reportText(rows,"Empleado A","es",aliases);
+assert.match(localized,/Embalaje/);
+assert.match(localized,/贴合下基材/);
+assert.doesNotMatch(localized,/包装/);
+const xlsx=reportXlsx(reportRows,"2026-12-22","2026-12-22","es",
+ {areaTranslations:aliases});
+const xlsxText=Buffer.from(await xlsx.arrayBuffer()).toString("utf8");
+assert.match(xlsxText,/Embalaje/);
+assert.doesNotMatch(xlsxText,/\>包装\</);
