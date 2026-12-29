@@ -292,12 +292,13 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
 {
  const {eligibleRestoreKind,validBackupPreview,readBackupFile}=await import("../work/backup.js");
  for(const kind of ["business","configuration","full"]){
-  const business=Object.fromEntries(["plan_recycle_bin","publication_drafts","publications",
-    "publication_versions","publication_recipients","publication_reads",
-    "publication_hides","publication_audit"].map(k=>[k,[]]));
-   const config={area_translations:{},factory_timezone:"America/New_York",report_page_days:7,default_language:"zh-CN"};
-   const backup={format:"openaa-"+kind+"-backup-v1",data:kind==="business"?business:
-    kind==="configuration"?config:{business,configuration:config}};
+  const business=Object.fromEntries(["report_versions","work_drafts","report_requests","report_tasks","report_recycle_bin","report_task_history","report_review_dismissals","plan_drafts","plan_versions","plan_requests","plan_tasks","plan_review_dismissals","draft_save_receipts","plan_recycle_bin","publication_drafts","publications","publication_versions","publication_recipients","publication_reads","publication_hides","publication_audit"].map(key=>[key,[]]));
+  const config=Object.fromEntries(["submission_deadline_days","factory_timezone","areas","inactive_areas","area_translations","lines","inactive_lines","quick_words","inactive_quick_words","report_page_days","system_name_zh","system_name_en","system_name_es","unit_name_zh","unit_name_en","unit_name_es","print_title_zh","print_title_en","print_title_es","plan_print_title_zh","plan_print_title_en","plan_print_title_es","default_language"].map(key=>[key,null]));
+  Object.assign(config,{area_translations:{},factory_timezone:"America/New_York",report_page_days:7,default_language:"zh-CN"});
+  const fullData=Object.fromEntries(["business","configuration","employees","owner_id","user_preferences","operation_grants","operation_grant_audit","employee_identity_log","report_management_logs","owner_email_audit"].map(key=>[key,[]]));
+  Object.assign(fullData,{business,configuration:config,owner_id:"owner"});
+  const backup={format:"openaa-"+kind+"-backup-v1",schema_version:1,checksum:"b".repeat(64),
+    data:kind==="business"?business:kind==="configuration"?config:fullData};
   const result={kind,checksum_valid:true,restore_enabled:true,missing_current_employees:0,retired_current_employees:0,["current_"+kind+"_checksum"]:"a".repeat(64)};
   assert.equal(validBackupPreview(result,backup),true);
   assert.equal(eligibleRestoreKind(result,backup),kind);
@@ -311,6 +312,23 @@ assert.match(app,/activeEmployeeActions\(u.id,u.display_name,\{[^}]*canReset:tru
   assert.equal(validBackupPreview({...result,checksum_valid:false},backup),false);
    assert.equal(validBackupPreview({...result,configuration_legacy:true},backup),false);
    assert.equal(validBackupPreview(result,{...backup,data:{}}),false);
+   assert.equal(validBackupPreview(result,{...backup,schema_version:0}),false);
+   assert.equal(validBackupPreview(result,{...backup,checksum:"wrong"}),false);
+   if(kind!=="configuration"){
+     const incomplete=structuredClone(backup);
+     delete (kind==="business"?incomplete.data:incomplete.data.business).draft_save_receipts;
+     assert.equal(validBackupPreview(result,incomplete),false,"Missing current business partition accepted");
+   }
+   if(kind!=="business"){
+     const incomplete=structuredClone(backup);
+     delete (kind==="configuration"?incomplete.data:incomplete.data.configuration).print_title_es;
+     assert.equal(validBackupPreview(result,incomplete),false,"Missing current configuration field accepted");
+   }
+   if(kind==="full"){
+     const incomplete=structuredClone(backup);
+     delete incomplete.data.owner_email_audit;
+     assert.equal(validBackupPreview(result,incomplete),false,"Incomplete full backup accepted");
+   }
  }
  assert.deepEqual(await readBackupFile(new File(['{"data":1}'],"test.json")),{data:1});
  for(const [name,body] of [["test.txt","{}"],["test.json","[]"],["test.json","null"],["test.json","broken"]])
