@@ -53,6 +53,7 @@ delete from acf_private.system_owner where true;
 delete from public.profiles where true;
 delete from auth.users where true;
 
+-- 新系统切换时以 2026-12-29 已确认的正式基础资料作为种子（仅隔离新建库；不应在正式库重跑本清理脚本）。
 -- 系统配置重置为种子默认值（20261211184518 种子 +
 -- 20261212130854 的 submission_deadline_days/factory_timezone 默认 +
 -- 20261213123040 的 inactive_* 默认 '{}'）。
@@ -60,8 +61,8 @@ insert into public.system_settings(id,quick_words,areas,lines,
   submission_deadline_days,factory_timezone,
   inactive_quick_words,inactive_areas,inactive_lines)
 values(1,
-  array['检查','维修','更换','调整','清理','恢复正常'],
-  array['混料','磨粉','挤出','挤出养生区','贴合下基材','贴合上基材','贴合码垛','贴合冷压','贴合养生区','开槽','IXPE','包装','空压机','其它'],
+  array['维修','保养','更换','检查','调整','清理'],
+  array['混料','磨粉','挤出','挤出养生区','贴合下基材','贴合上基材','贴合码垛','贴合冷压','贴合养生区','多片锯','开槽','IXPE','包装','空压机','RGV','其它'],
   array['1','2','3','4','1A','1B','2A','2B','5','6','7','8','9','10'],
   3,'America/New_York','{}','{}','{}')
 on conflict(id) do update set
