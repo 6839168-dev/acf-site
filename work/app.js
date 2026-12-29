@@ -216,12 +216,10 @@ planDraftList.before(planDraftNotice);
 const personalPlans=document.createElement("section");
 const queryLabels={month:uiText("按月查看"),day:uiText("指定日期"),range:uiText("日期范围"),start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围（计划查询最多367天）")};
 function validatePlanQuery(start,end){const bounds=workPlanRange(start,end);if(planRangeDays(bounds)>367)throw new RangeError("Query range too long");return bounds;}
-const personalPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshPersonalPlans())});
-const personalPlanList=document.createElement("div");
-const personalPlanMore=action(uiText("加载更多"),()=>refreshPersonalPlans(true));
-personalPlanMore.hidden=true;
 const personalPlanActions=createDownloadShareActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(false,false),onShare:()=>runPlanExport(false,true),safe});
-personalPlans.append(personalPlanQuery.root,personalPlanActions.root,personalPlanList,personalPlanMore);
+const personalPlanBrowser=createPersonalPlanBrowser({actions:personalPlanActions});
+const personalPlanQuery=personalPlanBrowser.query;
+personalPlans.append(personalPlanBrowser.root);
 personalPlans.id="personalPlans";personalPlans.hidden=true;
 planSection.after(personalPlans);
 const personalWords=[uiText("报表"),uiText("我的报表"),uiText("我的计划")];
@@ -232,7 +230,6 @@ $("entry").before(personalSwitch.root);
 personalSwitch.buttons.get("work").id="workRecordsSwitch";
 const personalPlanTab=personalSwitch.buttons.get("plan");
 personalPlanTab.id="personalPlanTab";personalPlanTab.hidden=true;
-const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
 // Plan modifications and returned applications share the single-content editor.
 async function editPlanRequestContent({title,items,originalItems=[],reviewNote="",reasonLabel,requireChange=false}){
  const editor=node("div");
@@ -261,36 +258,56 @@ async function editPlanRequestContent({title,items,originalItems=[],reviewNote="
  });
  return ok?{proposed:[{content:field.value.trim()}],reason:reason.value.trim()||null}:null;
 }
-async function refreshPersonalPlans(append=false){
- const owner=me?.id;
- const bounds=personalPlanQuery.read();if(!owner||!bounds){personalPlanPages.reset();personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
- const {start:from,end:to}=bounds;
- const request=personalPlanPages.begin(owner,JSON.stringify([from,to]),append);
- const {offset}=request;append=request.append;
- personalPlanMore.hidden=true;
- if(!append)showLoading(personalPlanList,uiText("加载中…"),{preserveExisting:true});
- const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to,page_size:100,page_offset:offset}));
- const page=personalPlanPages.accept(request,me?.id,versions);
- if(!page)return;
- if(!append)personalPlanList.replaceChildren();
- if(!offset&&!versions.length)personalPlanList.textContent=uiText("暂无正式计划");
- for(const v of page.rows){
-  const card=createPlanVersionCard(v);
-  const modify=action(uiText("申请修改"),async()=>{
-    const current=draftSessionGuard();
-    const result=await editPlanRequestContent({title:uiText("申请修改计划"),items:v.items,
-      originalItems:v.items,reasonLabel:uiText("修改原因（选填）"),requireChange:true});
-    if(!result||!current())return;
-    check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,...result}));
-    if(!current())return;
-    msg(uiText("已提交修改申请"));
-    await refreshPersonalPlans();await pending();
-  });
-  card.append(createActionRow(modify));
-  copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
-  personalPlanList.append(card);
+// Each placement owns its own filter and page state. Only the request panel
+// provides a modification callback; the reporting view stays read-only.
+function createPersonalPlanBrowser({actions=null,onModify=null,isCurrent=()=>true}={}){
+ const root=node("div"),personalPlanList=node("div");
+ const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
+ const query=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refresh())});
+ const personalPlanMore=action(uiText("加载更多"),()=>refresh(true));personalPlanMore.hidden=true;
+ root.append(query.root);
+ if(actions)root.append(actions.root);
+ root.append(personalPlanList,personalPlanMore);
+ async function refresh(append=false){
+  const owner=me?.id;
+  if(!isCurrent())return;
+  const bounds=query.read();
+  if(!owner||!bounds){personalPlanPages.reset();personalPlanList.replaceChildren();personalPlanMore.hidden=true;return;}
+  const {start:from,end:to}=bounds;
+  const request=personalPlanPages.begin(owner,JSON.stringify([from,to]),append);
+  const {offset}=request;append=request.append;
+  personalPlanMore.hidden=true;
+  if(!append)showLoading(personalPlanList,uiText("加载中…"),{preserveExisting:true});
+  const versions=check(await db.rpc("my_plan_versions",{from_date:from,to_date:to,page_size:100,page_offset:offset}));
+  if(!isCurrent())return;
+  const page=personalPlanPages.accept(request,me?.id,versions);
+  if(!page)return;
+  if(!append)personalPlanList.replaceChildren();
+  if(!offset&&!versions.length)personalPlanList.textContent=uiText("暂无正式计划");
+  const current=()=>isCurrent()&&me?.id===owner&&me.active;
+  for(const v of page.rows){
+   const card=createPlanVersionCard(v);
+   if(onModify)card.append(createActionRow(action(uiText("申请修改"),()=>current()&&onModify(v,current))));
+   copyCard(card,planCopyText(me.display_name,v.period_start,v.period_end,v.items));
+   personalPlanList.append(card);
+  }
+  personalPlanMore.hidden=!page.hasMore;
  }
- personalPlanMore.hidden=!page.hasMore;
+ return {root,query,refresh};
+}
+async function refreshPersonalPlans(append=false){return personalPlanBrowser.refresh(append);}
+async function modifyPersonalPlan(v,originCurrent){
+ const session=draftSessionGuard();
+ const current=()=>session()&&originCurrent();
+ if(!current())return;
+ const result=await editPlanRequestContent({title:uiText("申请修改计划"),items:v.items,
+   originalItems:v.items,reasonLabel:uiText("修改原因（选填）"),requireChange:true});
+ if(!result||!current())return;
+ check(await db.rpc("request_plan_change",{starts:v.period_start,ends:v.period_end,expected_revision:v.revision,...result}));
+ if(!session())return;
+ msg(uiText("已提交修改申请"));
+ if(current())await applications(false,"",null,"plan");
+ if(session())await pending();
 }
 
 let planDraftSeq=0;
@@ -2508,6 +2525,7 @@ async function requestEditor(date, previous, originCurrent=()=>true) {
   styleButton(submit,"primary");
   const actions = createDialogActions(cancel, submit);
   form.append(node("h3", fmtDate(date) + uiText(" · 申请") + kind), items, add, reason, actions);
+  if(!previous)panel.prepend(createRevisionBusinessSwitch("work").root);
   panel.append(form);
   form.onsubmit = safe(async () => {
     if (submit.disabled||!form.isConnected) return;
@@ -2533,14 +2551,37 @@ function dateField() {
   input.required = true;
   return input;
 }
-function selectRequestDate() {
-  const date = dateField();
-  const label = createField(uiText("选择你要修改或补交的日期"),date,{className:"requestDateLabel"});
-  const next = action(uiText("下一步"), () => {
-    if (date.reportValidity()) return requestEditor(date.value);
-  });
-  next.className = "requestNext";
-  $("workflowPanel").replaceChildren(label, next);
+function createRevisionBusinessSwitch(business){
+ const panel=$("workflowPanel"),session=draftSessionGuard();
+ const current=()=>session()&&switcher.root.isConnected&&activeRecordAction==="revision"&&!$("recordActionGroup").hidden;
+ const switcher=createBusinessSwitch({workLabel:uiText("工作记录"),planLabel:uiText("工作计划","plural"),
+  label:uiText("修改与补交"),onSelect:safe(async key=>{
+   if(!current()||key===business)return;
+   const form=panel.querySelector(".requestForm");
+   if(form?.canLeave&&!await form.canLeave())return;
+   if(current())await selectRequestDate(key);
+  })});
+ switcher.select(business);
+ return switcher;
+}
+async function selectRequestDate(business="work") {
+ const panel=$("workflowPanel"),session=draftSessionGuard();
+ const switcher=createRevisionBusinessSwitch(business);
+ const current=()=>session()&&switcher.root.isConnected&&activeRecordAction==="revision"&&!$("recordActionGroup").hidden;
+ panel.replaceChildren(switcher.root);
+ if(business==="plan"){
+  const browser=createPersonalPlanBrowser({onModify:modifyPersonalPlan,isCurrent:current});
+  const supplement=action(uiText("申请补交"),()=>{if(current()&&!planTab.hidden)planTab.click();});
+  panel.append(supplement,browser.root);
+  browser.query.reset(today());
+  await browser.refresh();
+  return;
+ }
+ const date=dateField();
+ const label=createField(uiText("选择你要修改或补交的日期"),date,{className:"requestDateLabel"});
+ const next=action(uiText("下一步"),()=>{if(current()&&date.reportValidity())return requestEditor(date.value,null,current);});
+ next.className="requestNext";
+ panel.append(label,next);
 }
 function appendReport(panel, title, application, items) {
   const container = node("div");

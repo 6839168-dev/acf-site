@@ -99,7 +99,7 @@ assert.match(management,/await refreshRecycleView\(currentView\)/);
  assert.match(app,/addLabel:uiText\("增加日期"\)/);
  // Execute the shared dialog against a lightweight DOM and simulate cancel,
  // validation, changed submission, and resubmission in all three languages.
- const helper=app.slice(app.indexOf("async function editPlanRequestContent("),app.indexOf("async function refreshPersonalPlans("));
+ const helper=app.slice(app.indexOf("async function editPlanRequestContent("),app.indexOf("function createPersonalPlanBrowser("));
  function element(tag,text=""){
   return {tag,text,value:"",children:[],append(...children){this.children.push(...children);}};
  }
@@ -146,3 +146,59 @@ assert.match(management,/await refreshRecycleView\(currentView\)/);
   assert.equal(discarded,2);
  }
  console.log("Single-content plan change and reapplication dialogs passed");
+
+
+ // Plan list is a shared factory, with modification enabled only in the
+ // revision panel. Independent queries must never share paginated state.
+ {
+  const {createPlanPageState}=await import("../work/plan-pages.js");
+  const source=app.slice(app.indexOf("function createPersonalPlanBrowser("),app.indexOf("async function refreshPersonalPlans("));
+  const node=(tag,text="")=>({tag,text,children:[],hidden:false,append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;}});
+  const action=(text,run)=>({...node("button",text),run});
+  const me={id:"employee",active:true,display_name:"Test"};
+  const calls=[],changes=[];
+  const db={rpc:async(name,args)=>{calls.push([name,args]);return [{period_start:args.from_date,period_end:args.to_date,revision:3,items:[{content:"plan"}]}];}};
+  const createDateQuery=()=>{let bounds;return {root:node("query"),reset(start){bounds={start,end:start};},read:()=>bounds};};
+  const createBrowser=new Function("node","createPlanPageState","createDateQuery","queryLabels","monthRange","validatePlanQuery","safe","action","uiText","me","showLoading","check","db","createPlanVersionCard","createActionRow","copyCard","planCopyText",source+"\nreturn createPersonalPlanBrowser")(
+    node,createPlanPageState,createDateQuery,{},()=>{},()=>{},fn=>fn,action,s=>s,me,()=>{},x=>x,db,
+    v=>({...node("card"),version:v}),button=>button,card=>{card.copy=true;},()=>{});
+  const view=createBrowser({actions:{root:node("exports")}});
+  let active=true;
+  const revision=createBrowser({onModify:v=>changes.push(v),isCurrent:()=>active});
+  view.query.reset("2026-12-01");revision.query.reset("2026-12-23");
+  await view.refresh();await revision.refresh();
+  assert.equal(calls[0][1].from_date,"2026-12-01");
+  assert.equal(calls[1][1].from_date,"2026-12-23");
+  assert.equal(view.root.children[1].tag,"exports");
+  const readCard=view.root.children[2].children[0],editCard=revision.root.children[1].children[0];
+  assert.equal(readCard.children.length,0);assert.equal(readCard.copy,true);
+  assert.equal(editCard.children[0].text,"申请修改");
+  await editCard.children[0].run();assert.equal(changes[0].period_start,"2026-12-23");
+  active=false;await editCard.children[0].run();await revision.refresh();
+  assert.equal(changes.length,1);assert.equal(calls.length,2);
+ }
+ // The revision switch opens the plan browser, never the view-only list.
+ // Switching work/plan while editing must respect the current form's guard.
+ {
+  const source=app.slice(app.indexOf("function createRevisionBusinessSwitch("),app.indexOf("function appendReport("));
+  const panel={children:[],form:null,replaceChildren(...items){for(const c of this.children)c.isConnected=false;this.children=items;for(const c of items)c.isConnected=true;},append(...items){for(const c of items)c.isConnected=true;this.children.push(...items);},querySelector(){return this.form;}};
+  const group={hidden:false},calls=[],planTab={hidden:false,click:()=>calls.push("supplement")};
+  const chooser=new Function("$","draftSessionGuard","activeRecordAction","createBusinessSwitch","safe","uiText","createPersonalPlanBrowser","modifyPersonalPlan","action","planTab","today","dateField","createField","requestEditor",source+"\nreturn selectRequestDate")(
+    id=>id==="workflowPanel"?panel:group,()=>()=>true,"revision",
+    ({onSelect})=>({root:{onSelect},select(key){this.root.selected=key;}}),fn=>fn,s=>s,
+    ({onModify,isCurrent})=>({root:{type:"plan-browser"},query:{reset:date=>calls.push(date)},refresh:async()=>{assert.ok(onModify);assert.ok(isCurrent());calls.push("plan-load");}}),
+    ()=>{},(label,run)=>({label,run}),planTab,()=>"2026-12-29",()=>({value:"2026-12-29",reportValidity:()=>true}),(_label,date)=>date,
+    date=>calls.push(date));
+  await chooser();assert.equal(panel.children[0].selected,"work");
+  await panel.children[2].run();assert.equal(calls[0],"2026-12-29");
+  panel.form={canLeave:async()=>false};
+  await panel.children[0].onSelect("plan");assert.equal(panel.children[0].selected,"work");
+  panel.form=null;await panel.children[0].onSelect("plan");
+  assert.equal(panel.children[0].selected,"plan");assert.equal(panel.children[2].type,"plan-browser");assert.equal(calls.at(-1),"plan-load");
+  panel.children[1].run();assert.equal(calls.at(-1),"supplement");
+  await panel.children[0].onSelect("work");assert.equal(panel.children[0].selected,"work");
+ }
+ assert.match(app,/if\(current\(\)\)await applications\(false,"",null,"plan"\)/);
+ assert.match(app,/const personalPlanBrowser=createPersonalPlanBrowser\(\{actions:personalPlanActions\}\)/);
+ assert.match(app,/createPersonalPlanBrowser\(\{onModify:modifyPersonalPlan,isCurrent:current\}\)/);
+ console.log("Read-only plan view, shared revision switch and independent plan filters passed");
