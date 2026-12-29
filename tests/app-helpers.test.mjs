@@ -36,6 +36,7 @@ assert.equal(
 // app.js consumes the helpers through one top import and keeps no
 // local copies or the dead localDate.
 const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
+const catalog=await readFile(new URL("../work/catalog.js",import.meta.url),"utf8");
 assert.match(app,/from "\.\/app-helpers\.js";/);
 assert.ok(!app.includes("localDate"),"dead localDate must stay deleted");
 assert.ok(!/const presetAreas/.test(app),"presetAreas lives in app-helpers.js");
@@ -112,7 +113,10 @@ assert.match(resetSeed,/inactive_quick_words,inactive_areas,inactive_lines/);
 
 // The area catalog is a dedicated atomic write with a translation snapshot.
 // The independent line-number and quick-word RPC is unchanged.
-assert.match(app,/db\.rpc\("save_area_catalog",\{\.\.\.args,previous_translations:/);
-assert.match(app,/db\.rpc\("save_catalog_choices",\{kind:key,\.\.\.args\}\)/);
+assert.match(catalog,/db\.rpc\("save_area_catalog",\{\.\.\.args,previous_translations:/);
+assert.match(catalog,/db\.rpc\("save_catalog_choices",\{kind:key,\.\.\.args\}\)/);
 assert.match(app,/const displayArea=value=>areaLabel\(value,language,settings\?\.area_translations\);/);
-assert.match(app,/translations\[result\.name\]=\{en:result\.en,es:result\.es\};/);
+assert.match(catalog,/translations\[result\.name\]=\{en:result\.en,es:result\.es\};/);
+assert.match(app,/renderCatalogPanel\(\{/);
+assert.match(catalog,/onSaved\(saved\);/);
+assert.doesNotMatch(app,/function editArea\(/);
