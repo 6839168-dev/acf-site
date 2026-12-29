@@ -11,7 +11,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, sortButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -163,7 +163,7 @@ function hasManagementRole() {
 const copyCard=(card,text,label)=>bindCopy(card,text,{
  ariaLabel:label||uiText("长按或按回车复制"),
  onSuccess:()=>msg(uiText("已复制，可直接粘贴到微信")),
- onError:()=>msg(uiText("复制失败，请重试"))});
+ onError:value=>copyFallbackDialog(value,()=>msg(uiText("已复制，可直接粘贴到微信")))});
 // Report download/share: same generic component as plans/publications.
 const reportActions=createDownloadShareActions({downloadLabel:uiText("下载 Excel"),shareLabel:uiText("分享 Excel"),onDownload:()=>runExport(false),onShare:()=>runExport(true),safe});
 $("teamExports").append(reportActions.root);
