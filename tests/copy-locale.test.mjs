@@ -14,15 +14,29 @@ const zh=reportText(rows,"测试员工","zh-CN");
 const en=reportText(rows,"Employee A","en");
 const es=reportText(rows,"Empleado A","es");
 assert.match(zh,/12\/22\/2026，共3项，共2\.5小时/);
-assert.match(zh,/1、完成，1小时，包装，1/);
+assert.equal(zh.split("\n")[2],"1、包装 1，光电传感器坏了，更换处理，1小时，完成，备注：检查后正常");
+assert.equal(zh.split("\n")[3],"2、贴合下基材 4，反光板支架更换，0.5小时，完成");
 assert.match(en,/12\/22\/2026, Total: 3 items, 2\.5 hours/);
-assert.match(en,/1\. Complete, 1 h, 包装, 1/);
+assert.equal(en.split("\n")[2],"1. 包装 1, 光电传感器坏了，更换处理, 1 h, Complete, Notes: 检查后正常");
 assert.match(es,/12\/22\/2026, Total: 3 elementos, 2\.5 horas/);
-assert.match(es,/1\. Completado, 1 h, 包装, 1/);
+assert.equal(es.split("\n")[2],"1. 包装 1, 光电传感器坏了，更换处理, 1 h, Completado, Notas: 检查后正常");
 assert.match(es,/贴合下基材/);
 assert.match(es,/Notas: 检查后正常/);
 assert.doesNotMatch(es,/共|小时|备注：|Embalaje|Laminación del sustrato inferior/);
 assert.match(es,/光电传感器坏了，更换处理/,"entered work stays in its original language");
+
+// No placeholder comma or space when process, line or note is empty.
+// Keep original user-entered text and line values; mixed shifts retain their labels.
+const base={work_date:"2026-12-23",shift:"日班",status:"完成",hours:3,job:"车间设备日常巡检",note:"",area:"",line:""};
+assert.equal(reportText([base],"测试员工","zh-CN"),"测试员工，日班\n12/23/2026，共1项，共3小时\n1、车间设备日常巡检，3小时，完成");
+assert.equal(reportText([{...base,note:"  "}],"测试员工","zh-CN").split("\n")[2],"1、车间设备日常巡检，3小时，完成");
+assert.equal(reportText([{...base,area:"包装"}],"测试员工","zh-CN").split("\n")[2],"1、包装，车间设备日常巡检，3小时，完成");
+assert.equal(reportText([{...base,line:"4A"}],"测试员工","zh-CN").split("\n")[2],"1、4A，车间设备日常巡检，3小时，完成");
+assert.equal(reportText([{...base,area:"包装",line:0,status:"未完成",note:"待复查"}],"测试员工","zh-CN").split("\n")[2],"1、包装 0，车间设备日常巡检，3小时，未完成，备注：待复查");
+const mixed=reportText([{...base,area:"包装",line:"1"},{...base,shift:"夜班",area:"包装",line:"2"}],"测试员工","zh-CN").split("\n");
+assert.equal(mixed[0],"测试员工，日班，夜班");
+assert.equal(mixed[2],"1、日班，包装 1，车间设备日常巡检，3小时，完成");
+assert.equal(mixed[3],"2、夜班，包装 2，车间设备日常巡检，3小时，完成");
 
 // Fixed statuses and headings follow the selected locale, while the stored
 // areas, lines, job, notes, and employee names must remain verbatim.
@@ -80,7 +94,7 @@ assert.equal(areaLabel("新工序","es",aliases),"新工序");
 assert.equal(areaLabel("混料","es",{"混料":{en:"Mixing"}}),"混料");
 assert.equal(areaLabel("","es",aliases),"");
 const localized=reportText(rows,"Empleado A","es",aliases);
-assert.match(localized,/Embalaje/);
+assert.equal(localized.split("\n")[2],"1. Embalaje 1, 光电传感器坏了，更换处理, 1 h, Completado, Notas: 检查后正常");
 assert.match(localized,/贴合下基材/);
 assert.doesNotMatch(localized,/包装/);
 const xlsx=reportXlsx(reportRows,"2026-12-22","2026-12-22","es",
