@@ -450,3 +450,32 @@ assert.match(app,/requestForm\?\.hasUnsavedChanges\?\.\(\)/);
 assert.match(app,/function publicationUnsavedTarget\(\)/);
 assert.match(app,/form.hasUnsavedChanges=\(\)=>snapshot\(\)!==initial;/);
 assert.match(app,/form.hasUnsavedChanges=\(\)=>!sent/);
+
+// Behavioral check: form snapshots must become clean after a confirmed save,
+// and returning to the original value must not produce a phantom warning.
+{
+  const start=app.indexOf("let workEntryBaseline=");
+  const end=app.indexOf("function reset()",start);
+  assert.ok(start>0&&end>start);
+  const addEvents=new Map();
+  const fields=Object.fromEntries(["date","shift","area","line","job","hours","status","note"]
+    .map(name=>[name,{value:""}]));
+  const guard=new Function("document","$","me","edit",
+    app.slice(start,end)+"\nreturn {markWorkEntrySaved,workEntryDirty};")(
+      {addEventListener:(name,callback)=>addEvents.set(name,callback)},
+      name=>fields[name],{id:"test-user"},null);
+  const typing={target:{closest:()=>({}),matches:()=>true}};
+  guard.markWorkEntrySaved();
+  assert.equal(guard.workEntryDirty(),false,"fresh form should be clean");
+  fields.job.value="已填写内容";
+  addEvents.get("input")(typing);
+  assert.equal(guard.workEntryDirty(),true,"typed form should be dirty");
+  guard.markWorkEntrySaved();
+  assert.equal(guard.workEntryDirty(),false,"saved form should be clean");
+  fields.job.value="修改";
+  addEvents.get("input")(typing);
+  assert.equal(guard.workEntryDirty(),true,"new edits should trigger the guard");
+  fields.job.value="已填写内容";
+  assert.equal(guard.workEntryDirty(),false,"reverted edit should be clean");
+}
+assert.match(app,/if\(languageReload \|\| \(!languageUnsavedTarget\(\)&&!planSave.disabled\)\) return;/);
