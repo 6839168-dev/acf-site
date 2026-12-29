@@ -479,3 +479,14 @@ assert.match(app,/form.hasUnsavedChanges=\(\)=>!sent/);
   assert.equal(guard.workEntryDirty(),false,"reverted edit should be clean");
 }
 assert.match(app,/if\(languageReload \|\| \(!languageUnsavedTarget\(\)&&!planSave.disabled\)\) return;/);
+
+// Navigation must guard an in-progress work request even when leaving via
+// the top-level tabs; the four personal tabs own their single guard already.
+assert.match(app,/const requestGuardForm=!personalTab&&requestForm\?\.isConnected/);
+assert.match(app,/if\(requestGuardForm&&!await requestGuardForm\.canLeave\(\)\)return;/);
+assert.match(app,/if\(!hasUnsavedSettings\(\)&&!dirtyPlan&&!dirtyPublication&&!requestGuardForm&&!planSave\.disabled\)return;/);
+// Restore the exact active subtab after the page reloads in another language.
+assert.match(app,/personalActive==="workRecordsSwitch"\?"recordsTab":personalActive/);
+for(const id of ["personalPlanTab","personalRevisionTab","personalApplicationsTab"])
+  assert.match(app.split("const allowedReturn=")[1].split(";")[0],new RegExp(id));
+assert.doesNotMatch(app,/function systemConfigDirty\(\)/);
