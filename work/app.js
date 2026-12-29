@@ -539,7 +539,7 @@ teamPlanTab.onclick=safe(async()=>{
  await refreshTeamPlans();
 });
 
-const {publicationKinds,publicationSummary,publicationDirty,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
+const {publicationKinds,publicationSummary,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
  db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
 });
 
@@ -914,6 +914,25 @@ function updateHoursHint(hours = $("hours"), hint = $("hoursHint")) {
 }
 $("hours").addEventListener("input",updateHoursHint);
 
+// Track actual form edits against the current draft, not typing history.
+let workEntryBaseline=null,workEntryTouched=false,workLastEdited=null;
+function workEntrySnapshot(){
+  return JSON.stringify([edit,...["date","shift","area","line","job","hours","status","note"].map(id=>$(id).value)]);
+}
+function markWorkEntrySaved(){
+  workEntryBaseline=workEntrySnapshot();
+  workEntryTouched=false;
+  workLastEdited=null;
+}
+function workEntryDirty(){
+  return Boolean(me&&workEntryTouched&&workEntryBaseline!==null&&workEntrySnapshot()!==workEntryBaseline);
+}
+for(const eventName of ["input","change"])document.addEventListener(eventName,event=>{
+  if(event.target.closest?.("#workForm")&&event.target.matches?.("input,textarea,select")){
+    workEntryTouched=true;
+    workLastEdited=event.target;
+  }
+});
 function reset() {
   edit = null;
   $("workForm").reset();
@@ -922,6 +941,7 @@ function reset() {
   $("shift").value = prefs.default_shift;
   shiftStyle();
   $("cancelEdit").hidden = true;
+  markWorkEntrySaved();
 }
 let initPromise=null,initUser=null;
 // Single-flight: a timed-out (zombie) init and a retry share one run for
@@ -1033,7 +1053,6 @@ $("loginForm").onsubmit = safe(async () => {
   if (attempt !== loginAttempt) return;
   check(await db.auth.setSession(session));
   $("password").value = "";
-  hasTypedInput = false;
   await initOnce(session?.user?.id);
   msg(uiText("登录成功"));
   } finally {loginBusy=false;loginFields.forEach(field=>field.readOnly=false);if(button) button.disabled=false;}
@@ -1046,7 +1065,7 @@ $("logout").onclick = safe(async () => {
 $("entryTab").onclick = safe(async () => {
   if(!$("entry").hidden)return;
   settings = check(await db.from("system_settings").select("*").eq("id", 1).single());
-  reset();
+  if(!workEntryDirty())reset(); // Returning to unfinished work must preserve edits.
   view("entry");
 });
 $("cancelEdit").onclick = () => {
@@ -1070,6 +1089,7 @@ function editRecord(r) {
   syncEntryDate(r.work_date);
   shiftStyle();
   $("cancelEdit").hidden = false;
+  markWorkEntrySaved();
   view("entry");
 }
 const fmtDate = usDate;
@@ -2430,7 +2450,8 @@ async function requestEditor(date, previous, originCurrent=()=>true) {
     if (snapshot() !== initial && !await askDiscard(uiText("当前内容尚未提交，确定取消吗？"))) return;
     closeRecordAction();
   });
-  form.canLeave = async () => !submit.disabled && (snapshot() === initial || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
+  form.hasUnsavedChanges=()=>snapshot()!==initial;
+  form.canLeave = async () => !submit.disabled && (!form.hasUnsavedChanges() || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
   const add = itemEditor.addButton;
   add.onclick = safe(() => itemEditor.add({...blank, shift:itemEditor.entries.at(-1)?.root.readItem().shift || blank.shift}));
   styleButton(submit,"primary");
@@ -2969,7 +2990,8 @@ async function assignTasks(business="work") {
     addLabel:uiText("增加日期"),
   });
   dates.append(dateEditor.root);
-  form.canLeave=async()=>!sending && (sent || !(checks.some(field=>field.checked)||reason.value||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay))) || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
+  form.hasUnsavedChanges=()=>!sent&&(checks.some(field=>field.checked)||Boolean(reason.value)||(isPlan ? dateInputs().some(input=>input.value!==initialRange.start) : dateInputs().length>1||dateInputs().some(input=>input.value!==initialDay)));
+  form.canLeave=async()=>!sending && (!form.hasUnsavedChanges() || await askDiscard(uiText("当前内容尚未提交，确定取消吗？")));
   checks.forEach(field=>field.addEventListener("change",sync));
   const hint=node("div",uiText("选择要求员工修改或补交的日期"));
   hint.className="requestDateLabel";
@@ -3587,15 +3609,43 @@ async function startupOnce(){
 startup();
 
 let languageReload=false;
-let hasTypedInput = false;
-document.addEventListener("input", event => {
-  if (me && !event.target.closest(".publicationEditor") && event.target.closest("#workForm, .requestForm, #newEmployee") && event.target.matches("input, textarea, select")) hasTypedInput = true;
-});
+function languageUnsavedTarget(){
+  if(!me)return null;
+  const requestForm=$("workflowPanel").querySelector(".requestForm");
+  const employeeInputs=[...$("newEmployee").querySelectorAll("input,textarea,select")]
+    .filter(field=>field.type!=="hidden");
+  const employeeDirty=employeeInputs.some(field=>Boolean(field.value.trim()));
+  const publication=publicationUnsavedTarget();
+  const targets=[
+    ...(workEntryDirty()?[{section:"entry",element:workLastEdited?.isConnected?workLastEdited:$("job")}]:[]),
+    ...(planContent.value.trim()?[{section:"planEntry",element:planContent}]:[]),
+    ...(publication?[publication]:[]),
+    ...(requestForm?.hasUnsavedChanges?.()?[{section:"admin",element:requestForm}]:[]),
+    ...(employeeDirty?[{section:"admin",element:employeeInputs.find(field=>field.value.trim())}]:[]),
+    ...unsavedSettingsItems().map(item=>({section:$("preferences").contains(item.element)?"preferences":"admin",element:item.element}))
+  ];
+  // Prefer the unsaved editor on screen, otherwise return to its tab.
+  return targets.find(item=>!$(item.section).hidden)||targets[0]||null;
+}
+function resumeLanguageEditing(target){
+  if(!target)return;
+  if($(target.section).hidden)view(target.section,false);
+  const element=target.element;
+  if(!element?.isConnected)return;
+  for(let node=element;node;node=node.parentElement)
+    if(node.tagName==="DETAILS")node.open=true;
+  const focus=element.matches?.("input,select,textarea")?element
+    :element.querySelector?.("input,textarea,select")||element;
+  focus.scrollIntoView({block:"center"});
+  focus.focus?.({preventScroll:true});
+}
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
-  if(planSave.disabled||ownerEmailBusy){picker.value=language;return;}
-  if ((hasTypedInput||planContent.value.trim()||publicationDirty()||hasUnsavedSettings()) && !await askConfirm(uiText("切换语言后，尚未保存的内容将丢失。")+"\n"+uiText("切换语言后，尚未保存的内容将丢失。",undefined,picker.value),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃并切换"),variant:"danger"})) {
+  if(planSave.disabled||ownerEmailBusy||settingsSaving){picker.value=language;return;}
+  const unsaved=languageUnsavedTarget();
+  if (unsaved && !await askConfirm(uiText("切换语言后，尚未保存的内容将丢失。")+"\n"+uiText("切换语言后，尚未保存的内容将丢失。",undefined,picker.value),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃并切换"),variant:"danger"})) {
     picker.value=language;
+    resumeLanguageEditing(unsaved);
     return;
   }
   try {
