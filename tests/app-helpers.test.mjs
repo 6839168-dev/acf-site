@@ -118,5 +118,7 @@ assert.match(catalog,/db\.rpc\("save_catalog_choices",\{kind:key,\.\.\.args\}\)/
 assert.match(app,/const displayArea=value=>areaLabel\(value,language,settings\?\.area_translations\);/);
 assert.match(catalog,/translations\[result\.name\]=\{en:result\.en,es:result\.es\};/);
 assert.match(app,/renderCatalogPanel\(\{/);
+const {renderCatalogPanel}=await import("../work/catalog.js");
+assert.equal(typeof renderCatalogPanel,"function");
 assert.match(catalog,/onSaved\(saved\);/);
 assert.doesNotMatch(app,/function editArea\(/);
