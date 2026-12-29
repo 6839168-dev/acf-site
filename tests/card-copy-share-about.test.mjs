@@ -267,10 +267,9 @@ try {
   else globalThis.document=priorDocument;
 }
 
-// Backup warnings: legacy sections remain; automatic expiry was removed.
-assert.match(app, /legacySections/);
+// Legacy backup UI branches are deleted; current backups only.
+assert.doesNotMatch(app, /legacySections|旧版备份恢复将清空当前安排\/通知与计划回收站/);
 assert.doesNotMatch(app, /expiredRecycle|超期回收站记录恢复后可能被定时清理/);
-assert.match(app, /旧版备份恢复将清空当前安排\/通知与计划回收站/);
 assert.doesNotMatch(management, /expiredWarning|可在30天内恢复/);
 
 // US dates everywhere display-facing; no locale-dependent short dates left.
