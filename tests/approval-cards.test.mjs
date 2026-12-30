@@ -4,7 +4,9 @@ import {uiText} from "../work/i18n.js";
 
 // Exercise the real UI factories in a minimal DOM, without a server or mutations.
 class Element {
-  constructor(tag){this.tagName=tag;this.children=[];this.classes=new Set();this.classList={add:x=>this.classes.add(x)};}
+  constructor(tag){this.tagName=tag;this.children=[];this.classes=new Set();this._textContent="";this.classList={add:x=>this.classes.add(x)};}
+  get textContent(){return this._textContent+this.children.map(c=>c.textContent||"").join("");}
+  set textContent(value){this._textContent=String(value);this.children=[];}
   append(...children){this.children.push(...children);}
 }
 globalThis.document={createElement:tag=>new Element(tag)};
@@ -12,6 +14,17 @@ const empty=createApprovalGroup(uiText("待审批"),0);
 assert.equal(empty.open,false);
 assert.equal(empty.children[0].textContent,uiText("待审批")+"（0）");
 assert.equal(empty.children[1].textContent,uiText("暂无申请"));
+
+// Pending numbers use the shared red count style; reviewed history stays neutral.
+const pending=createApprovalGroup(uiText("待审批"),2,{pending:true});
+assert.equal(pending.children[0].textContent,uiText("待审批")+"（2）");
+assert.ok(pending.children[0].children[0].classes?.has("uiActionCount")||
+  pending.children[0].children[0].className==="uiActionCount");
+assert.ok(!empty.children[0].children[0].className);
+const done=createApprovalGroup(uiText("已审批"),2);
+assert.equal(done.children[0].textContent,uiText("已审批")+"（2）");
+assert.equal(done.children[0].children[0].className,"");
+
 const history=createApprovalGroup(uiText("已审批"),2,{showCount:false});
 assert.equal(history.children[0].textContent,uiText("已审批"));
 assert.equal(history.children.length,1);

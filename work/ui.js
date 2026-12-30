@@ -224,8 +224,24 @@ export function createSegmentedNav(items,{label,onSelect,root,className="managem
   const select=key=>{selectedKey=key;for(const [value,button] of buttons)button.setAttribute("aria-pressed",String(value===key));};
   return {root,select,buttons};
 }
-export function createBusinessSwitch({workLabel,planLabel,label,onSelect}){
+// Counts belong to pending work only; reviewed/history counts stay neutral.
+export function appendPendingCount(target,count){
+  const number=node("span","（"+Number(count||0)+"）");
+  if(Number(count)>0)number.className="uiActionCount";
+  target.append(number);
+  return number;
+}
+export function createBusinessSwitch({workLabel,planLabel,label,onSelect,pendingCounts=null}){
   const nav=createSegmentedNav([{key:"work",title:workLabel},{key:"plan",title:planLabel}],{label,onSelect});
+  const counters=new Map();
+  nav.updateCounts=counts=>{
+    for(const [key,button] of nav.buttons){
+      counters.get(key)?.remove();
+      const count=appendPendingCount(button,counts?.[key]||0);
+      counters.set(key,count);
+    }
+  };
+  if(pendingCounts)nav.updateCounts(pendingCounts);
   nav.select("work");
   return nav;
 }

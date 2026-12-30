@@ -514,3 +514,19 @@ assert.match(app,/personalActive==="workRecordsSwitch"\?"recordsTab":personalAct
 for(const id of ["personalPlanTab","personalRevisionTab","personalApplicationsTab"])
   assert.match(app.split("const allowedReturn=")[1].split(";")[0],new RegExp(id));
 assert.doesNotMatch(app,/function systemConfigDirty\(\)/);
+
+// Direct approval entry chooses the business with actual pending work,
+// not the always-empty default work pane. Only pending counts are red.
+assert.match(app,/const preferredApprovalBusiness=\(\)=>approvalCounts\.plan>approvalCounts\.work\?"plan":"work"/);
+assert.match(app,/await applications\(true,"",null,preferredApprovalBusiness\(\)\)/);
+assert.match(app,/approvalCounts=\{work:result\.count\|\|0,plan:planCount\}/);
+assert.match(app,/businessSwitch=createBusinessSwitch\(\{[^\n]*pendingCounts:review\?approvalCounts:null/);
+assert.match(app,/createApprovalGroup\(uiText\("待审批"\),list\.length,\{pending:true\}\)/);
+const approvalCardsSource=await read("work/approval-cards.js");
+assert.match(approvalCardsSource,/if\(!pending\)number\.className="";/);
+const employeeHtml=await read("cloud-work.html");
+assert.match(employeeHtml,/id="employeeEditToggle"[^>]*hidden>修改<\/button>/);
+assert.match(app,/let employeeEditMode=false;/);
+assert.match(app,/details\.hidden=!employeeEditMode;/);
+assert.match(app,/opened\.some\(d=>d\.hasUnsavedChanges\?\.\(\)\)/);
+assert.match(app,/employeeEditToggle\.onclick=safe\(async\(\)=>/);

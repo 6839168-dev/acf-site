@@ -146,6 +146,10 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 #managementPanel input[type="checkbox"] { width:18px; height:18px; margin:0; vertical-align:middle; }
 .managementDetail { flex-basis:100%; min-width:0; }
 
+/* Employee administration: one edit-mode toggle beside the folded heading. */
+#employeeManagement { position:relative; }
+#employeeManagement > summary { padding-right:76px; }
+#employeeEditToggle:not([hidden]) { position:absolute; right:12px; top:12px; min-height:32px; padding:4px 12px; font-size:14px; }
 /* Employee administration */
 #users article { padding:12px; margin:8px 0; }
 #users label { display:inline-flex; align-items:center; gap:5px; margin:0; font-size:14px; }
