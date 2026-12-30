@@ -5,8 +5,8 @@ do $$ begin
  if exists(select from auth.users) or exists(select from public.profiles)
  then raise exception 'business reset test requires an empty isolated database';end if;
 end $$;
-create temporary table reset_fixture(admin_id uuid, employee_id uuid, session_id uuid, work_day date);
-insert into reset_fixture select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
+create temporary table reset_fixture(admin_id uuid, employee_id uuid, session_id uuid, fresh_session uuid, work_day date);
+insert into reset_fixture select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
 insert into auth.users(id,email)
  select admin_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture
  union all select employee_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture;
@@ -19,7 +19,8 @@ update public.profiles set is_admin=true where id=(select admin_id from reset_fi
 alter table public.profiles enable trigger guard_sole_admin_profile;
 insert into acf_private.system_owner(user_id) select admin_id from reset_fixture;
 insert into auth.sessions(id,user_id,created_at,updated_at)
- select session_id,admin_id,now(),now() from reset_fixture;
+ select session_id,admin_id,now(),now() from reset_fixture
+ union all select fresh_session,admin_id,now(),now() from reset_fixture;
 insert into public.report_versions(user_id,work_date,revision,items,effective_submitted_at,recorded_by,recorded_at)
  select employee_id,work_day,1,
  '[{"shift":"日班","area":"","line":"","job":"reset fixture","hours":1,"status":"完成","note":""}]'::jsonb,
@@ -33,7 +34,7 @@ select set_config('request.headers',jsonb_build_object('x-report-generation',gen
 grant select on reset_fixture to authenticated;
 set local role authenticated;
 do $test$
-declare f reset_fixture;ticket jsonb; before_generation uuid;fresh_session uuid:=gen_random_uuid();
+declare f reset_fixture;ticket jsonb; before_generation uuid;
 begin
  select * into strict f from reset_fixture;
  perform set_config('request.jwt.claim.sub',f.employee_id::text,true);
@@ -58,10 +59,8 @@ begin
  exception when raise_exception then
   if sqlerrm<>'请重新验证管理员身份' then raise;end if;
  end;
- insert into auth.sessions(id,user_id,created_at,updated_at)
- values(fresh_session,f.admin_id,now(),now());
  perform set_config('request.jwt.claims',
-   jsonb_build_object('sub',f.admin_id,'session_id',fresh_session,'role','authenticated',
+   jsonb_build_object('sub',f.admin_id,'session_id',f.fresh_session,'role','authenticated',
      'amr',jsonb_build_array(jsonb_build_object('method','password',
        'timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
  perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
