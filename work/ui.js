@@ -231,6 +231,14 @@ export function appendPendingCount(target,count){
   target.append(number);
   return number;
 }
+// Shared appearance and accessibility state for edit/finish controls.
+// Permission checks and unsaved-change guards remain in each caller.
+export function syncEditModeButton(button,editing){
+ button.textContent=uiText(editing?"完成":"修改");
+ button.setAttribute("aria-pressed",String(Boolean(editing)));
+ button.classList.add("uiEditModeToggle");
+ return button;
+}
 export function createBusinessSwitch({workLabel,planLabel,label,onSelect,pendingCounts=null}){
   const nav=createSegmentedNav([{key:"work",title:workLabel},{key:"plan",title:planLabel}],{label,onSelect});
   const counters=new Map();
