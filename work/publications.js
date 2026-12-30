@@ -340,7 +340,7 @@ function renderPublishedList(kind,candidates){
  box.append(head);
  const filters=node("div");filters.className="publicationFilters";
  const mode=node("select");mode.setAttribute("aria-label",uiText("查看方式"));
- for(const [value,label] of [["month","按月查看"],["year","按年查看"],["range","日期范围"]])mode.append(new Option(uiText(label),value));
+ for(const [value,label] of [["month",uiText("按月查看")],["year",uiText("按年查看")],["range",uiText("日期范围")]])mode.append(new Option(label,value));
  mode.value=state.filterMode;
  const month=node("input");month.type="month";month.value=state.filterMonth;month.setAttribute("aria-label",uiText("选择月份"));
  const year=node("input");year.type="number";year.min="2000";year.max="2100";year.value=state.filterYear;year.setAttribute("aria-label",uiText("选择年份"));
