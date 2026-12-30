@@ -3,7 +3,7 @@ import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {publicationXlsx,publicationBatchXlsx} from "./export.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
-import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
+import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
 // Stage 04: work arrangements and notices share one publishing module.
@@ -338,21 +338,26 @@ function renderPublishedList(kind,candidates){
   toggle.classList.add("publicationEditToggle");toggle.setAttribute("aria-pressed",String(state.editMode));head.append(toggle);
  }
  box.append(head);
- const filters=node("div");filters.className="publicationFilters";
- const mode=node("select");mode.setAttribute("aria-label",uiText("查看方式"));
- for(const [value,label] of [["month",uiText("按月查看")],["year",uiText("按年查看")],["range",uiText("日期范围")]])mode.append(new Option(label,value));
- mode.value=state.filterMode;
- const month=node("input");month.type="month";month.value=state.filterMonth;month.setAttribute("aria-label",uiText("选择月份"));
- const year=node("input");year.type="number";year.min="2000";year.max="2100";year.value=state.filterYear;year.setAttribute("aria-label",uiText("选择年份"));
- const start=node("input");start.type="date";start.value=state.filterStart;start.setAttribute("aria-label",uiText("开始日期"));
- const end=node("input");end.type="date";end.value=state.filterEnd;end.setAttribute("aria-label",uiText("结束日期"));
+ // Shared report date filter: year replaces the report-specific day option.
  const rerender=()=>{fetchPublishedPage(kind,candidates).catch(error=>msg(translateError(error.message)));};
- mode.onchange=()=>{state.filterMode=mode.value;rerender();};
- month.onchange=()=>{if(month.value){state.filterMonth=month.value;rerender();}};
- year.onchange=()=>{if(year.value){state.filterYear=year.value;rerender();}};
- start.onchange=()=>{state.filterStart=start.value;rerender();};
- end.onchange=()=>{state.filterEnd=end.value;rerender();};
- filters.append(mode,...(state.filterMode==="month"?[month]:state.filterMode==="year"?[year]:[start,end]));box.append(filters);
+ const query=createDateQuery({
+  labels:{month:uiText("按月查看"),year:uiText("按年查看"),range:uiText("日期范围"),
+   start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围")},
+  secondaryMode:"year",
+  monthRange:value=>{const [y,m]=(value||"").split("-").map(Number);
+   if(!y||m<1||m>12)throw Error("Invalid month");
+   return {start:value+"-01",end:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};},
+  validateRange:(start,end)=>{if(!start||!end||start>end)throw Error("Invalid range");return {start,end};},
+  onChange:()=>{
+   if(!query.read())return;
+   state.filterMode=query.mode;state.filterMonth=query.month.value;
+   state.filterYear=query.year.value;state.filterStart=query.start.value;state.filterEnd=query.end.value;
+   rerender();
+  }
+ });
+ query.month.value=state.filterMonth;query.year.value=state.filterYear;
+ query.start.value=state.filterStart;query.end.value=state.filterEnd;
+ query.select(state.filterMode);box.append(query.root);
  const rows=state.published;
  box.append(node("small",uiText("共")+rows.length+uiText("项")));
  if(teamPermission(publicationKinds[kind].capability)){
@@ -371,11 +376,10 @@ function renderPublishedList(kind,candidates){
    state.filterMode==="month"?state.filterMonth:state.filterMode==="year"?state.filterYear:state.filterStart+"_"+state.filterEnd)+".xlsx");
   };
   const controls=createDownloadShareActions({
-   downloadLabel:uiText("批量下载"),shareLabel:uiText("批量分享"),
+   downloadLabel:uiText("下载 Excel"),shareLabel:uiText("分享 Excel"),
    onDownload:async()=>downloadFile(await batch()),
    onShare:async()=>shareFile(await batch(),()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe
   });
-  controls.root.classList.add("publicationBatchActions");
   controls.setDisabled(!rows.length);
   box.append(controls.root);
  }
@@ -410,7 +414,8 @@ function receivedCard(kind,row){
   },()=>refreshPublications(kind)));
   styleClearAction(clear);receivedActions.clear=clear;
  }
- card.append(createActionRow(receivedActions,publicationDownloadShare(kind,row)));
+ const receivedFiles=publicationDownloadShare(kind,row);
+ card.append(createActionRow(...receivedActions,...receivedFiles.children));
  if(receivedActions.clear)card.append(receivedActions.clear);
  copyCard(card,publicationExportText(kind,row));
  return card;
@@ -486,7 +491,8 @@ function managedCard(kind,row,candidates){
     await refreshPublicationAndPending(kind);
    }),"danger"));
  }
- card.append(createActionRow(managedActions,canPublish?publicationDownloadShare(kind,row):null));
+ const fileActions=canPublish?publicationDownloadShare(kind,row):null;
+ if(managedActions.length||fileActions)card.append(createActionRow(...managedActions,...(fileActions?[...fileActions.children]:[])));
  if(canPublish)copyCard(card,publicationExportText(kind,row));
  return card;
 }
