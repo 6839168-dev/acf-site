@@ -20,7 +20,7 @@ assert.ok(navOrder.every((pos, i) => pos >= 0 && (i === 0 || pos > navOrder[i-1]
 for (const rpc of ["publication_recipient_candidates","save_publication_draft","my_publication_drafts",
   "update_publication_draft","delete_publication_draft","publish_publication_draft","update_publication",
   "revoke_publication","my_publications","my_unread_publications","read_publication",
-  "hide_publication","managed_publications"]) {
+  "hide_publication","managed_publications_page"]) {
   assert.ok(app.includes(`"${rpc}"`), `app.js must call ${rpc}`);
   assert.ok(sql.includes(`function public.${rpc}`), `SQL must define ${rpc}`);
 }
