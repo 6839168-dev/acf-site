@@ -46,7 +46,7 @@ end $$;
 create or replace function acf_private.reset_report_system(challenge_id uuid,confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
 declare ticket acf_private.reset_challenges;
- generation_before uuid;batch uuid:=gen_random_uuid();
+ generation_before uuid;batch uuid:=gen_random_uuid();report public.report_versions;
 begin
  if not acf_private.allowed('admin') or confirmation is distinct from '确认重置'
  then raise exception '需要管理员确认重置';end if;
@@ -64,6 +64,9 @@ begin
  then raise exception '数据数量发生变化，请重新确认重置范围';end if;
  perform acf_private.check_generation();
  -- Keep administrative logs and identities, audit this destructive action.
+ for report in select * from public.work_reports loop
+   perform acf_private.log_management(batch,'reset',report.user_id,report.work_date,report.items,null);
+ end loop;
  perform acf_private.log_management(batch,'reset_system',null,null,'[]',null,0);
  -- Same parent/child delete order as the existing full-backup restore.
  -- Extra receipt/history tables are deleted before their parent objects.
@@ -96,6 +99,7 @@ end $$;
 -- Do not change owner identity, Auth, profiles, grants, catalog/settings,
 -- account/management audit or user preferences.
 -- Old test-only cleanup RPCs remain inaccessible after this release.
+revoke all on function public.cleanup_employees() from public,anon,authenticated;
 revoke all on function public.preview_catalog_cleanup(uuid,date,text,text) from public,anon,authenticated;
 revoke all on function public.execute_catalog_cleanup(uuid,date,text,text,text,text) from public,anon,authenticated;
 commit;
