@@ -602,8 +602,9 @@ export function createReportManagement({
     return entry;
   }
   async function reset() {
-    const ticket = check(await db.rpc("preview_report_reset")),
-      counts = ticket.counts;
+    const ticket = check(await db.rpc("preview_business_reset"));
+    if (ticket?.scope !== "business_v1" || !ticket.challenge || !ticket.counts) throw Error(uiText("报表系统已重置或页面版本已更新，请重新打开页面"));
+    const counts = ticket.counts;
     const {root: passwordField, input: password} = createPasswordField();
     password.setAttribute("aria-label", uiText("管理员密码"));
     const phrase = input("text", uiText("确认重置"));
