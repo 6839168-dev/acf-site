@@ -1,8 +1,8 @@
-// The original Chinese process name is the stable stored key.
-// Locale affects display only, never work records, catalog order or history.
-export function areaLabel(value,locale="zh-CN",translations={}){
- const key=String(value??"");
- if(locale!=="en"&&locale!=="es")return key;
- const name=translations?.[key]?.[locale];
- return typeof name==="string"&&name.trim()?name:key;
+// Original catalog keys are stable in saved records, regardless of UI locale.
+export function catalogLabel(value,locale="zh-CN",translations={}){
+  const key=String(value??"");
+  if(locale!=="en"&&locale!=="es")return key;
+  const label=translations?.[key]?.[locale];
+  return typeof label==="string"&&label.trim()?label:key;
 }
+export const areaLabel=catalogLabel;
