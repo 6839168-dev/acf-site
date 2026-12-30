@@ -10,10 +10,16 @@ insert into reset_fixture select gen_random_uuid(),gen_random_uuid(),gen_random_
 insert into auth.users(id,email)
  select admin_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture
  union all select employee_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture;
-insert into public.profiles(id,display_name,is_admin)
- select admin_id,'Reset owner',true from reset_fixture
- union all select employee_id,'Reset employee',false from reset_fixture;
+insert into public.profiles(id,display_name)
+ select admin_id,'Reset owner' from reset_fixture
+ union all select employee_id,'Reset employee' from reset_fixture;
+-- Initial owner bootstrap is maintenance-only; normal UI cannot create admins.
+alter table public.profiles disable trigger guard_sole_admin_profile;
+update public.profiles set is_admin=true where id=(select admin_id from reset_fixture);
+alter table public.profiles enable trigger guard_sole_admin_profile;
 insert into acf_private.system_owner(user_id) select admin_id from reset_fixture;
+insert into auth.sessions(id,user_id,created_at,updated_at)
+ select session_id,admin_id,now(),now() from reset_fixture;
 insert into public.report_versions(user_id,work_date,revision,items,effective_submitted_at,recorded_by,recorded_at)
  select employee_id,work_day,1,
  '[{"shift":"日班","area":"","line":"","job":"reset fixture","hours":1,"status":"完成","note":""}]'::jsonb,
@@ -27,7 +33,7 @@ select set_config('request.headers',jsonb_build_object('x-report-generation',gen
 grant select on reset_fixture to authenticated;
 set local role authenticated;
 do $test$
-declare f reset_fixture;ticket jsonb; before_generation uuid;
+declare f reset_fixture;ticket jsonb; before_generation uuid;fresh_session uuid:=gen_random_uuid();
 begin
  select * into strict f from reset_fixture;
  perform set_config('request.jwt.claim.sub',f.employee_id::text,true);
@@ -39,7 +45,7 @@ begin
   if sqlerrm<>'仅管理员可重置' then raise;end if;
  end;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
- perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id)::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id,'role','authenticated')::text,true);
  before_generation=public.report_generation();
  ticket=public.preview_report_reset();
  if (ticket->'counts'->>'reports')::integer<>1
@@ -52,8 +58,10 @@ begin
  exception when raise_exception then
   if sqlerrm<>'请重新验证管理员身份' then raise;end if;
  end;
+ insert into auth.sessions(id,user_id,created_at,updated_at)
+ values(fresh_session,f.admin_id,now(),now());
  perform set_config('request.jwt.claims',
-   jsonb_build_object('sub',f.admin_id,'session_id',gen_random_uuid(),
+   jsonb_build_object('sub',f.admin_id,'session_id',fresh_session,'role','authenticated',
      'amr',jsonb_build_array(jsonb_build_object('method','password',
        'timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
  perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
