@@ -798,6 +798,8 @@ export const messages = {
   "删除这条草稿？": ["Delete this draft?", "¿Eliminar este borrador?"],
 
   "已停用账号": ["Disabled account", "Cuenta desactivada"],
+  "发布管理": ["Publishing", "Publicaciones"],
+  "收到的": ["Received", "Recibidos"],
   "已发布": ["Published", "Publicado"],
   "已读": ["Read", "Leído"],
   "已阅读|done": ["Read", "Leído"],

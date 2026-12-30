@@ -571,7 +571,7 @@ teamPlanTab.onclick=safe(async()=>{
  await refreshTeamPlans();
 });
 
-const {publicationKinds,publicationSummary,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
+const {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
  db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
 });
 
@@ -3429,6 +3429,7 @@ async function pendingOnce() {
     }
   }
 
+  updatePublicationUnreadCounts(unreadPublications.value,owner);
   for(const item of unreadPublications.value){
     const label=[publicationKinds[item.kind].title(),publicationSummary(item.kind,item),
       item.is_updated?uiText("已更新，请重新阅读")

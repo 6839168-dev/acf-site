@@ -108,12 +108,12 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 .dateQuery > small:empty { display:none; }
 
 /* Shared foldable card (personal settings, admin, catalog, workflow lists) */
-.foldCard { border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:12px; margin:0 0 10px; }
-.foldCard > summary { cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center; }
+.foldCard { border:1px solid var(--ui-border); border-radius:var(--ui-radius); padding:0 12px; margin:0 0 10px; }
+.foldCard > summary { cursor:pointer; font-weight:700; min-height:44px; box-sizing:border-box; padding:6px 0; overflow-wrap:anywhere; display:flex; align-items:center; }
 .foldCard > summary:focus-visible { outline:2px solid var(--ui-blue); outline-offset:2px; }
-.foldCard[open] { border-color:var(--ui-blue); }
+.foldCard[open] { border-color:var(--ui-blue); padding-bottom:12px; }
 .foldCard[open] > summary { margin-bottom:12px; }
-.foldCard .foldCard { border-radius:10px; padding:10px; margin:6px 0; }
+.foldCard .foldCard { border-radius:10px; padding-inline:10px; margin:6px 0; }
 .foldCard .foldCard > summary { font-weight:600; }
 .unsavedBadge { background:var(--ui-danger); color:#fff; border-radius:999px; padding:1px 8px; margin-left:8px; font-size:.8em; font-weight:600; }
 .unsavedHighlight { outline:3px solid var(--ui-danger); outline-offset:2px; }
@@ -211,4 +211,4 @@ button[data-variant].clearAction { display:block; width:fit-content; min-height:
 .publicationPublishedHeader h3 { margin:8px 0; }
 .uiEditModeToggle { margin:0; padding:6px 12px; min-height:40px; }
 .publicationEditorFold { margin:12px 0; }
-.publicationEditorFold > .publicationEditor { margin-top:12px; }
+.publicationEditorFold > .publicationEditor { margin:0; }
