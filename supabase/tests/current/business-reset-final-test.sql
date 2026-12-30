@@ -21,7 +21,7 @@ insert into acf_private.system_owner(user_id) select admin_id from reset_fixture
 insert into auth.sessions(id,user_id,created_at,updated_at)
  select session_id,admin_id,now(),now() from reset_fixture
  union all select fresh_session,admin_id,now(),now() from reset_fixture;
-insert into public.report_versions(user_id,work_date,revision,items,effective_submitted_at,recorded_by,recorded_at)
+insert into public.report_versions(user_id,work_date,revision,items,submitted_at,recorded_by,effective_submitted_at)
  select employee_id,work_day,1,
  '[{"shift":"日班","area":"","line":"","job":"reset fixture","hours":1,"status":"完成","note":""}]'::jsonb,
  now(),employee_id,now() from reset_fixture;
