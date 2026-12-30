@@ -1,3 +1,28 @@
+// ACF V1 permanent business epoch. Stored values remain ISO; all visible
+// short dates use the US four-digit-year format.
+export const BUSINESS_START_DATE = "2026-01-01";
+export const BUSINESS_START_MONTH = "2026-01";
+export const BUSINESS_START_YEAR = 2026;
+export function requireBusinessDate(value){
+ const range=planRange(value,value);
+ if(range.start<BUSINESS_START_DATE)throw new RangeError("Business date before 2026-01-01");
+ return value;
+}
+export function businessDateRange(start,end){
+ const range=planRange(start,end);
+ requireBusinessDate(range.start);
+ return range;
+}
+export function businessMonthRange(value){
+ if(value<BUSINESS_START_MONTH)throw new RangeError("Business month before 2026-01");
+ return monthRange(value);
+}
+export function usMonth(value){
+ if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(value))return String(value??"");
+ const [y,m]=value.split("-").map(Number);
+ return new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(y,m-1,1)));
+}
+
 // Calendar dates are ISO civil dates, not elapsed local hours.
 const DAY_MS = 86400000;
 export function factoryDate(timeZone = "America/New_York", instant = new Date()) {
