@@ -1,4 +1,5 @@
 import {uiText} from "./i18n.js";
+import {BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR} from "./dates.js";
 
 export function node(tag, text) {
   const element = document.createElement(tag);
@@ -19,6 +20,8 @@ export function createField(label, control, {span=false, className, controlFirst
 export function createInput(type, label, {value="", ariaOnly=false}={}) {
   const field = node("input");
   field.type = type; field.value = value;
+  if(type==="date"){field.min=BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");}
+  if(type==="month"){field.min=BUSINESS_START_MONTH;field.lang="en-US";field.classList.add("uiDateControl");}
   if (label) field.setAttribute("aria-label", label);
   return ariaOnly || !label ? field : createField(label, field);
 }
@@ -387,13 +390,15 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  root.append(track);
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
  month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day||"");
+ month.min=BUSINESS_START_MONTH;day.min=BUSINESS_START_DATE;
+ for(const field of [month,day]){field.lang="en-US";field.classList.add("uiDateControl");}
  const year=existing.year||document.createElement("select");
  year.setAttribute("aria-label",labels.year||"");
  if(!existing.year){
   // A native select works on iOS without a keyboard; include current and
   // three upcoming years, and keep past years available back to 2000.
-  const maxYear=Math.min(2100,Math.max(2000,yearMax??new Date().getFullYear()+3));
-  for(let value=maxYear;value>=2000;value--)year.add(new Option(String(value),String(value)));
+  const maxYear=Math.min(2100,Math.max(BUSINESS_START_YEAR,yearMax??new Date().getFullYear()+3));
+  for(let value=maxYear;value>=BUSINESS_START_YEAR;value--)year.add(new Option(String(value),String(value)));
  }
  const monthField=existing.monthField||month;root.append(monthField,day,year);
  const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
@@ -408,18 +413,22 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  function read(){
   try{
    let bounds;
-   if(mode==="month")bounds=monthRange(month.value);
+   if(mode==="month"){
+    if(month.value<BUSINESS_START_MONTH)throw Error("Invalid month");
+    bounds=monthRange(month.value);
+   }
    else if(mode==="year"){
     const y=Number(year.value);
-    if(!/^\d{4}$/.test(year.value)||y<2000||y>2100)throw Error("Invalid year");
+    if(!/^\d{4}$/.test(year.value)||y<BUSINESS_START_YEAR||y>2100)throw Error("Invalid year");
     bounds=validateRange(year.value+"-01-01",year.value+"-12-31");
    }else if(mode==="day")bounds=validateRange(day.value,day.value);
    else bounds=validateRange(start.value,end.value);
+   if(!bounds||bounds.start<BUSINESS_START_DATE||bounds.end<BUSINESS_START_DATE)throw Error("Before business start");
    error.textContent="";return bounds;
   }catch{error.textContent=labels.invalid;return null;}
  }
  for(const f of [month,day,year,start,end])f.onchange=()=>{if(f===start||f===end)sync();onChange();};
- function reset(date){month.value=date.slice(0,7);day.value=start.value=end.value=date;year.value=date.slice(0,4);sync();select("month");}
+ function reset(date){const value=date<BUSINESS_START_DATE?BUSINESS_START_DATE:date;month.value=value.slice(0,7);day.value=start.value=end.value;year.value=value.slice(0,4);sync();select("month");}
  select("month");return {root,read,reset,select,get mode(){return mode;},month,day,year,start,end};
 }
 
@@ -566,12 +575,13 @@ export function createDateRange({startLabel,endLabel,startValue="",endValue="",r
   const start=document.createElement("input"),end=document.createElement("input");
   for(const [field,label,value] of [[start,startLabel,startValue],[end,endLabel,endValue]]){
     field.type="date"; field.required=required; field.value=value;
+     field.min=BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");
     if(label)field.setAttribute("aria-label",label);
     root.append(createField(label,field,{span,className:fieldClassName}));
   }
   const days=document.createElement("small"); days.setAttribute("aria-live","polite");
   function sync(){
-    end.min=start.value;
+    end.min=start.value>BUSINESS_START_DATE?start.value:BUSINESS_START_DATE;
     if(start.value&&(!end.value||end.value<start.value))end.value=start.value;
     days.textContent=formatDays?formatDays(start.value,end.value):"";
   }
