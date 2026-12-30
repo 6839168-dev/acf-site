@@ -438,6 +438,10 @@ assert.match(app,/if\(unchanged\)syncSystemConfigForm\(\)/);
 assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction\("change-owner-email"/);
 assert.doesNotMatch(app,/execute_catalog_cleanup|preview_catalog_cleanup|cleanup_employees/);
 assert.match(app,/\$\("manageReset"\)\.onclick/);
+assert.match(management,/db\.rpc\("preview_business_reset"\)/);
+assert.match(management,/ticket\?\.scope !== "business_v1"/);
+assert.match(app,/verifier\.rpc\("reset_business_data"/);
+assert.doesNotMatch(app+management,/rpc\("(preview_report_reset|reset_report_system)"/);
 assert.match(app,/verified.user\?\.id!==owner/);
 
 // Unsaved-settings guard names the dirty items, "keep editing" locates
