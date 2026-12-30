@@ -251,7 +251,7 @@ export function createReportManagement({
           catch { results.textContent = uiText("请选择有效日期范围"); return; }
         }
         // "All dates" also respects the permanent system business epoch.
-        if(mode.value==="all")bounds={start:BUSINESS_START_DATE,end:today()};
+        if(mode.value==="all")bounds={start:BUSINESS_START_DATE,end:"9999-12-31"};
         const makeQuery = () => cfg.listQuery(employeeValue, bounds);
         const rows = await fetchPage(makeQuery, 0);
         if (request !== sequence || !body.isConnected) return;
