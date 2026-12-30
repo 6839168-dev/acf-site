@@ -14,8 +14,7 @@ small { color:var(--ui-muted); }
 pre { white-space:pre-wrap; font:inherit; }
 [hidden] { display:none !important; }
 .pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
-input[type="date"] { display:block; appearance:none; -webkit-appearance:none; width:100%; min-width:0; max-width:100%; box-sizing:border-box; overflow:hidden; }
-input[type="date"]::-webkit-date-and-time-value { text-align:left; min-width:0; }
+
 h2 { font-size:20px; margin:4px 0; }
 
 /* Header */
@@ -63,8 +62,7 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 :is(#workForm,#planForm) button:focus-visible, .personalActions a:focus-visible, nav button:focus-visible, #appHeader button:focus-visible { outline:2px solid var(--ui-blue); outline-offset:2px; }
 #workForm #shift { flex:none; width:74px; padding-inline:6px; }
 #shift.night, #workForm #shift.night { background:var(--ui-text); color:white; }
-#workForm #date { height:40px; white-space:nowrap; padding-inline:6px; }
-#date::-webkit-date-and-time-value { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
 #workForm #job::placeholder { font-size:14px; color:var(--ui-placeholder); }
 #quick { display:flex; gap:5px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; touch-action:pan-x; }
 #quick::-webkit-scrollbar { display:block; height:3px; }
@@ -98,7 +96,7 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 .recordFilters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .recordFilters button { margin:0; font-size:14px; padding:8px; }
 .recordFilters input { grid-column:1/-1; margin:0; min-height:40px; width:100%; min-width:0; box-sizing:border-box; }
-.recordFilters input[type="month"], .recordFilters input[type="date"] { display:block; appearance:none; -webkit-appearance:none; min-width:0; max-width:100%; width:100%; box-sizing:border-box; overflow:hidden; }
+.recordFilters input[type="month"], .recordFilters input[type="date"] { display:block; min-width:0; max-width:100%; width:100%; box-sizing:border-box; }
 .recordFilters input[hidden] { display:none; }
 .recordFilters input::-webkit-date-and-time-value { min-width:0; }
 .recordItem + .recordItem { border-top:1px solid var(--ui-line); margin-top:8px; padding-top:8px; }
@@ -168,7 +166,7 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
   :is(#workForm,#planForm) .pair { gap:5px; }
   :is(#workForm,#planForm) .inline { gap:4px; }
   #workForm #shift { width:65px; }
-  #workForm #date { font-size:14px; }
+
 }
 
 /* Work arrangements and notices: title wraps above the date/status on phones.
@@ -190,3 +188,21 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 .employeeSortHeader .employeeSortActions:not([hidden]) { display:flex; }
 
 .employeeSortHeader .employeeSortActions[hidden] { display:none!important; }
+
+/* Single native US-date field geometry for entry, query and administration.
+   Preserve the platform picker instead of imitating calendar behavior. */
+:is(input[type="date"],input[type="month"],select.uiDateControl) {
+ display:block; width:100%; min-width:0; max-width:100%; box-sizing:border-box;
+ height:44px; min-height:44px; padding:0 12px; margin:0;
+ border:1px solid var(--ui-border); border-radius:8px;
+ background:var(--ui-field-bg); color:var(--ui-text);
+ font-size:16px; font-weight:400; line-height:normal; font-variant-numeric:tabular-nums;
+ text-align:left; color-scheme:light;
+}
+:is(input[type="date"],input[type="month"])::-webkit-date-and-time-value {
+ text-align:left; min-width:0; padding:0; font-variant-numeric:tabular-nums;
+}
+:is(input[type="date"],input[type="month"]):focus-visible {outline:2px solid var(--ui-blue);outline-offset:1px;}
+
+/* Entry form rules have ID specificity; keep their date fields aligned too. */
+:is(#workForm,#planForm) input[type="date"],#workForm select#date {height:44px;min-height:44px;padding:0 12px;margin:0;font-size:16px;font-variant-numeric:tabular-nums;}

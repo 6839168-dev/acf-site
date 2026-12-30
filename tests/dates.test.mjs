@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
-const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime,usMonth,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,requireBusinessDate,businessDateRange,businessMonthRange} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
 assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
@@ -38,5 +38,30 @@ console.log("Unified work plan range regression passed");
 
 assert.equal(usDate("2026-12-17"),"12/17/2026");
 assert.equal(usDate("2026-01-05"),"01/05/2026");
-assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026, 6:43 PM$/);
+assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026 6:43 PM$/);
 console.log("US display date regression passed");
+
+assert.equal(BUSINESS_START_DATE,"2026-01-01");
+assert.equal(BUSINESS_START_MONTH,"2026-01");
+assert.equal(BUSINESS_START_YEAR,2026);
+assert.equal(requireBusinessDate("2026-01-01"),"2026-01-01");
+assert.throws(()=>requireBusinessDate("2025-12-31"),RangeError);
+assert.throws(()=>workPlanRange("2025-12-31","2026-01-02"),RangeError);
+assert.deepEqual(businessMonthRange("2026-01"),{start:"2026-01-01",end:"2026-01-31"});
+assert.throws(()=>businessMonthRange("2025-12"),RangeError);
+assert.equal(usMonth("2026-12"),"Dec 2026");
+console.log("ACF 2026 business epoch and US month labels passed");
+
+ // Visual-date regression: shared form inputs and report controls must retain
+ // the US display contract rather than silently drifting between modules.
+ const [styles,html,ui]=await Promise.all([
+  readFile(new URL("../work/styles.css",import.meta.url),"utf8"),
+  readFile(new URL("../cloud-work.html",import.meta.url),"utf8"),
+  readFile(new URL("../work/ui.js",import.meta.url),"utf8")
+ ]);
+ assert.match(styles,/height:44px; min-height:44px; padding:0 12px;/);
+ assert.match(styles,/font-size:16px; font-weight:400; line-height:normal; font-variant-numeric:tabular-nums;/);
+ assert.match(html,/id="date" type="date" min="2026-01-01"/);
+ assert.match(html,/id="monthPick" type="month" min="2026-01"/);
+ assert.match(ui,/value>=BUSINESS_START_YEAR;value--/);
+ console.log("US date input geometry, launch-date bounds and dynamic year controls passed");

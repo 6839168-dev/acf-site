@@ -94,7 +94,7 @@
         <form id="workForm">
           <div class="pair dateShift">
             <label class="inline"
-              ><span>日期</span><input id="date" type="date" required /></label
+              ><span>日期</span><input id="date" type="date" min="2026-01-01" lang="en-US" required /></label
             ><label class="inline"
               ><span>班次</span
               ><select id="shift">
@@ -161,8 +161,8 @@
             <button id="monthMode" type="button" data-variant="navigation">按月查看</button
             ><button id="dateMode" type="button" data-variant="navigation">
               指定日期</button
-            ><label id="monthField"><span id="monthDisplay" aria-hidden="true"></span><input id="monthPick" type="month" aria-label="选择月份" /></label><input
-              id="dayPick"
+            ><label id="monthField"><span id="monthDisplay" aria-hidden="true"></span><input id="monthPick" type="month" min="2026-01" lang="en-US" aria-label="选择月份" /></label><input
+              id="dayPick" min="2026-01-01" lang="en-US"
               type="date"
               aria-label="指定日期"
               hidden

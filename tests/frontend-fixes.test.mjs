@@ -54,7 +54,7 @@ assert.ok(!/usDateTime\(row\./.test(management), "device-zone timestamp left in 
 assert.match(app, /createReportManagement\(\{[\s\S]*?factoryTimeZone,/);
 assert.ok(!management.includes("new Date(year"), "month bounds must use shared monthRange");
 // Shared open flow serves report and plan lists: one monthRange site.
-assert.equal((management.match(/monthRange\(value\)/g) || []).length, 1);
+assert.equal((management.match(/businessMonthRange\(value\)/g) || []).length, 1);
 
 // 4. Every Chinese string literal inside uiText(...) has an en/es entry,
 // including the three that were missing; indirect label sets checked too.

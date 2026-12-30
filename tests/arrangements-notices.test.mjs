@@ -149,19 +149,28 @@ assert.ok(workflow.includes("publication-recycle-pagination-test.sql"));
    secondaryMode:"year",yearMax:2029,onChange(){}});
   assert.equal(publicationQuery.year.tagName,"select","iPhone year picker must be a native select");
   assert.equal(publicationQuery.year.children[0].value,"2029");
-  assert.equal(publicationQuery.year.children.at(-1).value,"2000");
-  for(const y of ["2025","2026","2027"]){
+  assert.equal(publicationQuery.year.children.at(-1).value,"2026");
+  for(const y of ["2026","2027","2028"]){
    publicationQuery.year.value=y;publicationQuery.select("year");
    assert.deepEqual(publicationQuery.read(),{start:y+"-01-01",end:y+"-12-31"});
   }
+  publicationQuery.year.value="2025";
+  assert.equal(publicationQuery.read(),null,"years before ACF launch must be rejected");
   publicationQuery.year.value="bad";
   assert.equal(publicationQuery.read(),null,"bad years must be rejected");
-  publicationQuery.select("month");publicationQuery.month.value="2026-12";
+  publicationQuery.select("month");publicationQuery.month.value="2025-12";
+  assert.equal(publicationQuery.read(),null,"prelaunch months are rejected");
+  publicationQuery.month.value="2026-12";
   assert.deepEqual(publicationQuery.read(),{start:"2026-12-01",end:"2026-12-31"});
-  publicationQuery.select("range");publicationQuery.start.value="2026-12-01";
+  publicationQuery.select("range");publicationQuery.start.value="2025-12-31";
+  publicationQuery.end.value="2026-01-01";
+  assert.equal(publicationQuery.read(),null,"cross-epoch ranges must be rejected");
+  publicationQuery.start.value="2026-12-01";
   publicationQuery.end.value="2026-12-30";
   assert.deepEqual(publicationQuery.read(),{start:"2026-12-01",end:"2026-12-30"});
   const reportQuery=createDateQuery({labels,monthRange,validateRange,onChange(){}});
+  assert.equal(reportQuery.day.min,"2026-01-01");
+  assert.equal(reportQuery.month.min,"2026-01");
   reportQuery.select("day");reportQuery.day.value="2026-12-30";
   assert.deepEqual(reportQuery.read(),{start:"2026-12-30",end:"2026-12-30"},
    "team report's specific-day mode must remain unchanged");

@@ -183,12 +183,12 @@ assert.match(management,/await refreshRecycleView\(currentView\)/);
   const source=app.slice(app.indexOf("function createRevisionBusinessSwitch("),app.indexOf("function appendReport("));
   const panel={children:[],form:null,replaceChildren(...items){for(const c of this.children)c.isConnected=false;this.children=items;for(const c of items)c.isConnected=true;},append(...items){for(const c of items)c.isConnected=true;this.children.push(...items);},querySelector(){return this.form;}};
   const group={hidden:false},calls=[],planTab={hidden:false,click:()=>calls.push("supplement")};
-  const chooser=new Function("$","draftSessionGuard","activeRecordAction","createBusinessSwitch","safe","uiText","createPersonalPlanBrowser","modifyPersonalPlan","action","planTab","today","dateField","createField","requestEditor",source+"\nreturn selectRequestDate")(
+  const chooser=new Function("$","draftSessionGuard","activeRecordAction","createBusinessSwitch","safe","uiText","createPersonalPlanBrowser","modifyPersonalPlan","action","planTab","today","dateField","createField","requestEditor","BUSINESS_START_DATE",source+"\nreturn selectRequestDate")(
     id=>id==="workflowPanel"?panel:group,()=>()=>true,"revision",
     ({onSelect})=>({root:{onSelect},select(key){this.root.selected=key;}}),fn=>fn,s=>s,
     ({onModify,isCurrent})=>({root:{type:"plan-browser"},query:{reset:date=>calls.push(date)},refresh:async()=>{assert.ok(onModify);assert.ok(isCurrent());calls.push("plan-load");}}),
     ()=>{},(label,run)=>({label,run}),planTab,()=>"2026-12-29",()=>({value:"2026-12-29",reportValidity:()=>true}),(_label,date)=>date,
-    date=>calls.push(date));
+    date=>calls.push(date),"2026-01-01");
   await chooser();assert.equal(panel.children[0].selected,"work");
   await panel.children[2].run();assert.equal(calls[0],"2026-12-29");
   panel.form={canLeave:async()=>false};
