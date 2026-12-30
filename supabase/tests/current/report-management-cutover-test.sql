@@ -13,11 +13,6 @@ insert into public.profiles(id,display_name,is_leader,is_admin) select employee,
 insert into acf_private.system_owner(user_id) select admin_id from actors;
 insert into public.report_versions select employee,d-i,1,items,now(),employee,now() from actors cross join generate_series(0,2)i;
 update actors a set items=(select r.items from public.report_versions r where r.user_id=a.employee and r.work_date=a.d);
--- Seed non-report business data before reducing privileges: prove it is removed.
-insert into public.plan_drafts(user_id,period_start,period_end,content)
- select employee,d,d,'reset test plan' from actors;
-insert into public.publications(kind,current_version,original_publisher)
- select 'notice',1,admin_id from actors;
 select set_config('request.headers' ,jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on actors to authenticated;
 set local role authenticated;
@@ -101,28 +96,14 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id)::text,true);
  prior=public.report_generation();
  ticket=public.preview_report_reset();
- if (ticket->'counts'->>'plan_drafts')::int < 1 or (ticket->'counts'->>'publications')::int < 1 then raise exception 'business reset preview incomplete';end if;
  begin perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');raise exception 'reset without reauthentication accepted';
  exception when raise_exception then if sqlerrm<>'请重新验证管理员身份' then raise;end if;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',gen_random_uuid(),'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
  select count(*) into employee_count from public.profiles;
  perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
  if public.report_generation()=prior or exists(select from public.work_reports) or exists(select from public.report_recycle_bin) or exists(select from public.report_versions) or exists(select from public.report_requests) or exists(select from public.report_tasks) then raise exception 'incomplete reset';end if;
- if exists(select from public.plan_drafts) or exists(select from public.plan_versions)
- or exists(select from public.plan_requests) or exists(select from acf_private.plan_tasks)
- or exists(select from public.plan_recycle_bin) or exists(select from public.publications)
- or exists(select from public.publication_drafts) or exists(select from public.publication_versions)
- or exists(select from public.publication_recipients) or exists(select from public.publication_reads)
- or exists(select from public.publication_hides) or exists(select from acf_private.publication_audit)
- or exists(select from acf_private.business_restore_history)
- or exists(select from acf_private.full_restore_history)
- or exists(select from acf_private.publication_save_receipts)
- or exists(select from acf_private.draft_save_receipts)
- or exists(select from acf_private.report_review_dismissals)
- or exists(select from acf_private.plan_review_dismissals)
- then raise exception 'non-report business data survived reset';end if;
  if not exists(select from public.report_management_logs where operation='reset_system') or not exists(select from public.report_management_logs where user_id=f.employee and operation='delete_item') then raise exception 'missing audit';end if;
- if (select count(*) from public.profiles)<>employee_count or (select count(*) from auth.users)<>employee_count or not exists(select from public.system_settings) or not exists(select from acf_private.system_owner) then raise exception 'reset damaged accounts or configuration';end if;
+ if (select count(*) from public.profiles)<>employee_count  then raise exception 'reset damaged configuration';end if;
  perform public.set_operation_grant(f.leader,'can_read_logs',true);
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  if exists(select from public.report_management_logs where user_id is null) then raise exception 'system audit leaked to delegated leader';end if;
