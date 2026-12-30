@@ -208,7 +208,7 @@
         </div>
       </section>
       <section id="admin" hidden>
-        <details class="foldCard" id="employeeManagement" name="admin-settings"><summary>员工管理</summary><button type="button" id="employeeEditToggle" data-variant="secondary" hidden>修改</button><details class="foldCard" id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
+        <details class="foldCard uiEditDisclosure" id="employeeManagement" name="admin-settings"><summary>员工管理</summary><button type="button" id="employeeEditToggle" class="uiEditModeToggle" data-variant="secondary" hidden>修改</button><details class="foldCard" id="createEmployeePanel"><summary>创建账号</summary><form id="newEmployee">
             <label>姓名<input id="newName" required /></label
             ><label>登录账号<input id="newEmail" type="text" required autocapitalize="none" spellcheck="false" /></label
             ><label
@@ -221,8 +221,8 @@
             ><button type="submit" data-variant="primary">创建账号</button>
           </form></details><div id="users"></div><div id="scopedEmployees" hidden></div></details>
 
-        <details class="foldCard" name="admin-settings"><summary>基础资料管理</summary><div id="catalogPanel"></div></details>
-        <details class="foldCard" name="admin-settings"><summary>系统设置</summary><form id="systemForm">            <label
+        <details class="foldCard uiEditDisclosure" id="catalogManagement" name="admin-settings"><summary>基础资料管理</summary><button type="button" id="catalogEditToggle" class="uiEditModeToggle" data-variant="secondary" hidden>修改</button><div id="catalogPanel"></div></details>
+        <details class="foldCard uiEditDisclosure" id="systemManagement" name="admin-settings"><summary>系统设置</summary><button type="button" id="systemEditToggle" class="uiEditModeToggle" data-variant="secondary" hidden>修改</button><form id="systemForm">            <label
               >报表提交期限<select id="deadline">
                 <option value="1">仅当天</option>
                 <option value="2">2天</option>

@@ -433,7 +433,7 @@ assert.match(app,/async function refreshPublicationAndPending\(kind\)\{\s*const 
 assert.doesNotMatch(app,/await refreshPublications\(kind\);await pending\(\);/);
 
 assert.match(app,/function settingsSubmit\(fn\).*if\(settingsSaving\|\|!me\?\.active\)return/);
-assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>me.is_admin\)\|\|\$\("admin"\).hidden\)return;\s*const saved=check\(await db.rpc\("save_system_configuration"/);
+assert.match(app,/if\(!systemEditMode\.editing\|\|!settingsCurrent\(owner,\(\)=>me.is_admin\)\|\|\$\("admin"\).hidden\)return;\s*const saved=check\(await db.rpc\("save_system_configuration"/);
 assert.match(app,/if\(unchanged\)syncSystemConfigForm\(\)/);
 assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction\("change-owner-email"/);
 assert.doesNotMatch(app,/execute_catalog_cleanup|preview_catalog_cleanup|cleanup_employees/);
@@ -530,8 +530,71 @@ assert.match(app,/createApprovalGroup\(uiText\("待审批"\),list\.length,\{pend
 const approvalCardsSource=await read("work/approval-cards.js");
 assert.match(approvalCardsSource,/if\(!pending\)number\.className="";/);
 const employeeHtml=await read("cloud-work.html");
-assert.match(employeeHtml,/id="employeeEditToggle"[^>]*hidden>修改<\/button>/);
-assert.match(app,/let employeeEditMode=false,employeeOrderSaving=false;/);
-assert.match(app,/details\.hidden=!employeeEditMode;/);
+for(const id of ["employeeEditToggle","catalogEditToggle","systemEditToggle"])
+  assert.match(employeeHtml,new RegExp('id="'+id+'"[^>]*hidden>修改</button>'));
+assert.equal((app.match(/=createDisclosureEditMode\(\{/g)||[]).length,3);
+assert.match(app,/details\.hidden=!employeeEditMode\.editing;/);
 assert.match(app,/opened\.some\(d=>d\.hasUnsavedChanges\?\.\(\)\)/);
-assert.match(app,/employeeEditToggle\.onclick=safe\(async\(\)=>/);
+assert.match(app,/if\(await mode\.finish\(\)\)target\.open=!target\.open/);
+assert.match(app,/field\.disabled=!editing;/);
+assert.match(app,/if\(field\.type==="submit"\)field\.hidden=!editing;/);
+assert.match(app,/isEditing:\(\)=>catalogEditMode\.editing/);
+assert.match(app,/if\(!systemEditMode\.editing\|\|!settingsCurrent\(owner,\(\)=>teamPermission\("can_set_deadline"\)\)/);
+assert.match(app,/if\(!systemEditMode\.editing\|\|!settingsCurrent\(owner,\(\)=>me\.is_admin\)/);
+const catalogSource=await read("work/catalog.js");
+assert.match(catalogSource,/addRow\.hidden=!isEditing\(\)/);
+assert.match(catalogSource,/buttons\.hidden=!isEditing\(\)/);
+assert.match(catalogSource,/isSaving\(\)\|\|!current\(\)\|\|!isEditing\(\)/);
+
+// Exercise the common controller with three independent disclosure instances.
+// A rejected discard and a save in flight must keep editing state unchanged.
+{
+  const {createDisclosureEditMode}=await import("../work/ui.js");
+  const make=()=>{
+    let toggle,available=true,busy=false,allowFinish=true,dirty=false,guardCalls=0;
+    const section={open:false,addEventListener:(name,fn)=>{assert.equal(name,"toggle");toggle=fn;}};
+    const button={hidden:false,textContent:"",attributes:{},classList:{add(){}},setAttribute(k,v){this.attributes[k]=v;}};
+    const modes=[];
+    const mode=createDisclosureEditMode({section,button,safe:fn=>fn,available:()=>available,busy:()=>busy,
+      beforeFinish:async()=>{if(dirty)guardCalls++;return !dirty||allowFinish;},onSync:value=>modes.push(value)});
+    return {section,button,mode,modes,setOpen(value){section.open=value;toggle();},
+      setAvailable(value){available=value;mode.sync();},setBusy(value){busy=value;},
+      setDirty(value){dirty=value;},setAllowFinish(value){allowFinish=value;},get guardCalls(){return guardCalls;}};
+  };
+  const employee=make(),catalog=make(),system=make();
+  for(const item of [employee,catalog,system]){
+    assert.equal(item.button.hidden,true);
+    item.setOpen(true);
+    assert.equal(item.button.hidden,false);
+    assert.equal(item.mode.editing,false);
+    assert.equal(item.button.attributes["aria-pressed"],"false");
+  }
+  await catalog.button.onclick();
+  assert.equal(catalog.mode.editing,true);
+  assert.equal(employee.mode.editing,false);
+  assert.equal(system.mode.editing,false);
+  catalog.setBusy(true);
+  assert.equal(await catalog.mode.finish(),false);
+  assert.equal(catalog.mode.editing,true);
+  catalog.setBusy(false);
+  assert.equal(await catalog.mode.finish(),true);
+  assert.equal(catalog.mode.editing,false);
+  await system.button.onclick();
+  system.setDirty(true);system.setAllowFinish(false);
+  await system.button.onclick();
+  assert.equal(system.mode.editing,true);
+  assert.equal(system.guardCalls,1);
+  system.setAllowFinish(true);
+  assert.equal(await system.mode.finish(),true);
+  assert.equal(system.mode.editing,false);
+  await employee.button.onclick();
+  employee.setOpen(false);
+  assert.equal(employee.mode.editing,false);
+  assert.equal(employee.button.hidden,true);
+  employee.setOpen(true);employee.setAvailable(false);
+  await employee.button.onclick();
+  assert.equal(employee.mode.editing,false);
+  assert.equal(employee.button.hidden,true);
+  system.mode.reset();
+  assert.equal(system.modes.at(-1),false);
+}
