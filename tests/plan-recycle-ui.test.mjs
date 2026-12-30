@@ -159,9 +159,9 @@ assert.match(management,/await refreshRecycleView\(currentView\)/);
   const calls=[],changes=[];
   const db={rpc:async(name,args)=>{calls.push([name,args]);return [{period_start:args.from_date,period_end:args.to_date,revision:3,items:[{content:"plan"}]}];}};
   const createDateQuery=()=>{let bounds;return {root:node("query"),reset(start){bounds={start,end:start};},read:()=>bounds};};
-  const createBrowser=new Function("node","createPlanPageState","createDateQuery","queryLabels","monthRange","validatePlanQuery","safe","action","uiText","me","showLoading","check","db","createPlanVersionCard","createActionRow","copyCard","planCopyText",source+"\nreturn createPersonalPlanBrowser")(
+  const createBrowser=new Function("node","createPlanPageState","createDateQuery","queryLabels","monthRange","validatePlanQuery","safe","action","uiText","me","showLoading","check","db","createPlanVersionCard","createActionRow","copyCard","planCopyText","today",source+"\nreturn createPersonalPlanBrowser")(
     node,createPlanPageState,createDateQuery,{},()=>{},()=>{},fn=>fn,action,s=>s,me,()=>{},x=>x,db,
-    v=>({...node("card"),version:v}),button=>button,card=>{card.copy=true;},()=>{});
+    v=>({...node("card"),version:v}),button=>button,card=>{card.copy=true;},()=>{},()=>"2026-12-30");
   const view=createBrowser({actions:{root:node("exports")}});
   let active=true;
   const revision=createBrowser({onModify:v=>changes.push(v),isCurrent:()=>active});
