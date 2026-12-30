@@ -1,10 +1,15 @@
 // Shared approval presentation; callers retain their own queries,
 // permission checks, decision RPCs and business-specific content.
-import {createCard,createFoldCard,createEmpty,node,styleClearAction} from "./ui.js";
+import {createCard,createFoldCard,createEmpty,node,styleClearAction,appendPendingCount} from "./ui.js";
 import {uiText} from "./i18n.js";
 
-export function createApprovalGroup(title,count,{showCount=true}={}){
-  const group=createFoldCard(showCount?title+"（"+count+"）":title);
+export function createApprovalGroup(title,count,{showCount=true,pending=false}={}){
+  const group=createFoldCard(title);
+  if(showCount){
+    const summary=group.querySelector("summary");
+    const number=appendPendingCount(summary,count);
+    if(!pending)number.classList.remove("uiActionCount");
+  }
   if(!count)group.append(createEmpty(uiText("暂无申请")));
   return group;
 }
