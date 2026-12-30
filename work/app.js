@@ -1910,7 +1910,7 @@ async function loadAdminContent() {
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
-  $("manageReset").closest("details").hidden=!me.is_admin;
+  $("manageReset").closest("details").hidden=!systemOwner;
 }
 async function loadEmployeeManagementContent(){
   const owner=me.id;
@@ -3484,7 +3484,7 @@ const management = createReportManagement({
     try {
       if(!settingsCurrent(owner,()=>systemOwner)||verified.user?.id!==owner)throw Error(uiText("登录账号已变化"));
       check(
-        await verifier.rpc("reset_report_system", {
+        await verifier.rpc("reset_business_data", {
           challenge_id: challenge,
           confirmation,
         }),
