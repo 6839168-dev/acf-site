@@ -3,10 +3,6 @@
 // keys (leading/trailing spaces, empty translations) join dynamic values.
 export const messages = {
   "按年查看": ["By year","Por año"],
-  "查看方式": ["View mode","Modo de consulta"],
-  "选择年份": ["Choose year","Elegir año"],
-  "批量下载": ["Download selected period","Descargar período"],
-  "批量分享": ["Share selected period","Compartir período"],
   "有未保存的内容，确定放弃修改吗？": ["You have unsaved content. Discard changes?","Hay contenido sin guardar. ¿Descartar los cambios?"],
   "删除业务记录": ["Delete business records","Eliminar registros de trabajo"],
   "删除员工": ["Delete employee","Eliminar empleado"],

@@ -76,6 +76,26 @@ assert.ok(workflow.includes("20261217040000_owner_and_publications.sql") &&
 assert.ok(workflow.includes("node tests/arrangements-notices.test.mjs"),
   "workflow must run the arrangement/notice static test");
 
+
+const ui=await readFile(new URL("../work/ui.js",import.meta.url),"utf8");
+const uiCss=await readFile(new URL("../work/ui.css",import.meta.url),"utf8");
+// Arrangements and notices share report date chrome without changing the
+// report-specific day mode or the existing server-side range query.
+assert.match(ui,/secondaryMode="day"/);
+assert.match(ui,/for\(const key of \["month",secondaryMode,"range"\]\)/);
+assert.match(ui,/else if\(mode==="year"\)/);
+assert.match(publications,/createDateQuery\(\{/);
+assert.match(publications,/secondaryMode:"year"/);
+assert.match(publications,/query\.select\(state\.filterMode\)/);
+assert.match(publications,/publishedPageArgs\(kind,state/);
+assert.match(publications,/downloadLabel:uiText\("下载 Excel"\),shareLabel:uiText\("分享 Excel"\)/);
+assert.doesNotMatch(publications,/publicationBatchActions|publicationFilters/);
+assert.match(publications,/\.\.\.receivedFiles\.children/);
+assert.match(publications,/\.\.\.\(fileActions\?\[/);
+assert.match(publications,/syncEditModeButton\(toggle,state\.editMode\)/);
+assert.match(ui,/export function syncEditModeButton/);
+assert.match(uiCss,/\.uiEditModeToggle/);
+
 console.log("Arrangement/notice navigation, publishing module, reminders and trilingual coverage passed");
 
 // Kind filter must qualify the parameter: unqualified `kind` resolves to

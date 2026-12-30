@@ -231,6 +231,14 @@ export function appendPendingCount(target,count){
   target.append(number);
   return number;
 }
+// Shared appearance and accessibility state for edit/finish controls.
+// Permission checks and unsaved-change guards remain in each caller.
+export function syncEditModeButton(button,editing){
+ button.textContent=uiText(editing?"完成":"修改");
+ button.setAttribute("aria-pressed",String(Boolean(editing)));
+ button.classList.add("uiEditModeToggle");
+ return button;
+}
 export function createBusinessSwitch({workLabel,planLabel,label,onSelect,pendingCounts=null}){
   const nav=createSegmentedNav([{key:"work",title:workLabel},{key:"plan",title:planLabel}],{label,onSelect});
   const counters=new Map();
@@ -367,27 +375,46 @@ export function styleClearAction(button){
 }
 
 // Shared date-query controls; callers retain their own permission and loading logic.
-export function createDateQuery({labels,onChange,monthRange,validateRange,existing={}}){
+export function createDateQuery({labels,onChange,monthRange,validateRange,existing={},secondaryMode="day"}){
+ if(!["day","year"].includes(secondaryMode))throw Error("Invalid secondary date mode");
  const root=existing.root||document.createElement("div");root.classList.add("recordFilters","dateQuery");
  const track=document.createElement("div");track.className="uiSegmented uiSegmented--date";
- const buttons=new Map(),fields={};let mode="month";
- for(const key of ["month","day","range"]){
+ const buttons=new Map();let mode="month";
+ for(const key of ["month",secondaryMode,"range"]){
   const b=existing[key+"Button"]||document.createElement("button");b.type="button";b.textContent=labels[key];styleButton(b,"navigation");buttons.set(key,b);track.append(b);
   b.onclick=()=>{if(key===mode)return;select(key);onChange();};
  }
  root.append(track);
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
- month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day);
- const monthField=existing.monthField||month;root.append(monthField,day);
+ month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day||"");
+ const year=existing.year||document.createElement("input");
+ year.type="number";year.min="2000";year.max="2100";year.step="1";year.setAttribute("aria-label",labels.year||"");
+ const monthField=existing.monthField||month;root.append(monthField,day,year);
  const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
  const rangeRow=range.root,start=range.start,end=range.end;
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
  const sync=range.sync;
- function select(key){mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));monthField.hidden=key!=="month";day.hidden=key!=="day";rangeRow.hidden=key!=="range";error.textContent="";}
- function read(){try{let bounds;if(mode==="month")bounds=monthRange(month.value);else if(mode==="day")bounds=validateRange(day.value,day.value);else bounds=validateRange(start.value,end.value);error.textContent="";return bounds;}catch{error.textContent=labels.invalid;return null;}}
- for(const f of [month,day,start,end])f.onchange=()=>{if(f===start||f===end)sync();onChange();};
- function reset(date){month.value=date.slice(0,7);day.value=start.value=end.value=date;sync();select("month");}
- select("month");return {root,read,reset,select,get mode(){return mode;},month,day};
+ function select(key){
+  if(!buttons.has(key))return;
+  mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));
+  monthField.hidden=key!=="month";day.hidden=key!=="day";year.hidden=key!=="year";rangeRow.hidden=key!=="range";error.textContent="";
+ }
+ function read(){
+  try{
+   let bounds;
+   if(mode==="month")bounds=monthRange(month.value);
+   else if(mode==="year"){
+    const y=Number(year.value);
+    if(!/^\\d{4}$/.test(year.value)||y<2000||y>2100)throw Error("Invalid year");
+    bounds=validateRange(year.value+"-01-01",year.value+"-12-31");
+   }else if(mode==="day")bounds=validateRange(day.value,day.value);
+   else bounds=validateRange(start.value,end.value);
+   error.textContent="";return bounds;
+  }catch{error.textContent=labels.invalid;return null;}
+ }
+ for(const f of [month,day,year,start,end])f.onchange=()=>{if(f===start||f===end)sync();onChange();};
+ function reset(date){month.value=date.slice(0,7);day.value=start.value=end.value=date;year.value=date.slice(0,4);sync();select("month");}
+ select("month");return {root,read,reset,select,get mode(){return mode;},month,day,year,start,end};
 }
 
 // Shared foldable card: one disclosure style for settings, admin and lists.
