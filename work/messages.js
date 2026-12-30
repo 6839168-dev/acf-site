@@ -4,7 +4,6 @@
 export const messages = {
   "按年查看": ["By year","Por año"],
   "查看方式": ["View mode","Modo de consulta"],
-  "选择月份": ["Choose month","Elegir mes"],
   "选择年份": ["Choose year","Elegir año"],
   "批量下载": ["Download selected period","Descargar período"],
   "批量分享": ["Share selected period","Compartir período"],
