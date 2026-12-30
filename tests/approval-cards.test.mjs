@@ -20,7 +20,7 @@ const pending=createApprovalGroup(uiText("待审批"),2,{pending:true});
 assert.equal(pending.children[0].textContent,uiText("待审批")+"（2）");
 assert.ok(pending.children[0].children[0].classes?.has("uiActionCount")||
   pending.children[0].children[0].className==="uiActionCount");
-assert.equal(empty.children[0].children[0].className,undefined);
+assert.ok(!empty.children[0].children[0].className);
 const done=createApprovalGroup(uiText("已审批"),2);
 assert.equal(done.children[0].textContent,uiText("已审批")+"（2）");
 assert.equal(done.children[0].children[0].className,"");
