@@ -3,7 +3,7 @@ import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {publicationXlsx,publicationBatchXlsx} from "./export.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,businessDateRange} from "./dates.js";
-import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,syncEditModeButton,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow} from "./ui.js";
+import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,syncEditModeButton,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,createSegmentedNav,appendPendingCount} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
 // Stage 04: work arrangements and notices share one publishing module.
@@ -177,30 +177,89 @@ async function refreshPublicationAndPending(kind){
  const failure=results.find(r=>r.status==="rejected");
  if(failure)throw failure.reason;
 }
-async function refreshPublications(kind){
+// Each category owns two independent date filters and one visible panel.
+function canManagePublications(kind){
+ return teamPermission(publicationKinds[kind].capability)||teamPermission("can_manage_reports");
+}
+function preparePublicationState(kind){
  const state=publicationState[kind],owner=currentUser()?.id;
- if(!owner||$(publicationKinds[kind].tab).hidden)return;
  if(state.editorOwner!==owner){
-  // Never leave a previous account's received or managed content visible.
   for(const box of [state.unreadBox,state.managedBox,state.draftBox,state.editorBox])box.replaceChildren();
   for(const list of [state,state.received]){
    list.filterMode="month";list.filterMonth=today().slice(0,7);list.filterYear=today().slice(0,4);
-   list.filterStart=today().slice(0,8)+"01";list.filterEnd=today();list.published=[];list.hasMore=false;
+   list.filterStart=today().slice(0,8)+"01";list.filterEnd=today();list.published=[];list.hasMore=false;++list.listSeq;
   }
+  ++state.seq;
+  state.editor=null;state.editorFold=null;state.editMode=false;state.candidates=[];
+  state.editorOwner=owner;state.mode=null;
+  if(state.countOwner!==owner)state.nav.buttons.get("received").textContent=uiText("收到的");
  }
+ if(!teamPermission(publicationKinds[kind].capability)){
+  state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();state.draftBox.replaceChildren();
+ }
+ return state;
+}
+function syncPublicationMode(kind,mode){
+ const state=publicationState[kind],manage=canManagePublications(kind);
+ const next=manage&&mode!=="received"?"manage":"received";
+ if(state.mode!==next){++state.seq;++state.listSeq;++state.received.listSeq;state.editMode=false;}
+ state.mode=next;
+ state.nav.root.hidden=!manage;
+ state.nav.select(next);
+ state.unreadBox.hidden=next!=="received";
+ state.manageBox.hidden=next!=="manage";
+}
+async function selectPublicationMode(kind,mode){
+ const owner=currentUser()?.id;
+ if(!owner||!currentUser()?.active)return false;
+ const state=preparePublicationState(kind);
+ if(mode==="received"&&state.editor?.root.querySelector("button.draftPrimary")?.disabled)return false;
+ if(mode==="received"&&state.editor?.isDirty()){
+  if(state.switchPending)return false;
+  state.switchPending=true;
+  try{
+   if(!await askDiscard(uiText("有未保存的内容，确定放弃修改吗？"))||currentUser()?.id!==owner)return false;
+   state.editor?.clearItems();if(state.editorFold)state.editorFold.open=false;
+  }finally{state.switchPending=false;}
+ }
+ syncPublicationMode(kind,mode);
+ return true;
+}
+function updatePublicationUnreadCounts(rows,owner){
+ if(currentUser()?.id!==owner)return;
+ for(const [kind,state] of Object.entries(publicationState)){
+  const button=state.nav.buttons.get("received");
+  button.textContent=uiText("收到的");
+  const count=rows.filter(row=>row.kind===kind).length;
+  if(count)appendPendingCount(button,count);
+  state.countOwner=owner;
+ }
+}
+async function refreshPublications(kind){
+ const owner=currentUser()?.id;
+ if(!owner||$(publicationKinds[kind].tab).hidden)return;
+ const state=preparePublicationState(kind);
+ syncPublicationMode(kind,state.mode);
  const seq=++state.seq;
- const listSeq=++state.listSeq,receivedSeq=++state.received.listSeq;
- showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
+ const received=state.mode==="received",list=received?state.received:state;
+ const listSeq=++list.listSeq;
+ const current=()=>seq===state.seq&&listSeq===list.listSeq&&currentUser()?.id===owner;
+ if(received){
+  showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
+  const mine=check(await db.rpc("my_publications_page",publishedPageArgs(kind,list)));
+  if(!current())return;
+  list.published=mine.slice(0,20);list.hasMore=mine.length>20;
+  renderPublishedList(kind,[],true);
+  return mine;
+ }
+ showLoading(state.managedBox,uiText("加载中…"),{preserveExisting:true});
  const canPublish=teamPermission(publicationKinds[kind].capability);
- const canDelete=teamPermission("can_manage_reports");
- const [mine,drafts,managed,candidates]=await Promise.all([
-  db.rpc("my_publications_page",publishedPageArgs(kind,state.received)).then(check),
+ const [drafts,managed,candidates]=await Promise.all([
   canPublish?db.rpc("my_publication_drafts",{kind}).then(check):Promise.resolve([]),
-  (canPublish||canDelete)?db.rpc("managed_publications_page",publishedPageArgs(kind,state)).then(check):Promise.resolve([]),
+  db.rpc("managed_publications_page",publishedPageArgs(kind,state)).then(check),
   canPublish?db.rpc("publication_recipient_candidates").then(check):Promise.resolve([])
  ]);
- if(seq!==state.seq||listSeq!==state.listSeq||receivedSeq!==state.received.listSeq||currentUser()?.id!==owner)return;
- if(state.editorOwner!==owner){state.editor=null;state.editorFold=null;state.editMode=false;state.editorBox.replaceChildren();state.editorOwner=owner;}
+ if(!current()||!canManagePublications(kind))return;
  const candidateKey=JSON.stringify(candidates);
  if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
  state.candidates=candidates;
@@ -234,9 +293,6 @@ async function refreshPublications(kind){
    state.editorFold=fold;state.editorBox.replaceChildren(fold);
  }
  if(!canPublish){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
- // Received history is a paginated, read-only list for every role.
- state.received.published=mine.slice(0,20);state.received.hasMore=mine.length>20;
- renderPublishedList(kind,candidates,true);
  // Private drafts.
  state.draftBox.replaceChildren();
  if(drafts.length){
@@ -288,7 +344,6 @@ async function refreshPublications(kind){
  }
  // Formal publications managed by any capability holder.
  state.published=managed.slice(0,20);state.hasMore=managed.length>20;renderPublishedList(kind,candidates);
- return mine;
 }
 
 function publishedBounds(state){
@@ -495,14 +550,21 @@ for(const kind of Object.keys(publicationKinds)){
  const config=publicationKinds[kind];
  const section=node("section");section.id=config.section;section.hidden=true;
  const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,hasMore:false,published:[],
-  unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
+  mode:null,manageBox:node("div"),unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
   managedBox:node("div"),received:{filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,hasMore:false,published:[]}};
  state.unreadBox.classList.add("uiCardList");state.draftBox.classList.add("uiCardList");
- section.append(state.unreadBox,state.editorBox,
-  state.draftBox,state.managedBox);
+ state.nav=createSegmentedNav([
+  {key:"manage",title:uiText("发布管理")},{key:"received",title:uiText("收到的")}
+ ],{label:config.title(),onSelect:safe(async mode=>{
+  if(await selectPublicationMode(kind,mode))await refreshPublications(kind);
+ })});
+ state.nav.root.hidden=true;state.manageBox.hidden=true;
+ state.manageBox.append(state.editorBox,state.draftBox,state.managedBox);
+ section.append(state.nav.root,state.manageBox,state.unreadBox);
  $("preferences").before(section);
  $(config.tab).onclick=safe(async()=>{
   if(!currentUser()?.active||$(config.tab).hidden)return;
+  if(!await selectPublicationMode(kind,"manage"))return;
   view(config.section,false);
   await refreshPublications(kind);
  });
@@ -570,10 +632,11 @@ async function openPublication(kind,id,version){
  const config=publicationKinds[kind];
  if(!currentUser()?.active||$(config.tab).hidden)return;
  const owner=currentUser().id;
+ if(!await selectPublicationMode(kind,"received"))return;
  view(config.section,false);
  await refreshPublications(kind);
  const rows=check(await db.rpc("my_publication_detail",{kind,publication_id:id}));
- if(currentUser()?.id!==owner||!rows)return;
+ if(currentUser()?.id!==owner||$(config.section).hidden||publicationState[kind].mode!=="received"||!rows)return;
  const row=rows.find(r=>r.id===id);
  if(!row||row.read_at)return;
  const body=node("div");
@@ -590,5 +653,5 @@ async function openPublication(kind,id,version){
 function discardPublicationEdits(){
  for(const state of Object.values(publicationState))state.editor?.clearItems();
 }
-return {publicationKinds,publicationSummary,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle};
+return {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle};
 }

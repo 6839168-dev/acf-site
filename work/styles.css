@@ -145,15 +145,15 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 
 /* Employee administration: one edit-mode toggle beside the folded heading. */
 #employeeManagement { position:relative; }
-#employeeManagement > summary { padding-right:76px; }
-#employeeEditToggle:not([hidden]) { position:absolute; right:12px; top:12px; min-height:32px; padding:4px 12px; font-size:14px; }
+#employeeManagement:has(> #employeeEditToggle:not([hidden])) > summary { padding-right:min(42%,110px); }
+#employeeEditToggle:not([hidden]) { position:absolute; right:12px; top:6px; margin:0; min-height:32px; padding:4px 12px; font-size:14px; }
 /* Employee administration */
 #users article { padding:12px; margin:8px 0; }
 #users label { display:inline-flex; align-items:center; gap:5px; margin:0; font-size:14px; }
 #users input[type="checkbox"] { margin:0; width:16px; height:16px; }
 #users button { padding:7px 12px; margin:3px 6px 3px 0; }
 #users .account-name { font-weight:600; }
-#users .employeePermissionEditor[open] { padding:10px; }
+#users .employeePermissionEditor[open] { padding:0 10px 10px; }
 #users .permissionActions, #users .employeeAccountActions { margin-top:12px; }
 #users .employeeAccountActions { border-top:1px solid var(--ui-border); padding-top:12px; }
 #users .permissionActions button, #users .employeeAccountActions button { margin:0; min-width:0; min-height:40px; padding:7px 4px; font-size:14px; line-height:1.3; }

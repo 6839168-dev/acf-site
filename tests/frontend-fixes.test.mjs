@@ -422,7 +422,7 @@ assert.match(app,/db.rpc\("my_publication_detail",\{kind,publication_id:id\}\)/)
 
 assert.doesNotMatch(app,/db.rpc\("publication_history",\{publication_id:row.id\}\)/); // Detailed history remains in the database audit, not a duplicate card action.
 
-assert.match(app,/if\(state.editorOwner!==owner\)\{state.editor=null;state.editorFold=null;state.editMode=false;state.editorBox.replaceChildren\(\);state.editorOwner=owner;\}/);
+assert.match(app,/function preparePublicationState\(kind\)\{[\s\S]*?if\(state.editorOwner!==owner\)\{[\s\S]*?state\.editorBox\][\s\S]*?box\.replaceChildren\(\)[\s\S]*?state\.editor=null;state\.editorFold=null;state\.editMode=false;[\s\S]*?state\.editorOwner=owner;state\.mode=null;/);
 assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
 
 assert.match(app,/const actionCurrent=\(\)=>pendingRenderedSeq===seq&&me\?\.id===owner/);

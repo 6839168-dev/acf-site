@@ -138,8 +138,85 @@ async function verifyDateLayout(){
     return results;
   }finally{host.remove();window.scrollTo(0,0);}
 }
+async function verifyPublicationPanels(){
+  const {createPublications}=await import("/work/publications.js");
+  const {createFoldCard,bindAction}=await import("/work/ui.js");
+  const host=document.createElement("main");host.style.width="320px";document.body.append(host);
+  const elements={};
+  for(const id of ["arrangementsTab","noticesTab","preferences"]){
+    const el=document.createElement(id==="preferences"?"section":"button");el.id=id;host.append(el);elements[id]=el;
+  }
+  let user={id:"publisher",active:true,display_name:"QA"},permissions=["can_publish_arrangements"],allowDiscard=false,dialogCount=0;
+  const calls=[];
+  const tick=()=>new Promise(r=>setTimeout(r,20));
+  const $=id=>elements[id]||host.querySelector("#"+id);
+  const ui=createPublications({
+    db:{rpc:async(name,args)=>{calls.push({name,args});return name==="my_publication_detail"?[{id:"old",title:"old",items:[{content:"body"}],version:1}]:[];}},
+    $,safe:fn=>fn,action:bindAction(fn=>fn),check:r=>r,msg:()=>{},today:()=>"2026-12-30",factoryTimeZone:()=>"UTC",
+    teamPermission:p=>permissions.includes(p),view:id=>{for(const kind of ["arrangements","notices"])$(kind).hidden=kind!==id;},
+    planRangeLabel:(a,b)=>a+"-"+b,planLabels:["Start","End"],copyCard:()=>{},askConfirm:async()=>true,
+    askDiscard:async()=>allowDiscard,translateError:e=>e,shareFile:()=>{},showAcknowledgmentDialog:()=>dialogCount++,currentUser:()=>user,pending:async()=>{}
+  });
+  const get=kind=>{const [nav,manage,received]=$(kind).children;return {nav,manage,received,buttons:[...nav.children]};};
+  const assert=(condition,message)=>{if(!condition)throw Error(message);};
+  try{
+    await elements.arrangementsTab.onclick();
+    let panel=get("arrangements");
+    assert(!panel.nav.hidden&&!panel.manage.hidden&&panel.received.hidden,"Publisher defaults to publishing only");
+    assert(calls.map(c=>c.name).join(",")==="my_publication_drafts,managed_publications_page,publication_recipient_candidates","Publishing must not fetch inbox");
+    ui.updatePublicationUnreadCounts([{kind:"arrangement"},{kind:"arrangement"},{kind:"notice"}],user.id);
+    assert(panel.buttons[1].querySelector(".uiActionCount")?.textContent.includes("2"),"Unread count must be red and category-specific");
+    const title=panel.manage.querySelector(".publicationEditor input");
+    const fold=title.closest("details");fold.open=true;title.value="Draft not saved";
+    calls.length=0;panel.buttons[1].click();await tick();
+    assert(panel.received.hidden&&title.value==="Draft not saved"&&!calls.length,"Cancel keeps unsaved editor and mode");
+    allowDiscard=true;panel.buttons[1].click();await tick();
+    assert(panel.manage.hidden&&!panel.received.hidden&&title.value===""&&!fold.open,"Discard switches to inbox");
+    assert(calls.map(c=>c.name).join(",")==="my_publications_page","Inbox must only load received history");
+    panel.received.querySelector(".uiSegmented--date").children[1].click();await tick();
+    panel.received.querySelector(".dateQuery select").value="2027";
+    panel.received.querySelector(".dateQuery select").dispatchEvent(new Event("change"));await tick();
+    panel.buttons[0].click();await tick();
+    assert(!panel.manage.hidden&&panel.received.hidden,"Return to management");
+    panel.buttons[1].click();await tick();
+    assert(panel.received.querySelector(".dateQuery select").value==="2027","Separate inbox date range retained");
+    await elements.arrangementsTab.onclick();
+    assert(!panel.manage.hidden,"Main tab reopens publishing");
+    await ui.openPublication("arrangement","old",1);
+    assert(!panel.received.hidden&&dialogCount===1,"Reminder opens inbox and exact old publication");
+    await elements.noticesTab.onclick();
+    let notice=get("notices");
+    assert(notice.nav.hidden&&notice.manage.hidden&&!notice.received.hidden,"No notice publishing permission: inbox only");
+    user={id:"employee",active:true,display_name:"QA"};permissions=[];
+    calls.length=0;await elements.arrangementsTab.onclick();
+    assert(panel.nav.hidden&&panel.manage.hidden&&!panel.received.hidden&&!panel.manage.querySelector(".publicationEditor"),"Account switch clears previous editor");
+    assert(calls.map(c=>c.name).join(",")==="my_publications_page","Employee never fetches management");
+    permissions=["can_manage_reports"];await elements.arrangementsTab.onclick();
+    assert(!panel.nav.hidden&&!panel.manage.hidden&&!panel.manage.querySelector(".publicationEditor"),"Delete-only permission retains management without writer");
+    const outer=createFoldCard("Employee management"),nested=createFoldCard("Read status");outer.append(nested);
+    host.append(outer);
+    const testHeight=card=>{
+      const summary=card.querySelector("summary"),h=card.getBoundingClientRect().height;
+      const range=document.createRange();range.selectNodeContents(summary);
+      const lines=range.getClientRects().length;
+      assert(summary.getBoundingClientRect().height>=44,"Fold touch target too small");
+      assert(h>=44&&h<=(lines>1?80:48),"Collapsed fold height "+h+" lines "+lines);
+      assert(summary.scrollWidth<=summary.clientWidth+1,"Fold text overflows");
+    };
+    for(const width of [320,375,430,760]){
+      host.style.width=width+"px";
+      for(const label of ["写工作安排","Write work arrangement","Escribir asignación de trabajo"]){
+        outer.querySelector("summary").textContent=label;outer.open=false;testHeight(outer);
+        outer.open=true;testHeight(nested);
+        assert(outer.getBoundingClientRect().height>nested.getBoundingClientRect().height,"Expanded content must grow naturally");
+      }
+    }
+    outer.remove();
+    return "publication permissions, lazy loading, separate filters, unsaved guard, reminder and compact folds passed";
+  }finally{host.remove();}
+}
 let result;
-try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout()};}
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout(),publications:await verifyPublicationPanels()};}
 catch(error){result={ok:false,error:String(error.stack||error)};}
 await fetch("/result",{method:"POST",body:JSON.stringify(result)});
 `;
