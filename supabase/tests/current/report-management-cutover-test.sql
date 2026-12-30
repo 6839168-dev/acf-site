@@ -96,6 +96,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id)::text,true);
  prior=public.report_generation();
  ticket=public.preview_report_reset();
+ if not (ticket->'counts' ? 'plan_versions') or not (ticket->'counts' ? 'publications') then raise exception 'business reset preview incomplete';end if;
  begin perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');raise exception 'reset without reauthentication accepted';
  exception when raise_exception then if sqlerrm<>'请重新验证管理员身份' then raise;end if;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',gen_random_uuid(),'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
@@ -114,7 +115,7 @@ begin
  or exists(select from acf_private.plan_review_dismissals)
  then raise exception 'non-report business data survived reset';end if;
  if not exists(select from public.report_management_logs where operation='reset_system') or not exists(select from public.report_management_logs where user_id=f.employee and operation='delete_item') then raise exception 'missing audit';end if;
- if (select count(*) from public.profiles)<>employee_count  then raise exception 'reset damaged configuration';end if;
+ if (select count(*) from public.profiles)<>employee_count or (select count(*) from auth.users)<>employee_count or not exists(select from public.system_settings) or not exists(select from acf_private.system_owner) then raise exception 'reset damaged accounts or configuration';end if;
  perform public.set_operation_grant(f.leader,'can_read_logs',true);
  perform set_config('request.jwt.claim.sub',f.leader::text,true);
  if exists(select from public.report_management_logs where user_id is null) then raise exception 'system audit leaked to delegated leader';end if;
