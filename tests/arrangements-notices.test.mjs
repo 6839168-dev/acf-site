@@ -129,7 +129,7 @@ assert.ok(workflow.includes("publication-recycle-pagination-test.sql"));
 {
  const savedDocument=globalThis.document,savedOption=globalThis.Option;
  class FakeElement {
-  constructor(tag){this.tagName=tag;this.children=[];this.hidden=false;this.value="";this.classList={add:()=>{}};}
+  constructor(tag){this.tagName=tag;this.children=[];this.hidden=false;this.value="";this.dataset={};this.classList={add:()=>{}};}
   append(...items){this.children.push(...items);}
   setAttribute(name,value){this[name]=value;}
   add(option){this.children.push(option);if(this.children.length===1)this.value=option.value;}
