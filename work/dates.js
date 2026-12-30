@@ -56,7 +56,7 @@ export function planRangesOverlap(a,b) {
 
 // Final work-plan model: a single inclusive civil-date range.
 export function workPlanRange(start,end) {
-  return planRange(start,end);
+  return businessDateRange(start,end);
 }
 export function defaultWorkPlanRange(today) {
   const tomorrow=addDays(today,1);
