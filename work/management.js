@@ -1,7 +1,7 @@
 import {createRecycleExclusive,createOffsetPageLoader,recycleDeletionText} from "./recycle.js";
 import { node, bindAction, createInput, createPasswordField, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
 import { uiText, errorText } from "./i18n.js";
-import { monthRange, usDate, usDateTime } from "./dates.js";
+import { businessMonthRange, businessDateRange, BUSINESS_START_DATE, BUSINESS_START_MONTH, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
   db,
   profile,
@@ -239,15 +239,19 @@ export function createReportManagement({
             results.textContent = uiText("请选择月份");
             return;
           }
-          bounds = monthRange(value);
+          try { bounds = businessMonthRange(value); }
+          catch { results.textContent = uiText("请选择有效日期范围"); return; }
         } else if (["day", "range"].includes(mode.value)) {
           const last = mode.value === "day" ? start.value : end.value;
           if (!start.value || !last || start.value > last) {
             results.textContent = uiText("请选择有效日期范围");
             return;
           }
-          bounds = {start: start.value, end: last};
+          try { bounds = businessDateRange(start.value,last); }
+          catch { results.textContent = uiText("请选择有效日期范围"); return; }
         }
+        // "All dates" also respects the permanent system business epoch.
+        if(mode.value==="all")bounds={start:BUSINESS_START_DATE,end:today()};
         const makeQuery = () => cfg.listQuery(employeeValue, bounds);
         const rows = await fetchPage(makeQuery, 0);
         if (request !== sequence || !body.isConnected) return;
