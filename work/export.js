@@ -1,6 +1,6 @@
 import { usDate } from "./dates.js";
 import {shiftLabel} from "./shifts.js";
-import {areaLabel} from "./area-labels.js";
+import {catalogLabel} from "./area-labels.js";
 import {compareEmployees} from "./app-helpers.js";
 export {compareEmployees};
 import {uiText,language} from "./i18n.js";
@@ -431,7 +431,8 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   const dailyTitle = titles?.daily?.filter(Boolean).join("\n") ||
     "机电工工作日报表\nMechatronics Technician Daily Work Report\nReporte diario de mantenimiento";
   const localText=value=>uiText(value,undefined,locale);
-  const localArea=value=>areaLabel(value,locale,titles?.areaTranslations);
+  const localArea=value=>catalogLabel(value,locale,titles?.areaTranslations);
+  const localLine=value=>catalogLabel(value,locale,titles?.lineTranslations);
   const mode = from === to ? "day" : "range",
     period = from === to ? from : from + "_" + to;
   const rs = records.slice().sort((a, b) => a.date.localeCompare(b.date) || (Date.parse(a.effective_submitted_at)-Date.parse(b.effective_submitted_at)) || String(a.user_id??"").localeCompare(String(b.user_id??"")));
@@ -524,7 +525,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
             r.person,
             shiftLabel(r.shift,locale),
             localArea(r.area),
-            r.line,
+            localLine(r.line),
             r.job,
             r.continuation ? "" : hours(r),
             localText(r.status),
@@ -649,7 +650,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
                 r.person,
                 shiftLabel(r.shift,locale),
                 localArea(r.area),
-                r.line,
+                localLine(r.line),
                 r.job,
                 r.continuation ? "" : hours(r),
                 localText(r.status),
