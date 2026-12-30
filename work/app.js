@@ -1910,9 +1910,7 @@ async function loadAdminContent() {
   $("catalogPanel").closest("details").hidden=!teamPermission("can_edit_catalog");
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
-  $("catalogCleanup").closest("details").hidden=!teamPermission("can_clean_test_data");
-  $("catalogCleanup").hidden=!teamPermission("can_clean_test_data");
-  $("cleanupForm").hidden=true;
+  $("manageReset").closest("details").hidden=!systemOwner;
 }
 async function loadEmployeeManagementContent(){
   const owner=me.id;
@@ -3486,7 +3484,7 @@ const management = createReportManagement({
     try {
       if(!settingsCurrent(owner,()=>systemOwner)||verified.user?.id!==owner)throw Error(uiText("登录账号已变化"));
       check(
-        await verifier.rpc("reset_report_system", {
+        await verifier.rpc("reset_business_data", {
           challenge_id: challenge,
           confirmation,
         }),
@@ -3498,31 +3496,6 @@ const management = createReportManagement({
   recycleContainer,
   onChanged: async () => { if(team && teamPermission("can_view_team_reports")) await load(); await pending(); await refreshRecycleCounts(); },
   onReset: () => location.reload(),
-});
-$("catalogCleanup").onclick=safe(async()=>{
-  const select=$("cleanupEmployee");
-  select.replaceChildren();
-  for(let start=0;;start+=500){
-    const page=check(await db.rpc("cleanup_employees").order("employee_id").range(start,start+499));
-    for(const person of page) select.add(new Option(person.display_name,person.employee_id));
-    if(page.length<500) break;
-  }
-  $("cleanupForm").hidden=false;
-});
-$("cleanupForm").onsubmit=settingsSubmit(async(e,owner)=>{
-  const current=()=>settingsCurrent(owner,()=>teamPermission("can_clean_test_data"))&&!$("admin").hidden;
-  if(!current())return;
-  const select=$("cleanupEmployee");
-  const args={employee:select.value,day:$("cleanupDay").value,field:$("cleanupKind").value,label:$("cleanupValue").value.trim()};
-  const p=check(await db.rpc("preview_catalog_cleanup",args));
-  if(!(p.drafts+p.versions+p.requests+p.recycled)){msg(uiText("该范围没有匹配记录"));return;}
-  const impact=select.selectedOptions[0].text+" · "+fmtDate(args.day)+" · "+args.label+uiText("\n草稿 ")+p.drafts+uiText(" 条，有效报表 ")+p.live_items+uiText(" 项，历史及当前版本 ")+p.versions+uiText(" 份，申请 ")+p.requests+uiText(" 份，回收记录 ")+p.recycled+uiText(" 条。")+
-    (p.empty_report?uiText(" 清理后当天有效报表为空。"):"")+uiText(" 匹配的项目将永久移除，将取消 ")+p.pending_cancellations+uiText(" 份待审批申请。旧项目无编号且字段不匹配时保留。账号、其他人员和其他日期保留。");
-  if(!await askConfirm(impact,{cancelLabel:uiText("取消清理"),confirmLabel:uiText("继续清理"),variant:"danger"})) return;
-  const confirmation=await askInput(uiText("输入「确认清理」执行本次清理"),"",{cancelLabel:uiText("取消清理"),confirmLabel:uiText("执行清理"),variant:"danger"});
-  if(confirmation!==uiText("确认清理")||!current()) return;
-  check(await db.rpc("execute_catalog_cleanup",{...args,fingerprint:p.fingerprint,confirmation:"确认清理"}));
-  location.reload();
 });
 $("manageReset").onclick = safe(() => management.reset());
 let visibleRefreshPromise=null;

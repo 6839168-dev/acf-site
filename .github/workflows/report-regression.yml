@@ -157,6 +157,16 @@ jobs:
             fi
           done
 
+      - name: Verify irreversible business-only reset and preserved identities
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/business-reset-final-test.sql
+
+      - name: Diagnose isolated database reset failure
+        if: failure()
+        run: |
+          docker ps -a --filter name=supabase_db_ --format '{{.Names}}' | while IFS= read -r container; do
+            docker logs --tail 160 "$container" 2>&1 || true
+          done
+
       - name: Verify persistent administrator employee order and access
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/employee-order-test.sql
 
