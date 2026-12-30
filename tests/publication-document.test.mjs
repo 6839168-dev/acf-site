@@ -45,7 +45,7 @@ for(const doc of docs){
  assert.ok(rowMatches.some(x=>x.includes(doc.body.split("\n")[0])&&x.includes('s="15"')),"body must use readable 11pt style");
  assert.ok(rowMatches.some(x=>x.includes("发布人 /")&&x.includes('s="14"')),"publisher must be a small right-aligned line");
  assert.ok(rowMatches.some(x=>x.includes("测试领导甲")&&x.includes('s="14"')),"publisher name must be printed separately, not clipped");
- assert.match(parts.get("xl/styles.xml"),/<cellXfs count="16">/);
+ assert.match(parts.get("xl/styles.xml"),/<cellXfs count="17">/);
  assert.match(sheet,new RegExp(doc.title));
  assert.match(sheet,/测试员工甲/);
  assert.match(sheet,/测试领导甲/);
