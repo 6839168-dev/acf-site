@@ -52,16 +52,24 @@ assert.throws(()=>businessMonthRange("2025-12"),RangeError);
 assert.equal(usMonth("2026-12"),"Dec 2026");
 console.log("ACF 2026 business epoch and US month labels passed");
 
- // Visual-date regression: shared form inputs and report controls must retain
- // the US display contract rather than silently drifting between modules.
- const [styles,html,ui]=await Promise.all([
-  readFile(new URL("../work/styles.css",import.meta.url),"utf8"),
-  readFile(new URL("../cloud-work.html",import.meta.url),"utf8"),
-  readFile(new URL("../work/ui.js",import.meta.url),"utf8")
- ]);
- assert.match(styles,/height:44px; min-height:44px; padding:0 12px;/);
- assert.match(styles,/font-size:16px; font-weight:400; line-height:normal; font-variant-numeric:tabular-nums;/);
- assert.match(html,/id="date" type="date" min="2026-01-01"/);
- assert.match(html,/id="monthPick" type="month" min="2026-01"/);
- assert.match(ui,/value>=BUSINESS_START_YEAR;value--/);
- console.log("US date input geometry, launch-date bounds and dynamic year controls passed");
+// Native browser date controls: no hidden month overlay, locale hints or
+// WebKit-internal typography overrides that can blank the date on iOS.
+const [styles,uiStyles,html,ui,app]=await Promise.all([
+ readFile(new URL("../work/styles.css",import.meta.url),"utf8"),
+ readFile(new URL("../work/ui.css",import.meta.url),"utf8"),
+ readFile(new URL("../cloud-work.html",import.meta.url),"utf8"),
+ readFile(new URL("../work/ui.js",import.meta.url),"utf8"),
+ readFile(new URL("../work/app.js",import.meta.url),"utf8")
+]);
+assert.match(html,/id="monthPick" type="month" min="2026-01"/);
+assert.match(html,/id="date" type="date" min="2026-01-01"/);
+assert.doesNotMatch(html,/id="monthField"|id="monthDisplay"|lang="en-US"/);
+assert.doesNotMatch(uiStyles,/#monthField|opacity:0; cursor:pointer/);
+assert.doesNotMatch(styles,/::-webkit-date-and-time-value|appearance:none|color-scheme:light/);
+assert.ok(styles.includes('.recordFilters > input {'));
+assert.ok(uiStyles.includes('.dateQueryRange > label > input[type="date"]'));
+assert.ok(uiStyles.includes('@media (max-width:600px) { .dateQueryRange { grid-template-columns:minmax(0,1fr); } }'));
+assert.match(ui,/value>=BUSINESS_START_YEAR;value--/);
+assert.match(ui,/defaultDate=""/);
+assert.ok(app.includes('defaultDate:today()'));
+console.log("Native browser date selection, safe mobile layout and business start date passed");
