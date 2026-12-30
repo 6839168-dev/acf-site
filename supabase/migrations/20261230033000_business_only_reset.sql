@@ -27,9 +27,9 @@ returns jsonb language sql stable security definer set search_path='' as $$
    +(select count(*) from acf_private.full_restore_history)
  );
 $$;
-revoke all on function acf_private.business_reset_counts() from public,anon,authenticated;
+revoke all on function acf_private.business_reset_counts() from public,anon,authenticated,service_role;
 
-create or replace function acf_private.preview_report_reset()
+create function acf_private.preview_business_reset()
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare ticket acf_private.reset_challenges;
 begin
@@ -41,10 +41,10 @@ begin
  set session_id=excluded.session_id,issued_at=excluded.issued_at,
  challenge=excluded.challenge,counts=excluded.counts,generation=excluded.generation
  returning * into ticket;
- return jsonb_build_object('challenge',ticket.challenge,'counts',ticket.counts);
+ return jsonb_build_object('scope','business_v1','challenge',ticket.challenge,'counts',ticket.counts);
 end $$;
 
-create or replace function acf_private.reset_report_system(challenge_id uuid,confirmation text)
+create function acf_private.reset_business_data(challenge_id uuid,confirmation text)
 returns void language plpgsql security definer set search_path='' as $$
 declare ticket acf_private.reset_challenges;
  generation_before uuid;batch uuid:=gen_random_uuid();report public.report_versions;
@@ -100,6 +100,30 @@ begin
  update acf_private.report_system_state
  set generation=gen_random_uuid() where generation=generation_before;
 end $$;
+-- The old report-only UI can be cached or open during deployment.
+-- Never route an old confirmation to the new, broader business reset.
+revoke all on function public.preview_report_reset(),public.reset_report_system(uuid,text)
+ from public,anon,authenticated,service_role;
+revoke all on function acf_private.preview_report_reset(),acf_private.reset_report_system(uuid,text)
+ from public,anon,authenticated,service_role;
+revoke all on function acf_private.preview_business_reset(),acf_private.reset_business_data(uuid,text)
+ from public,anon,authenticated,service_role;
+create function public.preview_business_reset() returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+ if not public.is_system_owner() then raise exception '仅总管理员可重置'; end if;
+ return acf_private.preview_business_reset();
+end $$;
+create function public.reset_business_data(challenge_id uuid,confirmation text) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ if not public.is_system_owner() then raise exception '需要管理员确认重置'; end if;
+ perform acf_private.reset_business_data(challenge_id,confirmation);
+end $$;
+revoke all on function public.preview_business_reset(),public.reset_business_data(uuid,text)
+ from public,anon,authenticated,service_role;
+grant execute on function public.preview_business_reset(),public.reset_business_data(uuid,text) to authenticated;
+
 -- Do not change owner identity, Auth, profiles, grants, catalog/settings,
 -- account/management audit or user preferences.
 -- Old test-only cleanup RPCs remain inaccessible after this release.
