@@ -78,7 +78,7 @@ assert.match(ui,/title\.value=initial\.title/);
 assert.match(ui,/publicationBody\(initial\.items\)/);
 assert.match(ui,/items:\[\{content\}\]/);
 assert.match(ui,/publicationXlsx\(/);
-assert.match(ui,/import \{publicationXlsx\} from "\.\/export\.js"/);
+assert.match(ui,/import \{publicationXlsx,publicationBatchXlsx\} from "\.\/export\.js"/);
 assert.match(ui,/onShare:\(\)=>shareFile\(publicationFile\(/);
 assert.doesNotMatch(ui,/await publicationFile\(/);
 assert.doesNotMatch(ui,/\\.txt"/);
