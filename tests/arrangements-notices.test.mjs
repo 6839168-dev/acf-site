@@ -122,3 +122,48 @@ assert.match(recyclePagination,/actual is distinct from expected/);
 assert.match(recyclePagination,/order by p\.revoked_at desc,p\.id limit 51/);
 assert.match(recyclePagination,/public\.purge_publications\(kind,ids,tokens\)/);
 assert.ok(workflow.includes("publication-recycle-pagination-test.sql"));
+
+
+// Exercise the real shared date-query component instead of merely checking
+// that its source contains a year branch (which missed the malformed regex).
+{
+ const savedDocument=globalThis.document,savedOption=globalThis.Option;
+ class FakeElement {
+  constructor(tag){this.tagName=tag;this.children=[];this.hidden=false;this.value="";this.dataset={};this.classList={add:()=>{}};}
+  append(...items){this.children.push(...items);}
+  setAttribute(name,value){this[name]=value;}
+  add(option){this.children.push(option);if(this.children.length===1)this.value=option.value;}
+ }
+ globalThis.document={createElement:tag=>new FakeElement(tag)};
+ globalThis.Option=class {constructor(text,value){this.text=text;this.value=value;}};
+ try{
+  const {createDateQuery}=await import("../work/ui.js");
+  const monthRange=value=>({start:value+"-01",end:value+"-31"});
+  const validateRange=(start,end)=>{
+   if(!start||!end||start>end)throw Error("Invalid range");
+   return {start,end};
+  };
+  const labels={month:"按月查看",day:"指定日期",year:"按年查看",range:"日期范围",
+   start:"开始日期",end:"结束日期",invalid:"请选择有效日期范围"};
+  const publicationQuery=createDateQuery({labels,monthRange,validateRange,
+   secondaryMode:"year",yearMax:2029,onChange(){}});
+  assert.equal(publicationQuery.year.tagName,"select","iPhone year picker must be a native select");
+  assert.equal(publicationQuery.year.children[0].value,"2029");
+  assert.equal(publicationQuery.year.children.at(-1).value,"2000");
+  for(const y of ["2025","2026","2027"]){
+   publicationQuery.year.value=y;publicationQuery.select("year");
+   assert.deepEqual(publicationQuery.read(),{start:y+"-01-01",end:y+"-12-31"});
+  }
+  publicationQuery.year.value="bad";
+  assert.equal(publicationQuery.read(),null,"bad years must be rejected");
+  publicationQuery.select("month");publicationQuery.month.value="2026-12";
+  assert.deepEqual(publicationQuery.read(),{start:"2026-12-01",end:"2026-12-31"});
+  publicationQuery.select("range");publicationQuery.start.value="2026-12-01";
+  publicationQuery.end.value="2026-12-30";
+  assert.deepEqual(publicationQuery.read(),{start:"2026-12-01",end:"2026-12-30"});
+  const reportQuery=createDateQuery({labels,monthRange,validateRange,onChange(){}});
+  reportQuery.select("day");reportQuery.day.value="2026-12-30";
+  assert.deepEqual(reportQuery.read(),{start:"2026-12-30",end:"2026-12-30"},
+   "team report's specific-day mode must remain unchanged");
+ }finally{globalThis.document=savedDocument;globalThis.Option=savedOption;}
+}

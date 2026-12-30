@@ -343,7 +343,7 @@ function renderPublishedList(kind,candidates){
  const query=createDateQuery({
   labels:{month:uiText("按月查看"),year:uiText("按年查看"),range:uiText("日期范围"),
    start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围")},
-  secondaryMode:"year",
+  secondaryMode:"year",yearMax:Number(today().slice(0,4))+3,
   monthRange:value=>{const [y,m]=(value||"").split("-").map(Number);
    if(!y||m<1||m>12)throw Error("Invalid month");
    return {start:value+"-01",end:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};},
