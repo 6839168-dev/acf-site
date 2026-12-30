@@ -116,6 +116,7 @@ do $test$
 declare f reset_fixture;ticket jsonb; before_generation uuid; k text;
 begin
  select * into strict f from reset_fixture;
+ raise notice 'business reset: employee denial';
  perform set_config('request.jwt.claim.sub',f.employee_id::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.employee_id,'session_id',gen_random_uuid())::text,true);
  begin
@@ -126,18 +127,23 @@ begin
  end;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id,'role','authenticated')::text,true);
+ raise notice 'business reset: owner generation';
  before_generation=public.report_generation();
+ raise notice 'business reset: legacy preview denial';
  -- Old browser must not even preview the old report-only reset.
  begin
   perform public.preview_report_reset();
   raise exception 'legacy report-only preview was accepted';
  exception when insufficient_privilege then null;end;
+ raise notice 'business reset: new preview';
  ticket=public.preview_business_reset();
+ raise notice 'business reset: check counts';
  if ticket->>'scope' is distinct from 'business_v1' then raise exception 'missing business preview scope';end if;
  foreach k in array array['reports','items','drafts','requests','tasks','versions','recycled',
   'plan_drafts','plan_versions','plan_requests','plan_tasks','plan_recycled','publications','publication_drafts','publication_receipts','other_business'] loop
   if coalesce((ticket->'counts'->>k)::integer,0)<1 then raise exception 'reset preview omitted %',k;end if;
  end loop;
+ raise notice 'business reset: deny unverified session';
  begin
   perform public.reset_business_data((ticket->>'challenge')::uuid,'确认重置');
   raise exception 'reset accepted without fresh password reauthentication';
@@ -148,12 +154,15 @@ begin
    jsonb_build_object('sub',f.admin_id,'session_id',f.fresh_session,'role','authenticated',
      'amr',jsonb_build_array(jsonb_build_object('method','password',
        'timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
+ raise notice 'business reset: legacy reset denial';
  -- Even a fresh password and current challenge must not enable cached old RPC.
  begin
   perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
   raise exception 'legacy reset was accepted';
  exception when insufficient_privilege then null; end;
+ raise notice 'business reset: execute new reset';
  perform public.reset_business_data((ticket->>'challenge')::uuid,'确认重置');
+ raise notice 'business reset: check generation';
  if public.report_generation()=before_generation
  then raise exception 'business reset did not advance generation';end if;
 end $test$;
