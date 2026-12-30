@@ -331,6 +331,7 @@ function dateKey(value){
 }
 function renderPublishedList(kind,candidates){
  const state=publicationState[kind],box=state.managedBox;box.replaceChildren();
+ if(!teamPermission(publicationKinds[kind].capability)&&!teamPermission("can_manage_reports"))return;
  const head=node("div");head.className="publicationPublishedHeader";head.append(node("h3",uiText("已发布")));
  if(teamPermission(publicationKinds[kind].capability)||teamPermission("can_manage_reports")){
   const toggle=action(uiText(state.editMode?"完成":"修改"),()=>{state.editMode=!state.editMode;renderPublishedList(kind,candidates);});
