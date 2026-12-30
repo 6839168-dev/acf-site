@@ -87,6 +87,6 @@ export function usDateTime(value, timeZone) {
   return new Intl.DateTimeFormat("en-US", {
     ...(timeZone ? {timeZone} : {}),
     month: "2-digit", day: "2-digit", year: "numeric",
-    hour: "numeric", minute: "2-digit",
-  }).format(instant);
+    hour: "numeric", minute: "2-digit", hour12:true,
+  }).format(instant).replace(/, (?=\\d{1,2}:)/, " ");
 }
