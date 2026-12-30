@@ -264,6 +264,35 @@ export function syncEditModeButton(button,editing){
  button.classList.add("uiEditModeToggle");
  return button;
 }
+// A folded management section has one transient edit mode. Callers supply
+// authorization, busy/dirty guards and the controls to lock; no save is implicit.
+export function createDisclosureEditMode({section,button,safe,available=()=>true,busy=()=>false,beforeFinish=()=>true,onSync=()=>{}}){
+ let editing=false,transition=false;
+ const sync=()=>{
+   button.hidden=!section.open||!available();
+   syncEditModeButton(button,editing);
+   onSync(editing);
+ };
+ const reset=()=>{editing=false;sync();};
+ const finish=async()=>{
+   if(transition||busy())return false;
+   if(!editing)return true;
+   transition=true;
+   try{
+     if(!await beforeFinish())return false;
+     reset();
+     return true;
+   }finally{transition=false;}
+ };
+ button.onclick=safe(async()=>{
+   if(transition||busy()||!section.open||!available())return;
+   if(editing){await finish();return;}
+   editing=true;sync();
+ });
+ section.addEventListener("toggle",()=>{if(!section.open)reset();else sync();});
+ sync();
+ return {get editing(){return editing;},sync,reset,finish};
+}
 export function createBusinessSwitch({workLabel,planLabel,label,onSelect,pendingCounts=null}){
   const nav=createSegmentedNav([{key:"work",title:workLabel},{key:"plan",title:planLabel}],{label,onSelect});
   const counters=new Map();

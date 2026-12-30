@@ -143,10 +143,12 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
 #managementPanel input[type="checkbox"] { width:18px; height:18px; margin:0; vertical-align:middle; }
 .managementDetail { flex-basis:100%; min-width:0; }
 
-/* Employee administration: one edit-mode toggle beside the folded heading. */
-#employeeManagement { position:relative; }
-#employeeManagement:has(> #employeeEditToggle:not([hidden])) > summary { padding-right:min(42%,110px); }
-#employeeEditToggle:not([hidden]) { position:absolute; right:12px; top:6px; margin:0; min-height:32px; padding:4px 12px; font-size:14px; }
+/* Shared management disclosure edit toggle beside the heading. */
+.uiEditDisclosure { position:relative; }
+.uiEditDisclosure:has(> .uiEditModeToggle:not([hidden])) > summary { padding-right:min(55%,124px); }
+.uiEditDisclosure > .uiEditModeToggle:not([hidden]) { position:absolute; right:12px; top:6px; margin:0; min-height:32px; padding:4px 12px; font-size:14px; }
+/* Read-only system values stay legible (including iOS disabled inputs). */
+#systemManagement :is(input,select,textarea):disabled { color:var(--ui-text); -webkit-text-fill-color:var(--ui-text); opacity:1; background:var(--ui-field-bg); }
 /* Employee administration */
 #users article { padding:12px; margin:8px 0; }
 #users label { display:inline-flex; align-items:center; gap:5px; margin:0; font-size:14px; }

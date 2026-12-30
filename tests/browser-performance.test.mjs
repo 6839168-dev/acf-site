@@ -215,8 +215,53 @@ async function verifyPublicationPanels(){
     return "publication permissions, lazy loading, separate filters, unsaved guard, reminder and compact folds passed";
   }finally{host.remove();}
 }
+async function verifyAdminEditModes(){
+  const {createDisclosureEditMode,createFoldCard,bindAction}=await import("/work/ui.js");
+  const {renderCatalogPanel}=await import("/work/catalog.js");
+  const host=document.createElement("main");document.body.append(host);
+  const assert=(condition,message)=>{if(!condition)throw Error(message);};
+  const tick=()=>new Promise(r=>setTimeout(r,20));
+  const panel=document.createElement("div");
+  const section=createFoldCard("基础资料管理"),button=document.createElement("button");
+  section.classList.add("uiEditDisclosure");button.type="button";button.dataset.variant="secondary";
+  section.append(button,panel);host.append(section);
+  let rpcCalls=0;
+  const mode=createDisclosureEditMode({section,button,safe:fn=>fn,onSync:editing=>{
+    for(const control of panel.querySelectorAll("[data-edit-control]"))control.hidden=!editing;
+  }});
+  try{
+    const render=()=>renderCatalogPanel({panel,settings:{areas:["工序"],inactive_areas:["停用工序"],lines:["1"],inactive_lines:[],quick_words:["检查"],inactive_quick_words:[]},
+      db:{rpc:()=>{rpcCalls++;throw Error("Unexpected RPC");}},action:bindAction(fn=>fn),check:r=>r,msg:()=>{},askConfirm:async()=>false,
+      isCurrent:()=>true,isEditing:()=>mode.editing,isSaving:()=>false,setSaving:()=>{},onSaved:()=>{},reloadAdmin:()=>{}});
+    render();
+    assert(button.hidden,"Closed section has no edit switch");
+    section.open=true;await tick();
+    const controls=()=>[...panel.querySelectorAll("[data-edit-control]")];
+    assert(controls().length===7&&controls().every(c=>c.hidden),"All catalog groups default to view only");
+    for(const c of controls())for(const b of c.querySelectorAll("button"))b.click();
+    await tick();assert(rpcCalls===0,"Hidden edit actions cannot call RPC");
+    await button.onclick();
+    assert(controls().every(c=>!c.hidden),"All catalog groups enter edit mode together");
+    render();assert(controls().every(c=>!c.hidden),"Data render preserves the edit mode");
+    const summary=section.querySelector("summary");
+    for(const width of [320,375,430,760]){
+      host.style.width=width+"px";
+      for(const [label,finish] of [["基础资料管理","完成"],["Catalog management","Complete"],["Gestión de catálogos","Completado"]]){
+        summary.textContent=label;button.textContent=finish;
+        const range=document.createRange();range.selectNodeContents(summary);
+        const b=button.getBoundingClientRect();
+        assert([...range.getClientRects()].every(r=>r.right<=b.left+1||r.top>=b.bottom),"Edit switch overlaps title "+label+" "+width);
+        assert(b.right<=section.getBoundingClientRect().right,"Edit switch overflows section");
+      }
+    }
+    await button.onclick();assert(controls().every(c=>c.hidden),"Finish locks all catalog groups");
+    await button.onclick();section.open=false;await tick();
+    assert(!mode.editing&&button.hidden&&controls().every(c=>c.hidden),"Collapse resets view mode");
+    return "catalog read-only mode, shared edit switch, rendering, and narrow layouts passed";
+  }finally{host.remove();}
+}
 let result;
-try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout(),publications:await verifyPublicationPanels()};}
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout(),publications:await verifyPublicationPanels(),adminEditModes:await verifyAdminEditModes()};}
 catch(error){result={ok:false,error:String(error.stack||error)};}
 await fetch("/result",{method:"POST",body:JSON.stringify(result)});
 `;

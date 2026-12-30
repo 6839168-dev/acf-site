@@ -11,7 +11,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime, BUSINESS_START_DATE } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, wrapDateInput, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, wrapDateInput, createSegmentedNav, createBusinessSwitch, createDisclosureEditMode, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -649,7 +649,7 @@ $("prefForm").onsubmit = settingsSubmit(async (e,owner) => {
 $("systemForm").onsubmit = settingsSubmit(async (e,owner) => {
   e.preventDefault();
   try {
-    if(!settingsCurrent(owner,()=>teamPermission("can_set_deadline")))return;
+    if(!systemEditMode.editing||!settingsCurrent(owner,()=>teamPermission("can_set_deadline"))||$("admin").hidden)return;
     const saved = check(
       await db.rpc("set_factory_deadline",{days:Number($("deadline").value)||null}).single(),
     );
@@ -700,12 +700,12 @@ function systemConfigDirtyFields() {
 $("systemConfigForm").onsubmit=settingsSubmit(async(e,owner)=>{
   e.preventDefault();
   try {
-    if(!settingsCurrent(owner,()=>me.is_admin))return;
+    if(!systemEditMode.editing||!settingsCurrent(owner,()=>me.is_admin)||$("admin").hidden)return;
     const values=systemConfigValues();
     // Changing the factory time zone re-bases every civil-date rule.
     if(values.factory_timezone!==settings.factory_timezone
       && !await askConfirm(uiText("修改时区将改变全厂日期、提交期限、计划截止和催办日期的计算，确定继续吗？"),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("修改时区"),variant:"danger"}))return;
-    if(!settingsCurrent(owner,()=>me.is_admin)||$("admin").hidden)return;
+    if(!systemEditMode.editing||!settingsCurrent(owner,()=>me.is_admin)||$("admin").hidden)return;
     const saved=check(await db.rpc("save_system_configuration",{config:values}).single());
     if(!settingsCurrent(owner))return;
     const unchanged=JSON.stringify(systemConfigValues())===JSON.stringify(values);
@@ -871,8 +871,7 @@ document.addEventListener("click",async event=>{
       return;
     }
     for(const d of $("admin").querySelectorAll("details[data-employee-editor][open]")) d.open=false;
-    $("deadline").value=settings.submission_deadline_days ?? "";
-    syncSystemConfigForm();
+    restoreSystemSettingsFields();
     $("defaultShift").value=prefs.default_shift;
     $("showPersonalFunctions").checked=prefs.show_personal_functions===true;
     $("wordMode").value=prefs.quick_words===null?"default":"custom";
@@ -896,6 +895,9 @@ const mainNav=createSegmentedNav(
   {root:document.querySelector("nav"),className:"",level:"primary"});
 function isPersonalRecordAction(key){return key==="revision"||key==="applications";}
 function view(id, refresh = true) {
+  if(id!=="admin"&&!$("admin").hidden){
+    for(const mode of adminEditModes.values())mode.reset();
+  }
   const personalFlow=id==="records"&&!team&&isPersonalRecordAction(activeRecordAction);
   for (const k of ["entry", "records", "planEntry", "personalPlans", "teamPlans", "arrangements", "notices", "admin", "preferences"])
     $(k).hidden = k !== id || (k==="records"&&personalFlow);
@@ -1697,6 +1699,7 @@ function renderCatalog() {
   renderCatalogPanel({
     panel:$("catalogPanel"),settings,db,action,check,msg,askInput,askConfirm,
     isCurrent:()=>settingsCurrent(owner,()=>teamPermission("can_edit_catalog"))&&!$("admin").hidden,
+    isEditing:()=>catalogEditMode.editing,
     isSaving:()=>settingsSaving,
     setSaving:value=>{settingsSaving=value;},
     onSaved:saved=>{settings=saved;renderOptions();renderCatalog();},
@@ -1751,46 +1754,101 @@ function employeeBackupButton(id) {
 const {retireButton, employeeStatusButton, employeeCard, employeeDetails, employeeCardHeader, activeEmployeeActions} = createEmployeeActions({
   db,action,check,askInput,askConfirm,askDiscard,manage,translateError,msg,loadAdmin,refreshRecycleCounts
 });
-// The employee list defaults to read-only. Editors keep their existing
-// permissions and live form state; only their entry points are hidden.
-let employeeEditMode=false,employeeOrderSaving=false;
-const employeeEditToggle=$("employeeEditToggle");
-function syncEmployeeEditMode(){
-  employeeEditToggle.hidden=!employeeManagement.open;
-  syncEditModeButton(employeeEditToggle,employeeEditMode);
-  for(const row of $("employeeManagement").querySelectorAll(".employeeSortActions"))row.hidden=!employeeEditMode;
-  for(const details of $("employeeManagement").querySelectorAll('details[name="employee-management-editor"]'))
-    details.hidden=!employeeEditMode;
-}
-employeeEditToggle.onclick=safe(async()=>{
-  if(!employeeManagement.open||employeeOrderSaving)return;
-  if(employeeEditMode){
-    const opened=[...employeeManagement.querySelectorAll('details[name="employee-management-editor"][open]')];
-    if(opened.some(d=>d.isSaving?.()))return;
-    if(opened.some(d=>d.hasUnsavedChanges?.())&&!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？")))return;
+// All three management disclosures share the same transient edit switch.
+let employeeOrderSaving=false;
+const employeeManagement=$("employeeManagement");
+const catalogManagement=$("catalogManagement"), systemManagement=$("systemManagement");
+const adminSectionAvailable=section=>Boolean(me?.active&&!$("admin").hidden&&!section.hidden);
+const employeeEditors=()=>[...employeeManagement.querySelectorAll('details[name="employee-management-editor"][open]')];
+const employeeEditMode=createDisclosureEditMode({
+  section:employeeManagement,button:$("employeeEditToggle"),safe,
+  available:()=>adminSectionAvailable(employeeManagement),
+  busy:()=>employeeOrderSaving||employeeEditors().some(d=>d.isSaving?.()),
+  beforeFinish:async()=>{
+    const opened=employeeEditors();
+    if(opened.some(d=>d.hasUnsavedChanges?.())&&!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？")))return false;
     for(const editor of opened)editor.open=false;
+    return true;
+  },
+  onSync:editing=>{
+    for(const row of employeeManagement.querySelectorAll(".employeeSortActions"))row.hidden=!editing;
+    for(const details of employeeManagement.querySelectorAll('details[name="employee-management-editor"]')){
+      if(!editing)details.open=false;
+      details.hidden=!editing;
+    }
   }
-  employeeEditMode=!employeeEditMode;
-  syncEmployeeEditMode();
 });
-// Guard native disclosure changes before the browser closes an edited card.
+const catalogEditMode=createDisclosureEditMode({
+  section:catalogManagement,button:$("catalogEditToggle"),safe,
+  available:()=>adminSectionAvailable(catalogManagement)&&teamPermission("can_edit_catalog"),
+  busy:()=>settingsSaving,
+  onSync:editing=>{
+    for(const node of $("catalogPanel").querySelectorAll("[data-edit-control]"))node.hidden=!editing;
+  }
+});
+function restoreSystemSettingsFields(){
+  if(!settings)return;
+  $("deadline").value=settings.submission_deadline_days ?? "";
+  syncSystemConfigForm();
+  refreshUnsavedBadges();
+}
+const systemEditMode=createDisclosureEditMode({
+  section:systemManagement,button:$("systemEditToggle"),safe,
+  available:()=>adminSectionAvailable(systemManagement)&&(me.is_admin||teamPermission("can_set_deadline")),
+  busy:()=>settingsSaving,
+  beforeFinish:async()=>{
+    if(unsavedSettingsItems().some(({element})=>systemManagement.contains(element))){
+      if(!await askDiscard(uiText("有未保存的设置，确定放弃修改吗？")))return false;
+      restoreSystemSettingsFields();
+    }
+    return true;
+  },
+  onSync:editing=>{
+    for(const field of systemManagement.querySelectorAll("input,select,textarea,button[type=submit]")){
+      field.disabled=!editing;
+      if(field.type==="submit")field.hidden=!editing;
+    }
+  }
+});
+const adminEditModes=new Map([[employeeManagement,employeeEditMode],[catalogManagement,catalogEditMode],[systemManagement,systemEditMode]]);
+// Intercept native disclosure changes before an edited section is closed by
+// its own summary or another top-level accordion. Preserve the nested
+// employee-editor guard; system forms use the same existing discard dialog.
+let adminDisclosurePending=false;
 $("admin").addEventListener("click",async event=>{
   const summary=event.target.closest("summary");
   if(!summary || !summary.closest("#admin")) return;
   const target=summary.parentElement;
-  const current=[...$("admin").querySelectorAll("details[data-employee-editor][open]")].find(d=>d.hasUnsavedChanges?.());
+  if(adminDisclosurePending){event.preventDefault();return;}
+  const top=target.getAttribute("name")==="admin-settings";
+  const closing=top?[...adminEditModes].find(([section])=>section.open&&(section===target||!target.open)):null;
+  if(closing){
+    const [,mode]=closing;
+    if(settingsSaving||mode.editing){
+      event.preventDefault();
+      if(settingsSaving)return;
+      adminDisclosurePending=true;
+      try{if(await mode.finish())target.open=!target.open;}
+      catch(error){msg(translateError(error.message));}
+      finally{adminDisclosurePending=false;}
+      return;
+    }
+  }
+  const current=[...$("admin").querySelectorAll("details[data-employee-editor][open]")].find(d=>d.hasUnsavedChanges?.()||d.isSaving?.());
   if(!current) return;
   const closes=target===current || (target.contains(current) && target.open) ||
     (target.getAttribute("name")==="employee-management-editor" && target!==current) ||
-    (target.getAttribute("name")==="admin-settings" && !target.contains(current));
+    (top && !target.contains(current));
   if(!closes) return;
   event.preventDefault();
   if(current.isSaving?.()) return;
+  adminDisclosurePending=true;
   try {
     if(!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？"))) return;
     current.open=false;
     if(target!==current) target.open=!target.open;
   } catch(error) { msg(translateError(error.message)); }
+  finally{adminDisclosurePending=false;}
 });
 async function loadScopedEmployees() {
   const owner=me.id;
@@ -1813,7 +1871,7 @@ async function loadScopedEmployees() {
       return card;
     }
     const details=employeeDetails(card);
-    details.hidden=!employeeEditMode;
+    details.hidden=!employeeEditMode.editing;
     details.append(createActionRow(activeEmployeeActions(id,item.name,{
       account:item.account?.login_account,canStatus:Boolean(item.status),
       canName:item.account?.rename_name,canAccount:item.account?.rename_account,
@@ -1848,7 +1906,6 @@ async function allById(query,column) {
   }
 }
 let adminLoadPromise=null,employeeLoadPromise=null,employeeLoadOwner=null;
-const employeeManagement=$("employeeManagement");
 async function loadEmployeesOnDemand(force=false){
   const owner=me?.id;
   const canLoad=()=>Boolean(owner&&me?.id===owner&&me.active&&!$("admin").hidden&&!employeeManagement.hidden&&employeeManagement.open);
@@ -1872,8 +1929,6 @@ async function loadEmployeesOnDemand(force=false){
   finally{if(employeeLoadPromise===task){employeeLoadPromise=null;employeeLoadOwner=null;panel.removeAttribute("aria-busy");}}
 }
 employeeManagement.addEventListener("toggle",()=>{
-  if(!employeeManagement.open)employeeEditMode=false;
-  syncEmployeeEditMode();
   if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));
 });
 async function loadAdmin(forceEmployees=false){
@@ -1908,6 +1963,7 @@ async function loadAdminContent() {
   if(teamPermission("can_edit_catalog")) renderCatalog();
   $("createEmployeePanel").hidden=!teamPermission("can_create_employees");
   $("manageReset").closest("details").hidden=!systemOwner;
+  for(const [section,mode] of adminEditModes)section.hidden?mode.reset():mode.sync();
 }
 async function loadEmployeeManagementContent(){
   const owner=me.id;
@@ -1929,7 +1985,7 @@ async function loadEmployeeManagementContent(){
   const activeUsers=users.filter(u=>u.active);
   const activeIndex=new Map(activeUsers.map((employee,index)=>[employee.id,index]));
   async function moveEmployee(u,step){
-    if(!me?.is_admin||!employeeEditMode||employeeOrderSaving)return;
+    if(!me?.is_admin||!employeeEditMode.editing||employeeOrderSaving)return;
     const index=activeIndex.get(u.id),other=activeUsers[index+step];
     if(!other||!Number.isFinite(u.display_order)||!Number.isFinite(other.display_order))return;
     const openEditors=[...employeeManagement.querySelectorAll('details[data-employee-editor][open]')];
@@ -1958,7 +2014,7 @@ async function loadEmployeeManagementContent(){
           sortButton(action(uiText("下移"),()=>moveEmployee(u,1)),1,uiText("下移")+" "+u.display_name,i===activeUsers.length-1)
         );
         controls.classList.add("employeeSortActions");
-        controls.hidden=!employeeEditMode;
+        controls.hidden=!employeeEditMode.editing;
         const title=a.firstElementChild,heading=node("div");
         heading.className="employeeSortHeader";
         a.replaceChild(heading,title);heading.append(title,controls);
@@ -1970,7 +2026,7 @@ async function loadEmployeeManagementContent(){
         return a;
       }
       const details = employeeDetails(a);
-      details.hidden=!employeeEditMode;
+      details.hidden=!employeeEditMode.editing;
       mountEmployeePermissionEditor({details,u,summary,grants:grantsByUser.get(u.id),db,check,action,msg,refresh:()=>loadAdmin(true)});
       if (!u.is_admin && u.id !== me.id) {
         const accountActions = node("div");

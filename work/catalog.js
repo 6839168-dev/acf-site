@@ -7,7 +7,7 @@ import {uiText} from "./i18n.js";
 
 export function renderCatalogPanel({
   panel,settings,db,action,check,msg,askInput,askConfirm,
-  isCurrent,isSaving,setSaving,onSaved,reloadAdmin
+  isCurrent,isEditing,isSaving,setSaving,onSaved,reloadAdmin
 }) {
   const current=isCurrent;
   const opened = new Set([...panel.querySelectorAll("details[open]")].map(el=>el.dataset.catalog));
@@ -18,7 +18,7 @@ export function renderCatalogPanel({
     const list=node("div");
     group.dataset.catalog=key; group.open=opened.has(key);
     group.append(list);
-    const addRow=node("div"); addRow.className="catalogAdd";
+    const addRow=node("div"); addRow.className="catalogAdd"; addRow.dataset.editControl=""; addRow.hidden=!isEditing();
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
     const translationField={areas:"area_translations",lines:"line_translations",quick_words:"quick_word_translations"}[key];
@@ -47,7 +47,7 @@ export function renderCatalogPanel({
       return confirmed?{name:zh.value.trim(),en:en.value.trim(),es:es.value.trim()}:null;
     }
     async function save(){
-      if(!current()||!group.isConnected)return;
+      if(!current()||!isEditing()||!group.isConnected)return;
       const args={previous:settings[key],previous_inactive:settings[inactive],
         choices:active,inactive:disabled};
       const request=db.rpc("save_multilingual_catalog",{
@@ -59,7 +59,7 @@ export function renderCatalogPanel({
     }
     function controls(label,change,variant="secondary") {
       return action(label,async()=>{
-        if(isSaving()||!current()||!group.isConnected)return;
+        if(isSaving()||!current()||!isEditing()||!group.isConnected)return;
         setSaving(true);
         try {
           if(await change()!==false) await save();
@@ -71,7 +71,7 @@ export function renderCatalogPanel({
       if (!enabled && values.length) list.append(node("small",uiText("已停用")+" ("+values.length+")"));
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
-        const buttons=node("div"); buttons.className="uiActions uiActions--inline";
+        const buttons=node("div"); buttons.className="uiActions uiActions--inline"; buttons.dataset.editControl=""; buttons.hidden=!isEditing();
         row.append(node("span",value),buttons); buttons.append(controls(uiText("修改"),async()=>{
           const result=await editCatalogValue(value);
           if(!result)return false;
@@ -90,7 +90,7 @@ export function renderCatalogPanel({
           }),step,label,other<0 || other>=values.length));
         }
         if (!enabled) buttons.append(action(uiText("检查并删除"), async()=>{
-          if(isSaving()||!current()||!group.isConnected)return;
+          if(isSaving()||!current()||!isEditing()||!group.isConnected)return;
           setSaving(true);
           try{
           const args={kind:key,label:value};
@@ -101,7 +101,7 @@ export function renderCatalogPanel({
             return;
           }
           if (!await askConfirm(uiText("从基础资料移除“")+value+uiText("”？已有工作内容中的文字将保留。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("移除"),variant:"danger"})) return;
-          if(!current()||!group.isConnected)return;
+          if(!current()||!isEditing()||!group.isConnected)return;
           check(await db.rpc("remove_inactive_catalog_value",args));
           }finally{setSaving(false);}
           if(current())await reloadAdmin();
