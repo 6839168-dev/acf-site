@@ -417,12 +417,12 @@ assert.match(app,/const rows=await refreshPublications\(kind\);\s*if\(currentUse
  const save=app.slice(app.indexOf("if(canPublish&&!state.editor)"),app.indexOf("if(!canPublish){state.editor"));
  assert.match(save,/state.editor===editor&&editor.root.isConnected&&teamPermission/);
  assert.match(save,/if\(!current\(\)\)return;\s*const snapshot=editor.snapshot\(\)/);
- assert.match(save,/attempt=null;\s*if\(!current\(\)\)return;\s*if\(editor.snapshot\(\)===snapshot\)editor.clearItems\(\)/);
+ assert.match(save,/attempt=null;\s*if\(!current\(\)\)return;\s*if\(editor.snapshot\(\)===snapshot\)\{editor.clearItems\(\);if\(state.editorFold\)state.editorFold.open=false;\}/);
 }
 
 assert.doesNotMatch(app,/db.rpc\("publication_history",\{publication_id:row.id\}\)/); // Detailed history remains in the database audit, not a duplicate card action.
 
-assert.match(app,/if\(state.editorOwner!==owner\)\{state.editor=null;state.editorBox.replaceChildren\(\);state.editorOwner=owner;\}/);
+assert.match(app,/if\(state.editorOwner!==owner\)\{state.editor=null;state.editorFold=null;state.editMode=false;state.editorBox.replaceChildren\(\);state.editorOwner=owner;\}/);
 assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
 
 assert.match(app,/const actionCurrent=\(\)=>pendingRenderedSeq===seq&&me\?\.id===owner/);

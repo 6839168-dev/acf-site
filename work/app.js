@@ -214,7 +214,7 @@ function planRangeLabel(start,end){
  return fmtDate(start)+" – "+fmtDate(end)+" · "+uiText("共","count")+days+uiText("天");
 }
 
-const planDraftList=document.createElement("div");
+const planDraftList=document.createElement("div");planDraftList.className="uiCardList";
 planSection.append(planDraftList);
 
 const planDraftNotice=document.createElement("p");
@@ -283,7 +283,7 @@ async function editPlanRequestContent({title,items,originalItems=[],reviewNote="
 // Each placement owns its own filter and page state. Only the request panel
 // provides a modification callback; the reporting view stays read-only.
 function createPersonalPlanBrowser({actions=null,onModify=null,isCurrent=()=>true}={}){
- const root=node("div"),personalPlanList=node("div");
+ const root=node("div"),personalPlanList=node("div");personalPlanList.className="uiCardList";
  const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
  const query=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refresh())});
  const personalPlanMore=action(uiText("加载更多"),()=>refresh(true));personalPlanMore.hidden=true;
@@ -523,7 +523,7 @@ planSection.after(teamPlanSection);
 const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshTeamPlans())});
 const teamPlanEmployee=document.createElement("select");
 teamPlanEmployee.setAttribute("aria-label",uiText("选择员工"));
-const teamPlanList=document.createElement("div");
+const teamPlanList=document.createElement("div");teamPlanList.className="uiCardList";
 const teamPlanMore=action(uiText("加载更多"),()=>refreshTeamPlans(true));
 teamPlanMore.hidden=true;
 const teamPlanActions=createDownloadShareActions({downloadLabel:uiText("下载计划 Excel"),shareLabel:uiText("分享计划 Excel"),onDownload:()=>runPlanExport(true,false),onShare:()=>runPlanExport(true,true),safe});
