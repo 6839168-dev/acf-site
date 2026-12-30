@@ -39,7 +39,7 @@ assert.ok(ui.includes('"uiSegmented uiSegmented--date"'),"Date-mode switch must 
 assert.ok(uiCss.includes(".uiSegmented {"),"Segmented track style must exist");
 assert.ok(uiCss.includes('.uiSegmented > button[data-variant="navigation"][aria-pressed="true"]'),
  "Segmented selected pill style must exist");
-assert.ok(uiCss.includes(".uiNavPrimary { margin-bottom:12px; }"),"Primary nav needs clearance below");
+assert.ok(/\.uiNavPrimary \{[^}]*position:sticky;[^}]*margin-bottom:12px;/.test(uiCss),"Primary nav needs clearance below");
 
 // Exercise the real syncRecordActionBar/showRecordActions code with a stub
 // DOM so permission combinations and dropdown order are checked by behaviour.

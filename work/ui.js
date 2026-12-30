@@ -1,5 +1,5 @@
 import {uiText} from "./i18n.js";
-import {BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR} from "./dates.js";
+import {BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,usDate,usMonth} from "./dates.js";
 
 export function node(tag, text) {
   const element = document.createElement(tag);
@@ -9,11 +9,33 @@ export function node(tag, text) {
 export function bindAction(safe) {
   return (label, handler, variant = "secondary") => createAction(label, handler, safe, variant);
 }
+// Keep the real native input as the form control and click target. Only its
+// collapsed presentation is replaced; values, validity and picker stay native.
+export function wrapDateInput(field){
+  if(field.parentElement?.classList.contains("uiDateField"))return field.parentElement;
+  const root=node("span"),caption=node("span");
+  root.className="uiDateField";caption.className="uiDateCaption";
+  caption.setAttribute("aria-hidden","true");
+  const sync=()=>{caption.textContent=field.value?(field.type==="month"?usMonth(field.value):usDate(field.value)):field.type==="month"?"MM/YYYY":"MM/DD/YYYY";};
+  // A native value assignment does not dispatch input/change. Reflect every
+  // programmatic reset as well as user input, without changing event semantics.
+  const descriptor=typeof HTMLInputElement!=="undefined"&&Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value");
+  if(descriptor?.get&&descriptor?.set)Object.defineProperty(field,"value",{
+    configurable:true,get(){return descriptor.get.call(this);},
+    set(value){descriptor.set.call(this,value);sync();}
+  });
+  field.addEventListener?.("input",sync);field.addEventListener?.("change",sync);
+  field.addEventListener?.("click",()=>{try{field.showPicker?.();}catch{/* native click/focus remains available */}});
+  if(field.parentNode)field.replaceWith(root);
+  root.append(caption,field);sync();
+  return root;
+}
 // Form factories: visible label wraps the control; ariaOnly keeps aria-label only.
 export function createField(label, control, {span=false, className, controlFirst=false}={}) {
   const wrapper = node("label");
   if (className) wrapper.className = className;
   const text = span ? node("span", label) : label;
+  if(control.type==="date"||control.type==="month")control=wrapDateInput(control);
   if (controlFirst) wrapper.append(control, text); else wrapper.append(text, control);
   return wrapper;
 }
@@ -225,7 +247,7 @@ export function createSegmentedNav(items,{label,onSelect,root,className="managem
     buttons.set(key,button);
   }
   const select=key=>{selectedKey=key;for(const [value,button] of buttons)button.setAttribute("aria-pressed",String(value===key));};
-  return {root,select,buttons};
+  return {root,select,buttons,get selectedKey(){return selectedKey;}};
 }
 // Counts belong to pending work only; reviewed/history counts stay neutral.
 export function appendPendingCount(target,count){
@@ -400,7 +422,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
   const maxYear=Math.min(2100,Math.max(BUSINESS_START_YEAR,yearMax??new Date().getFullYear()+3));
   for(let value=maxYear;value>=BUSINESS_START_YEAR;value--)year.add(new Option(String(value),String(value)));
  }
- root.append(month,day,year);
+ root.append(wrapDateInput(month),wrapDateInput(day),year);
  const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
  const rangeRow=range.root,start=range.start,end=range.end;
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);

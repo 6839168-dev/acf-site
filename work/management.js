@@ -1,5 +1,5 @@
 import {createRecycleExclusive,createOffsetPageLoader,recycleDeletionText} from "./recycle.js";
-import { node, bindAction, createInput, createPasswordField, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
+import { node, bindAction, createInput, wrapDateInput, createPasswordField, createSelect, createReasonField, confirmDialog, createEmpty, createLoading, showLoading, clearLoading, createCheckboxList, createActionRow } from "./ui.js";
 import { uiText, errorText } from "./i18n.js";
 import { businessMonthRange, businessDateRange, BUSINESS_START_DATE, usDate, usDateTime } from "./dates.js";
 export function createReportManagement({
@@ -222,7 +222,7 @@ export function createReportManagement({
       const filters = node("div"),
         results = node("div");
       filters.className = "managementFilters";
-      filters.append(employee, mode, month, start, end);
+      filters.append(employee, mode, wrapDateInput(month), wrapDateInput(start), wrapDateInput(end));
       fill(body, filters, results);
       async function refresh() {
         const request = ++sequence;

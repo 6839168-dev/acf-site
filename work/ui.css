@@ -29,7 +29,7 @@ button[data-variant]:focus-visible { outline:2px solid var(--ui-blue); outline-o
    selected fill and sits clear of the row below; every second-level switch
    is a light segmented track (grey rail, white selected pill, blue text,
    soft shadow) so adjacent rows never merge into one blue block. */
-.uiNavPrimary { margin-bottom:12px; }
+.uiNavPrimary { position:sticky; top:env(safe-area-inset-top,0px); z-index:10; padding:6px 0; background:var(--ui-page-bg); margin-bottom:12px; }
 .uiSegmented { display:flex; gap:4px; flex-wrap:wrap; background:var(--ui-surface); padding:4px; border-radius:10px; margin:12px 0; }
 .uiSegmented > button[data-variant="navigation"] { flex:1 1 0; min-width:0; margin:0; padding:7px 8px; font-size:14px; background:transparent; color:var(--ui-muted); border-color:transparent; }
 .uiSegmented > button[data-variant="navigation"][aria-pressed="true"],
@@ -87,12 +87,23 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
 /* Shared date-query controls, including mobile date-range layout. */
 .dateQuery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .dateQuery > button { min-width:0; margin:0; padding:6px 3px; font-size:14px; }
-.dateQuery > input,.dateQuery > .dateQueryRange,.dateQuery > small { grid-column:1/-1; min-width:0; }
+.dateQuery > input,.dateQuery > .uiDateField,.dateQuery > .dateQueryRange,.dateQuery > small { grid-column:1/-1; min-width:0; }
 .dateQuery > select { grid-column:1/-1; width:100%; min-width:0; min-height:44px; height:44px; margin:0; font-size:16px; font-variant-numeric:tabular-nums; }
 .dateQueryRange { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; min-width:0; max-width:100%; }
 .dateQueryRange > label { display:block; min-width:0; max-width:100%; margin:0; }
-.dateQueryRange > label > input[type="date"] { display:block; grid-column:auto; width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
-@media (max-width:600px) { .dateQueryRange { grid-template-columns:minmax(0,1fr); } }
+/* The real native input covers the entire fixed-size visible date box. */
+.uiDateField { position:relative; display:grid; place-items:center; box-sizing:border-box; width:100%; min-width:0; max-width:100%; height:44px; margin:5px 0 12px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-field-bg); color:var(--ui-text); overflow:hidden; font-size:16px; font-weight:400; font-variant-numeric:tabular-nums; }
+.uiDateCaption { white-space:nowrap; pointer-events:none; text-align:center; }
+.uiDateField > input:is([type="date"],[type="month"]) { position:absolute; inset:0; width:100%; height:100%; min-width:0; max-width:100%; margin:0; padding:0; opacity:0; cursor:pointer; }
+.uiDateField:has(> input[hidden]) { display:none; }
+.uiDateField:has(> input:disabled) { opacity:.55; }
+.uiDateField:focus-within { outline:2px solid var(--ui-blue); outline-offset:1px; }
+.uiDateField:has(> input[aria-invalid="true"]) { border-color:var(--ui-red); }
+.dateQuery .uiDateField,.managementFilters .uiDateField { margin:0; }
+:is(#workForm,#planForm) .uiDateField { margin:0; }
+:is(#workForm,#planForm) .inline > .uiDateField { flex:1; width:0; }
+:is(#workForm,#planForm) .inline > .uiDateField > input { width:100%; height:100%; min-height:44px; margin:0; padding:0; }
+@media(max-width:350px){.uiDateCaption{font-size:14px;}}
 .dateQuery [hidden],.managementNav[hidden] { display:none!important; }
 .dateQuery > small:empty { display:none; }
 

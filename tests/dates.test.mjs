@@ -49,7 +49,7 @@ assert.throws(()=>requireBusinessDate("2025-12-31"),RangeError);
 assert.throws(()=>workPlanRange("2025-12-31","2026-01-02"),RangeError);
 assert.deepEqual(businessMonthRange("2026-01"),{start:"2026-01-01",end:"2026-01-31"});
 assert.throws(()=>businessMonthRange("2025-12"),RangeError);
-assert.equal(usMonth("2026-12"),"Dec 2026");
+assert.equal(usMonth("2026-12"),"12/2026");
 console.log("ACF 2026 business epoch and US month labels passed");
 
 // Native browser date controls: no hidden month overlay, locale hints or
@@ -64,11 +64,13 @@ const [styles,uiStyles,html,ui,app]=await Promise.all([
 assert.match(html,/id="monthPick" type="month" min="2026-01"/);
 assert.match(html,/id="date" type="date" min="2026-01-01"/);
 assert.doesNotMatch(html,/id="monthField"|id="monthDisplay"|lang="en-US"/);
-assert.doesNotMatch(uiStyles,/#monthField|opacity:0; cursor:pointer/);
+assert.doesNotMatch(uiStyles,/#monthField/);
 assert.doesNotMatch(styles,/::-webkit-date-and-time-value|appearance:none|color-scheme:light/);
 assert.ok(styles.includes('.recordFilters > input {'));
-assert.ok(uiStyles.includes('.dateQueryRange > label > input[type="date"]'));
-assert.ok(uiStyles.includes('@media (max-width:600px) { .dateQueryRange { grid-template-columns:minmax(0,1fr); } }'));
+assert.ok(uiStyles.includes('.uiDateField > input:is([type="date"],[type="month"])'));
+assert.match(uiStyles,/\.dateQueryRange \{ display:grid; grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+assert.doesNotMatch(uiStyles,/\.dateQueryRange \{ grid-template-columns:minmax\(0,1fr\)/);
+assert.match(ui,/wrapDateInput/);
 assert.match(ui,/value>=BUSINESS_START_YEAR;value--/);
 assert.match(ui,/defaultDate=""/);
 assert.ok(app.includes('defaultDate:today()'));

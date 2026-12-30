@@ -101,8 +101,45 @@ async function verifyPersonalNav(){
   localStorage.removeItem("acf.interfaceLanguage");
   return layouts;
 }
+async function verifyDateLayout(){
+  const {createDateQuery}=await import("/work/ui.js");
+  const {monthRange,workPlanRange}=await import("/work/dates.js");
+  for(const href of ["/work/styles.css","/work/ui.css"]){
+    const link=document.createElement("link");link.rel="stylesheet";link.href=href;
+    await new Promise((resolve,reject)=>{link.onload=resolve;link.onerror=reject;document.head.append(link);});
+  }
+  const host=document.createElement("div");host.style.boxSizing="border-box";
+  const top=document.createElement("div");top.style.height="250px";
+  const nav=document.createElement("nav");nav.className="uiNavPrimary";nav.append(document.createElement("button"));nav.firstChild.textContent="Navigation";
+  const section=document.createElement("section");
+  const q=createDateQuery({labels:{month:"Month",day:"Day",range:"Range",start:"Start",end:"End",invalid:"Invalid"},
+    monthRange,validateRange:workPlanRange,defaultDate:"2026-12-30",onChange(){}});
+  section.append(q.root);const tail=document.createElement("div");tail.style.height="1600px";
+  host.append(top,nav,section,tail);document.body.append(host);
+  const results=[];
+  try{
+    q.reset("2026-12-30");
+    if(q.month.parentElement.firstElementChild.textContent!=="12/2026")throw Error("Numeric month caption missing");
+    for(const locale of ["zh-CN","en-US","es"]){
+      document.documentElement.lang=locale;
+      for(const width of [320,375,390,430]){
+        host.style.width=width+"px";
+        q.select("range");q.start.value="2026-12-01";q.end.value="2026-12-30";
+        const a=q.start.parentElement.getBoundingClientRect(),b=q.end.parentElement.getBoundingClientRect(),r=section.getBoundingClientRect();
+        if(Math.abs(a.top-b.top)>1||a.right>b.left||a.left<r.left||b.right>r.right||a.height!==44||b.height!==44)throw Error("Date range geometry "+locale+" "+width);
+        if(q.start.parentElement.firstElementChild.textContent!=="12/01/2026"||q.end.parentElement.firstElementChild.textContent!=="12/30/2026")throw Error("Incorrect date captions "+locale);
+        if(q.start.parentElement.firstElementChild.scrollWidth>a.width||q.end.parentElement.firstElementChild.scrollWidth>b.width)throw Error("Date text overflow "+width);
+        if(q.start.getBoundingClientRect().width>a.width||q.end.getBoundingClientRect().width>b.width)throw Error("Native control overflow "+width);
+        results.push(locale+" "+width);
+      }
+    }
+    window.scrollTo(0,400);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    if(Math.abs(nav.getBoundingClientRect().top)>1)throw Error("Primary navigation is not sticky");
+    return results;
+  }finally{host.remove();window.scrollTo(0,0);}
+}
 let result;
-try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav()};}
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout()};}
 catch(error){result={ok:false,error:String(error.stack||error)};}
 await fetch("/result",{method:"POST",body:JSON.stringify(result)});
 `;

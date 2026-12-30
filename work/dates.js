@@ -19,8 +19,8 @@ export function businessMonthRange(value){
 }
 export function usMonth(value){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return String(value??"");
- const [y,m]=value.split("-").map(Number);
- return new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(y,m-1,1)));
+ const [y,m]=value.split("-");
+ return m+"/"+y;
 }
 
 // Calendar dates are ISO civil dates, not elapsed local hours.

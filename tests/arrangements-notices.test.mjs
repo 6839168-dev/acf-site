@@ -19,14 +19,13 @@ assert.ok(navOrder.every((pos, i) => pos >= 0 && (i === 0 || pos > navOrder[i-1]
 // Shared publishing module wired to the server RPCs.
 for (const rpc of ["publication_recipient_candidates","save_publication_draft","my_publication_drafts",
   "update_publication_draft","delete_publication_draft","publish_publication_draft","update_publication",
-  "revoke_publication","my_publications","my_unread_publications","read_publication",
-  "hide_publication"]) {
+  "revoke_publication","my_unread_publications","read_publication"]) {
   assert.ok(app.includes(`"${rpc}"`), `app.js must call ${rpc}`);
   assert.ok(sql.includes(`function public.${rpc}`), `SQL must define ${rpc}`);
 }
 const paginationSql=await readFile(new URL("../supabase/migrations/20261230140000_managed_publication_pagination.sql",import.meta.url),"utf8");
 assert.ok(paginationSql.includes("function public.managed_publications_page"),"paginated RPC exists");
-assert.ok(app.includes('db.rpc("managed_publications_page"'),"published listing uses paginated RPC");
+assert.ok(app.includes('"managed_publications_page"'),"published listing uses paginated RPC");
 assert.ok(sql.includes("function public.publication_history"),"server-side publication history must remain after removing the redundant UI button");
 assert.ok(!app.includes('db.rpc("publication_history"'),"redundant publication card action must stay removed");
 assert.ok(app.includes('can_publish_arrangements') && app.includes('can_publish_notices'),
@@ -38,7 +37,7 @@ assert.ok(app.includes('uiText("全选")') && app.includes('uiText("取消全选
   "recipient picker needs select-all and clear-all");
 assert.ok(app.includes("请注意：本工作安排已更新，请以以下内容为准。"), "arrangement update banner");
 assert.ok(app.includes("请注意：本通知已更新，请以以下内容为准。"), "notice update banner");
-assert.ok(app.includes('styleClearAction(clear)'), "dismiss uses the shared clear-action style");
+assert.ok(!publications.includes('hide_publication'), "recipients cannot hide received publications");
 assert.ok(app.includes("showAcknowledgmentDialog"), "home reminder reuses the acknowledgment dialog");
 
 // Home reminders append to pendingNotice without replacing task reminders.
