@@ -3,7 +3,7 @@ import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {publicationXlsx,publicationBatchXlsx} from "./export.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
-import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
+import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,syncEditModeButton,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
 // Stage 04: work arrangements and notices share one publishing module.
@@ -334,8 +334,8 @@ function renderPublishedList(kind,candidates){
  if(!teamPermission(publicationKinds[kind].capability)&&!teamPermission("can_manage_reports"))return;
  const head=node("div");head.className="publicationPublishedHeader";head.append(node("h3",uiText("已发布")));
  if(teamPermission(publicationKinds[kind].capability)||teamPermission("can_manage_reports")){
-  const toggle=action(uiText(state.editMode?"完成":"修改"),()=>{state.editMode=!state.editMode;renderPublishedList(kind,candidates);});
-  toggle.classList.add("publicationEditToggle");toggle.setAttribute("aria-pressed",String(state.editMode));head.append(toggle);
+  const toggle=action(uiText("修改"),()=>{state.editMode=!state.editMode;renderPublishedList(kind,candidates);});
+  head.append(syncEditModeButton(toggle,state.editMode));
  }
  box.append(head);
  // Shared report date filter: year replaces the report-specific day option.
