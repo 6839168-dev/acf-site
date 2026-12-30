@@ -2,7 +2,7 @@ import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {publicationXlsx,publicationBatchXlsx} from "./export.js";
-import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
+import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,businessDateRange,businessMonthRange} from "./dates.js";
 import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,syncEditModeButton,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
@@ -297,14 +297,14 @@ async function refreshPublications(kind){
 function publishedBounds(state){
  if(state.filterMode==="month"){
   const [year,month]=state.filterMonth.split("-").map(Number);
-  if(!year||!month||month<1||month>12)return null;
+  if(!year||!month||month<1||month>12||state.filterMonth<BUSINESS_START_MONTH)return null;
   return {from:state.filterMonth+"-01",to:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)};
  }
  if(state.filterMode==="year"){
   const year=Number(state.filterYear);
-  return year>=2000&&year<=2100?{from:year+"-01-01",to:year+"-12-31"}:null;
+  return year>=BUSINESS_START_YEAR&&year<=2100?{from:year+"-01-01",to:year+"-12-31"}:null;
  }
- if(!state.filterStart||!state.filterEnd||state.filterStart>state.filterEnd)return null;
+ if(!state.filterStart||!state.filterEnd||state.filterStart<BUSINESS_START_DATE||state.filterStart>state.filterEnd)return null;
  return {from:state.filterStart,to:state.filterEnd};
 }
 function publishedPageArgs(kind,state,limit=21,offset=0){
@@ -345,9 +345,9 @@ function renderPublishedList(kind,candidates){
    start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围")},
   secondaryMode:"year",yearMax:Number(today().slice(0,4))+3,
   monthRange:value=>{const [y,m]=(value||"").split("-").map(Number);
-   if(!y||m<1||m>12)throw Error("Invalid month");
+   if(!y||m<1||m>12||value<BUSINESS_START_MONTH)throw Error("Invalid month");
    return {start:value+"-01",end:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};},
-  validateRange:(start,end)=>{if(!start||!end||start>end)throw Error("Invalid range");return {start,end};},
+  validateRange:businessDateRange,
   onChange:()=>{
    if(!query.read())return;
    state.filterMode=query.mode;state.filterMonth=query.month.value;
