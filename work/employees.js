@@ -146,3 +146,13 @@ export async function collectScopedEmployees(sources,readPage){
   }
   return people;
 }
+
+// Display-only ordering for employee administration. Other business reports
+// deliberately continue using compareEmployees() by name / submission time.
+export function compareEmployeeManagement(a,b,locale="zh-CN"){
+  const rankA=a.display_order==null?Number.MAX_SAFE_INTEGER:Number(a.display_order);
+  const rankB=b.display_order==null?Number.MAX_SAFE_INTEGER:Number(b.display_order);
+  return rankA-rankB
+    || String(a.display_name||"").localeCompare(String(b.display_name||""),locale,{numeric:true})
+    || String(a.id||"").localeCompare(String(b.id||""));
+}
