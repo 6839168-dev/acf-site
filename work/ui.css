@@ -197,10 +197,10 @@ button[data-variant].clearAction { display:block; width:fit-content; min-height:
 
 /* Shared card exterior and list spacing; content layout remains unchanged. */
 .uiCardList > .uiCard + .uiCard { margin-top:12px; }
+/* Date-filtered lists keep the same separation from the action row as report cards. */
+.publicationPublishedList { margin-top:12px; }
 .publicationPublishedHeader { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .publicationPublishedHeader h3 { margin:8px 0; }
-.publicationEditToggle { margin:0; padding:6px 12px; background:var(--ui-surface); color:var(--ui-text); border:1px solid var(--ui-border); }
-.publicationFilters { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
-.publicationFilters > * { flex:1 1 125px; min-width:0; margin:0; min-height:40px; }
+.uiEditModeToggle { margin:0; padding:6px 12px; min-height:40px; }
 .publicationEditorFold { margin:12px 0; }
 .publicationEditorFold > .publicationEditor { margin-top:12px; }
