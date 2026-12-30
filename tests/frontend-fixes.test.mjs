@@ -436,7 +436,8 @@ assert.match(app,/function settingsSubmit\(fn\).*if\(settingsSaving\|\|!me\?\.ac
 assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>me.is_admin\)\|\|\$\("admin"\).hidden\)return;\s*const saved=check\(await db.rpc\("save_system_configuration"/);
 assert.match(app,/if\(unchanged\)syncSystemConfigForm\(\)/);
 assert.match(app,/if\(!settingsCurrent\(owner,\(\)=>systemOwner\)\)return;\s*const result=await invokeAccountFunction\("change-owner-email"/);
-assert.match(app,/if\(confirmation!==uiText\("确认清理"\)\|\|!current\(\)\) return;/);
+assert.doesNotMatch(app,/execute_catalog_cleanup|preview_catalog_cleanup|cleanup_employees/);
+assert.match(app,/\$\("manageReset"\)\.onclick/);
 assert.match(app,/verified.user\?\.id!==owner/);
 
 // Unsaved-settings guard names the dirty items, "keep editing" locates
