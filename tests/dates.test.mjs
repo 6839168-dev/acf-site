@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
-const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime,usMonth,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,requireBusinessDate,businessDateRange,businessMonthRange} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
 assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
@@ -40,3 +40,14 @@ assert.equal(usDate("2026-12-17"),"12/17/2026");
 assert.equal(usDate("2026-01-05"),"01/05/2026");
 assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026, 6:43 PM$/);
 console.log("US display date regression passed");
+
+assert.equal(BUSINESS_START_DATE,"2026-01-01");
+assert.equal(BUSINESS_START_MONTH,"2026-01");
+assert.equal(BUSINESS_START_YEAR,2026);
+assert.equal(requireBusinessDate("2026-01-01"),"2026-01-01");
+assert.throws(()=>requireBusinessDate("2025-12-31"),RangeError);
+assert.throws(()=>workPlanRange("2025-12-31","2026-01-02"),RangeError);
+assert.deepEqual(businessMonthRange("2026-01"),{start:"2026-01-01",end:"2026-01-31"});
+assert.throws(()=>businessMonthRange("2025-12"),RangeError);
+assert.equal(usMonth("2026-12"),"Dec 2026");
+console.log("ACF 2026 business epoch and US month labels passed");
