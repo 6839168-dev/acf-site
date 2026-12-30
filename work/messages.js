@@ -907,4 +907,6 @@ export const messages = {
   "无权恢复员工": ["You do not have permission to restore employees.","No tiene permiso para restaurar empleados."],
   "员工不在回收站": ["The employee is not in the recycle bin.","El empleado no está en la papelera."],
   "旧版注销账号无法直接恢复": ["Accounts deleted under the old system cannot be restored directly.","Las cuentas eliminadas con el sistema anterior no se pueden restaurar directamente."],
+  "无权调整员工顺序": ["Not allowed to reorder employees.","No tiene permiso para cambiar el orden de empleados."],
+  "员工顺序已变化，请刷新后重试": ["Employee order changed. Refresh and try again.","El orden de los empleados cambió. Actualice e inténtelo de nuevo."],
 };
