@@ -1747,6 +1747,28 @@ function employeeBackupButton(id) {
 const {retireButton, employeeStatusButton, employeeCard, employeeDetails, employeeCardHeader, activeEmployeeActions} = createEmployeeActions({
   db,action,check,askInput,askConfirm,askDiscard,manage,translateError,msg,loadAdmin,refreshRecycleCounts
 });
+// The employee list defaults to read-only. Editors keep their existing
+// permissions and live form state; only their entry points are hidden.
+let employeeEditMode=false;
+const employeeEditToggle=$("employeeEditToggle");
+function syncEmployeeEditMode(){
+  employeeEditToggle.hidden=!employeeManagement.open;
+  employeeEditToggle.textContent=uiText(employeeEditMode?"完成":"修改");
+  employeeEditToggle.setAttribute("aria-pressed",String(employeeEditMode));
+  for(const details of $("employeeManagement").querySelectorAll('details[name="employee-management-editor"]'))
+    details.hidden=!employeeEditMode;
+}
+employeeEditToggle.onclick=safe(async()=>{
+  if(!employeeManagement.open)return;
+  if(employeeEditMode){
+    const opened=[...employeeManagement.querySelectorAll('details[name="employee-management-editor"][open]')];
+    if(opened.some(d=>d.isSaving?.()))return;
+    if(opened.some(d=>d.hasUnsavedChanges?.())&&!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？")))return;
+    for(const editor of opened)editor.open=false;
+  }
+  employeeEditMode=!employeeEditMode;
+  syncEmployeeEditMode();
+});
 // Guard native disclosure changes before the browser closes an edited card.
 $("admin").addEventListener("click",async event=>{
   const summary=event.target.closest("summary");
@@ -1787,6 +1809,7 @@ async function loadScopedEmployees() {
       return card;
     }
     const details=employeeDetails(card);
+    details.hidden=!employeeEditMode;
     details.append(createActionRow(activeEmployeeActions(id,item.name,{
       account:item.account?.login_account,canStatus:Boolean(item.status),
       canName:item.account?.rename_name,canAccount:item.account?.rename_account,
@@ -1832,7 +1855,11 @@ async function loadEmployeesOnDemand(force=false){
   catch(error){if(me?.id===owner)panel.textContent=translateError(error.message);throw error;}
   finally{if(employeeLoadPromise===task){employeeLoadPromise=null;employeeLoadOwner=null;panel.removeAttribute("aria-busy");}}
 }
-employeeManagement.addEventListener("toggle",()=>{if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));});
+employeeManagement.addEventListener("toggle",()=>{
+  if(!employeeManagement.open)employeeEditMode=false;
+  syncEmployeeEditMode();
+  if(employeeManagement.open)loadEmployeesOnDemand().catch(error=>msg(translateError(error.message)));
+});
 async function loadAdmin(forceEmployees=false){
   team=true;
   view("admin");
@@ -1897,6 +1924,7 @@ async function loadEmployeeManagementContent(){
         return a;
       }
       const details = employeeDetails(a);
+      details.hidden=!employeeEditMode;
       mountEmployeePermissionEditor({details,u,summary,grants:grantsByUser.get(u.id),db,check,action,msg,refresh:()=>loadAdmin(true)});
       if (!u.is_admin && u.id !== me.id) {
         const accountActions = node("div");
@@ -2558,7 +2586,8 @@ async function applications(review, filter = "", requestId = null, business = "w
   if (!current()) return;
   for (const p of people) names[p.id] = p.display_name;
   panel.replaceChildren();
-  const businessSwitch=createBusinessSwitch({workLabel:uiText("工作记录"),planLabel:uiText("工作计划","plural"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key))});
+  const businessSwitch=createBusinessSwitch({workLabel:uiText("工作记录"),planLabel:uiText("工作计划","plural"),label:review?uiText("报表审批"):uiText("我的申请"),onSelect:safe(key=>applications(review,filter,null,key)),pendingCounts:review?approvalCounts:null});
+  if(review)approvalBusinessSwitch=businessSwitch;
   businessSwitch.select(business);panel.append(businessSwitch.root);
   if (!review) {
     const status = createSelect(uiText("申请状态"), [["",uiText("全部状态")], ...Object.entries(requestStates)], {ariaOnly:true});
@@ -2566,7 +2595,7 @@ async function applications(review, filter = "", requestId = null, business = "w
     status.onchange = safe(() => applications(false, status.value,null,business));
     panel.append(status);
   }
-  const workPending=review&&business==="work"?createApprovalGroup(uiText("待审批"),list.length):null;
+  const workPending=review&&business==="work"?createApprovalGroup(uiText("待审批"),list.length,{pending:true}):null;
   if(workPending)panel.append(workPending);
   else if(business==="work"&&!list.length)panel.append(createEmpty(uiText("暂无申请")));
   if (!review) list.sort((a,b) => Number(b.status === "pending") - Number(a.status === "pending"));
@@ -2703,7 +2732,7 @@ async function applications(review, filter = "", requestId = null, business = "w
       }
       plans.push(...completed);
     }
-    const pendingGroup=createApprovalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length);
+    const pendingGroup=createApprovalGroup(uiText("待审批"),plans.filter(q=>q.status==="pending").length,{pending:true});
     if(review)planQueue.append(pendingGroup);
     for(const q of plans){
       const {card,details}=createFoldedApprovalCard([names[q.user_id]||me.display_name,planRangeLabel(q.period_start,q.period_end),requestStates[q.status]||q.status]);
@@ -3040,7 +3069,7 @@ async function showRecordActions() {
   if (teamPermission("can_approve_reports")) recordActionItems.push({
     key:"approval", title:uiText("报表审批"),
     count:approvalOwner === me.id ? approvalCount : "?",
-    handler:() => { showApprovalPanel(); return applications(true); }});
+    handler:() => { showApprovalPanel(); return applications(true,"",null,preferredApprovalBusiness()); }});
   if (me.is_admin) recordActionItems.push(
     {key:"recycleHub",title:uiText("回收站"),handler:()=>openRecycleHub()});
   if (teamPermission("can_assign_tasks")) recordActionItems.push(
@@ -3175,6 +3204,8 @@ async function openRecycleHub(){
   await Promise.all([refreshRecycleCounts(hub),select("reports")]);
 }
 let approvalRefresh = 0, approvalCount = 0, approvalOwner = null;
+let approvalCounts={work:0,plan:0},approvalBusinessSwitch=null;
+const preferredApprovalBusiness=()=>approvalCounts.plan>approvalCounts.work?"plan":"work";
 // Coalesced with a trailing rerun (see coalesceAsync): the 30s timer, page
 // entries and post-decision refreshes share one flight, and a call landing
 // mid-flight still gets a fresh count from the trailing run.
@@ -3182,7 +3213,7 @@ const refreshApprovalNotice = coalesceAsync(refreshApprovalNoticeOnce);
 async function refreshApprovalNoticeOnce() {
   const serial = ++approvalRefresh;
   const panel = $("approvalNotice");
-  if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalOwner = null; panel.hidden = true; return; }
+  if (!me || !teamPermission("can_approve_reports")) { approvalCount = 0; approvalCounts={work:0,plan:0}; approvalOwner = null; panel.hidden = true; return; }
   const owner = me.id;
   let query = db.from("report_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
   if (!(systemOwner || me.is_admin)) query=query.neq("user_id",me.id);
@@ -3196,6 +3227,8 @@ async function refreshApprovalNoticeOnce() {
   const total=(result.count||0)+planCount;
   if (serial !== approvalRefresh || me?.id !== owner || !teamPermission("can_approve_reports")) return;
   approvalOwner = owner; approvalCount = total;
+  approvalCounts={work:result.count||0,plan:planCount};
+  if(approvalBusinessSwitch?.root.isConnected)approvalBusinessSwitch.updateCounts(approvalCounts);
   panel.hidden = !total;
   $("approvalCount").textContent = total || "";
   if (team) managementDropdown?.update("approval",{count:total});
@@ -3208,7 +3241,7 @@ $("approvalNotice").onclick = safe(async () => {
   await showRecordActions();
   setRecordAction("approval");
   showApprovalPanel();
-  await applications(true);
+  await applications(true,"",null,preferredApprovalBusiness());
 });
 // Shared acknowledgment dialog: opening and closing never mark a notice as read.
 function showAcknowledgmentDialog({title,body,owner,onRead,onRefresh=()=>{}}){
