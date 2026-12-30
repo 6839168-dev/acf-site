@@ -283,7 +283,7 @@ async function editPlanRequestContent({title,items,originalItems=[],reviewNote="
 // Each placement owns its own filter and page state. Only the request panel
 // provides a modification callback; the reporting view stays read-only.
 function createPersonalPlanBrowser({actions=null,onModify=null,isCurrent=()=>true}={}){
- const root=node("div"),personalPlanList=node("div");
+ const root=node("div"),personalPlanList=node("div");personalPlanList.className="uiCardList";
  const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
  const query=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refresh())});
  const personalPlanMore=action(uiText("加载更多"),()=>refresh(true));personalPlanMore.hidden=true;
