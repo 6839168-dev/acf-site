@@ -423,6 +423,7 @@ function publicationWorkbook(documents,filename=null){
  const sheets=[],makeSheet=sheetMaker(sheets);
  for(const [index,document] of documents.entries()){
  const {kind,title,periodStart,periodEnd,recipients=[],body,publisher="",publishedAt=""}=document;
+ if(!["arrangement","notice"].includes(kind))throw Error("无效的文件类型");
  const heading=kind==="arrangement"
   ?"工作安排 / Work Arrangement / Plan de trabajo"
   :"通知公告 / Notice / Aviso";
