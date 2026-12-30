@@ -1,7 +1,7 @@
 import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
-import {publicationXlsx} from "./export.js";
+import {publicationXlsx,publicationBatchXlsx} from "./export.js";
 import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime} from "./dates.js";
 import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,styleClearAction} from "./ui.js";
 
@@ -330,6 +330,26 @@ function renderPublishedList(kind,candidates){
   return date&&(!state.filterStart||date>=state.filterStart)&&(!state.filterEnd||date<=state.filterEnd);
  }).sort((a,b)=>String(b.published_at||"").localeCompare(String(a.published_at||""))||String(a.id).localeCompare(String(b.id)));
  box.append(node("small",uiText("共")+rows.length+uiText("项")));
+ if(teamPermission(publicationKinds[kind].capability)){
+  const batch=()=>publicationBatchXlsx(rows.map(row=>({
+   kind,title:row.title||publicationKinds[kind].title(),
+   periodStart:kind==="arrangement"?row.period_start:null,
+   periodEnd:kind==="arrangement"?row.period_end:null,
+   recipients:publicationRecipients(row),
+   body:publicationBody(row.items),publisher:row.publisher_name||"",
+   publishedAt:row.published_at?publicationTime(row.published_at):""
+  })),(kind==="arrangement"?uiText("工作安排"):uiText("通知公告"))+"-"+(
+   state.filterMode==="month"?state.filterMonth:state.filterMode==="year"?state.filterYear:state.filterStart+"_"+state.filterEnd)+".xlsx");
+  const controls=createDownloadShareActions({
+   downloadLabel:uiText("批量下载"),shareLabel:uiText("批量分享"),
+   onDownload:()=>downloadFile(batch()),
+   onShare:()=>shareFile(batch(),()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe
+  });
+  controls.root.classList.add("publicationBatchActions");
+  controls.setDisabled?.(!rows.length||rows.length>100);
+  box.append(controls.root);
+ }
+
  const cards=node("div");cards.className="uiCardList publicationPublishedList";
  for(const row of rows.slice(0,state.visibleLimit))cards.append(managedCard(kind,row,candidates));
  if(!rows.length)cards.append(createEmpty(uiText("暂无内容")));
