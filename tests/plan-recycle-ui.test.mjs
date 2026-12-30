@@ -16,7 +16,7 @@ assert.match(app, /restore_recycled_employee/);
 // The shared list owns the inactive fold; both role views must use it.
 const employees=await read("work/employees.js");
 assert.match(employees, /createFoldCard\(uiText\("已停用账号"\)/);
-assert.match(app,/renderEmployeeList\(panel,\[\.\.\.people\],\{/);
+assert.match(app,/renderEmployeeList\(panel,ordered,\{/);
 assert.match(app,/renderEmployeeList\(\$\("users"\),users,\{/);
 assert.match(app, /openManagement\("openPlans"\)/);
 assert.match(app, /uiText\("计划回收站"\)/);
