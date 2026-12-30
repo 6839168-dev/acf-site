@@ -10,7 +10,7 @@ import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectSco
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
-import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime, usMonth, BUSINESS_START_DATE } from "./dates.js";
+import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime, BUSINESS_START_DATE } from "./dates.js";
 import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
@@ -285,7 +285,7 @@ async function editPlanRequestContent({title,items,originalItems=[],reviewNote="
 function createPersonalPlanBrowser({actions=null,onModify=null,isCurrent=()=>true}={}){
  const root=node("div"),personalPlanList=node("div");personalPlanList.className="uiCardList";
  const personalPlanPages=createPlanPageState(v=>v.period_start+"|"+v.period_end);
- const query=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refresh())});
+ const query=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,defaultDate:today(),onChange:safe(()=>refresh())});
  const personalPlanMore=action(uiText("加载更多"),()=>refresh(true));personalPlanMore.hidden=true;
  root.append(query.root);
  if(actions)root.append(actions.root);
@@ -520,7 +520,7 @@ teamPlanTab.id="teamPlanTab";teamPlanTab.hidden=true;
 const teamPlanSection=document.createElement("section");
 teamPlanSection.id="teamPlans";teamPlanSection.hidden=true;
 planSection.after(teamPlanSection);
-const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,onChange:safe(()=>refreshTeamPlans())});
+const teamPlanQuery=createDateQuery({labels:queryLabels,monthRange,validateRange:validatePlanQuery,defaultDate:today(),onChange:safe(()=>refreshTeamPlans())});
 const teamPlanEmployee=document.createElement("select");
 teamPlanEmployee.setAttribute("aria-label",uiText("选择员工"));
 const teamPlanList=document.createElement("div");teamPlanList.className="uiCardList";
@@ -926,7 +926,7 @@ function syncEntryDate(preferred = $("date").value) {
   field.setAttribute("aria-label", uiText("日期"));
   if (tag === "INPUT") {
     field.type = "date";
-    field.min = BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");
+    field.min = BUSINESS_START_DATE;
     field.max = end;
     field.value = preferred && preferred >= BUSINESS_START_DATE && preferred <= end ? preferred : end;
   } else {
@@ -1137,16 +1137,12 @@ function editRecord(r) {
 const fmtDate = usDate;
 let filterMode = "month",
   loadSeq = 0;
-const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick"),monthField:$("monthField")}});
+const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,defaultDate:today(),onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick")}});
 async function range(mode, employeeNames=null) {
   filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
   if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";reportActions.setDisabled(true);$("from").value=$("to").value="";return;}
-  if(mode==="month"){
-    const [y,m]=workReportQuery.month.value.split("-").map(Number);
-    $("monthDisplay").textContent=usMonth(workReportQuery.month.value);
-  }
   $("from").value=bounds.start;$("to").value=bounds.end;
   await load(employeeNames);
 }
