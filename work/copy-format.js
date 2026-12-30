@@ -5,9 +5,9 @@ import {uiText,language} from "./i18n.js";
 import {usDate} from "./dates.js";
 import {shiftLabel} from "./shifts.js";
 import {fmtHours,sumHours} from "./app-helpers.js";
-import {areaLabel} from "./area-labels.js";
+import {catalogLabel} from "./area-labels.js";
 
-export function reportText(list,name,locale=language,areaTranslations={}){
+export function reportText(list,name,locale=language,areaTranslations={},lineTranslations={}){
   if(!list.length)return "";
   const t=(source,context)=>uiText(source,context,locale);
   const separator=locale==="zh-CN"?"，":", ";
@@ -19,7 +19,7 @@ export function reportText(list,name,locale=language,areaTranslations={}){
     +t("项，共")+sumHours(list)+uiText("小时","summary",locale);
   const present=value=>value!=null&&String(value).trim()!=="";
   const entries=list.map((row,index)=>{
-    const processLine=[areaLabel(row.area,locale,areaTranslations),row.line]
+    const processLine=[catalogLabel(row.area,locale,areaTranslations),catalogLabel(row.line,locale,lineTranslations)]
       .filter(present).join(" ");
     const fields=[mixed?shiftLabel(row.shift,locale):"",processLine,row.job,
       fmtHours(row.hours)+t("小时"),t(row.status),present(row.note)?t("备注：")+row.note:""]
