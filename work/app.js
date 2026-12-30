@@ -6,12 +6,12 @@ import {createPlanPageState} from "./plan-pages.js";
 import {createRecycleCountRefresh,createRecycleExclusive,recycleDeletionText,createOffsetPageLoader} from "./recycle.js";
 import {jsonBackupFile,validSystemBackup,eligibleRestoreKind,validBackupPreview,readBackupFile,executeBackupRestore,refreshAfterRestore} from "./backup.js";
 import {mountEmployeePermissionEditor} from "./employee-permissions.js";
-import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees} from "./employees.js";
+import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectScopedEmployees,compareEmployeeManagement} from "./employees.js";
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -1749,17 +1749,18 @@ const {retireButton, employeeStatusButton, employeeCard, employeeDetails, employ
 });
 // The employee list defaults to read-only. Editors keep their existing
 // permissions and live form state; only their entry points are hidden.
-let employeeEditMode=false;
+let employeeEditMode=false,employeeOrderSaving=false;
 const employeeEditToggle=$("employeeEditToggle");
 function syncEmployeeEditMode(){
   employeeEditToggle.hidden=!employeeManagement.open;
   employeeEditToggle.textContent=uiText(employeeEditMode?"完成":"修改");
   employeeEditToggle.setAttribute("aria-pressed",String(employeeEditMode));
+  for(const row of $("employeeManagement").querySelectorAll(".employeeSortActions"))row.hidden=!employeeEditMode;
   for(const details of $("employeeManagement").querySelectorAll('details[name="employee-management-editor"]'))
     details.hidden=!employeeEditMode;
 }
 employeeEditToggle.onclick=safe(async()=>{
-  if(!employeeManagement.open)return;
+  if(!employeeManagement.open||employeeOrderSaving)return;
   if(employeeEditMode){
     const opened=[...employeeManagement.querySelectorAll('details[name="employee-management-editor"][open]')];
     if(opened.some(d=>d.isSaving?.()))return;
@@ -1817,7 +1818,19 @@ async function loadScopedEmployees() {
     })));
     return card;
   }
-  renderEmployeeList(panel,[...people],{isDisabled:([,item])=>item.status?.active===false||Boolean(item.retire),renderEmployee,action});
+  // Scoped managers use the same administrator-defined list order, without
+  // granting them any permission to change it.
+  const ranks=new Map();
+  const ids=[...people.keys()];
+  for(let offset=0;offset<ids.length;offset+=150){
+    const page=check(await db.from("profiles").select("id,display_order").in("id",ids.slice(offset,offset+150)));
+    if(me?.id!==owner)return;
+    for(const row of page)ranks.set(row.id,row.display_order);
+  }
+  const ordered=[...people].sort(([a,x],[b,y])=>compareEmployeeManagement(
+    {id:a,display_name:x.name,display_order:ranks.get(a)},
+    {id:b,display_name:y.name,display_order:ranks.get(b)},language));
+  renderEmployeeList(panel,ordered,{isDisabled:([,item])=>item.status?.active===false||Boolean(item.retire),renderEmployee,action});
 }
 async function allById(query,column) {
   const rows=[];
@@ -1910,13 +1923,45 @@ async function loadEmployeeManagementContent(){
     if(!grantsByUser.has(grant.recipient))grantsByUser.set(grant.recipient,new Set());
     grantsByUser.get(grant.recipient).add(grant.capability);
   }
-  const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployees(a.display_name,a.id,b.display_name,b.id,language));
+  const employees=profiles.filter(u=>!u.is_admin&&u.id!==owner).sort((a,b)=>compareEmployeeManagement(a,b,language));
   const users=employees.filter(u=>!u.retired_at);
+  const activeUsers=users.filter(u=>u.active);
+  const activeIndex=new Map(activeUsers.map((employee,index)=>[employee.id,index]));
+  async function moveEmployee(u,step){
+    if(!me?.is_admin||!employeeEditMode||employeeOrderSaving)return;
+    const index=activeIndex.get(u.id),other=activeUsers[index+step];
+    if(!other||!Number.isFinite(u.display_order)||!Number.isFinite(other.display_order))return;
+    const openEditors=[...employeeManagement.querySelectorAll('details[data-employee-editor][open]')];
+    if(openEditors.some(editor=>editor.isSaving?.()))return;
+    if(openEditors.some(editor=>editor.hasUnsavedChanges?.())
+      &&!await askDiscard(uiText("有未保存的权限修改，确定放弃修改吗？")))return;
+    for(const editor of openEditors)editor.open=false;
+    employeeOrderSaving=true;
+    try{
+      check(await db.rpc("move_employee_order",{
+        employee:u.id,neighbor:other.id,expected_order:u.display_order,
+        expected_neighbor_order:other.display_order
+      }));
+      await loadEmployeesOnDemand(true);
+    }finally{employeeOrderSaving=false;}
+  }
   function renderEmployee(u) {
       const {card:a,summary}=employeeCardHeader(u.display_name,{
         status:uiText(accountRole(u,false))+" · "+uiText(u.active?"启用":"停用"),
         account:accounts.has(u.id)?accounts.get(u.id):null
       });
+      if(u.active){
+        const i=activeIndex.get(u.id);
+        const controls=createActionRow(
+          sortButton(action(uiText("上移"),()=>moveEmployee(u,-1)),-1,uiText("上移")+" "+u.display_name,i===0),
+          sortButton(action(uiText("下移"),()=>moveEmployee(u,1)),1,uiText("下移")+" "+u.display_name,i===activeUsers.length-1)
+        );
+        controls.classList.add("employeeSortActions");
+        controls.hidden=!employeeEditMode;
+        const title=a.firstElementChild,heading=node("div");
+        heading.className="employeeSortHeader";
+        a.replaceChild(heading,title);heading.append(title,controls);
+      }
       if(!u.active){
         a.append(createActionRow(employeeStatusButton(u.id,u.display_name,false),retireButton(u.id,u.display_name)));
         // Read-only administrator backup is separate from account actions.
