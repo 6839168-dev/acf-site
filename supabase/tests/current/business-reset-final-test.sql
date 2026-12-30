@@ -39,7 +39,7 @@ begin
   perform public.preview_report_reset();
   raise exception 'employee was allowed to preview business reset';
  exception when raise_exception then
-  if sqlerrm<>'仅管理员可重置' then raise;end if;
+  if sqlerrm<>'仅总管理员可重置' then raise;end if;
  end;
  perform set_config('request.jwt.claim.sub',f.admin_id::text,true);
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id,'role','authenticated')::text,true);
