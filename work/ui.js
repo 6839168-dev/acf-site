@@ -375,7 +375,7 @@ export function styleClearAction(button){
 }
 
 // Shared date-query controls; callers retain their own permission and loading logic.
-export function createDateQuery({labels,onChange,monthRange,validateRange,existing={},secondaryMode="day"}){
+export function createDateQuery({labels,onChange,monthRange,validateRange,existing={},secondaryMode="day",yearMax=null}){
  if(!["day","year"].includes(secondaryMode))throw Error("Invalid secondary date mode");
  const root=existing.root||document.createElement("div");root.classList.add("recordFilters","dateQuery");
  const track=document.createElement("div");track.className="uiSegmented uiSegmented--date";
@@ -387,8 +387,14 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  root.append(track);
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
  month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day||"");
- const year=existing.year||document.createElement("input");
- year.type="number";year.min="2000";year.max="2100";year.step="1";year.setAttribute("aria-label",labels.year||"");
+ const year=existing.year||document.createElement("select");
+ year.setAttribute("aria-label",labels.year||"");
+ if(!existing.year){
+  // A native select works on iOS without a keyboard; include current and
+  // three upcoming years, and keep past years available back to 2000.
+  const maxYear=Math.min(2100,Math.max(2000,yearMax??new Date().getFullYear()+3));
+  for(let value=maxYear;value>=2000;value--)year.add(new Option(String(value),String(value)));
+ }
  const monthField=existing.monthField||month;root.append(monthField,day,year);
  const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
  const rangeRow=range.root,start=range.start,end=range.end;
@@ -405,7 +411,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
    if(mode==="month")bounds=monthRange(month.value);
    else if(mode==="year"){
     const y=Number(year.value);
-    if(!/^\\d{4}$/.test(year.value)||y<2000||y>2100)throw Error("Invalid year");
+    if(!/^\d{4}$/.test(year.value)||y<2000||y>2100)throw Error("Invalid year");
     bounds=validateRange(year.value+"-01-01",year.value+"-12-31");
    }else if(mode==="day")bounds=validateRange(day.value,day.value);
    else bounds=validateRange(start.value,end.value);
