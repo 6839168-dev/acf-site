@@ -15,15 +15,15 @@ export function renderCatalogPanel({
   for(const [key,title] of [["areas",uiText("工序")],["lines",uiText("生产线")],["quick_words",uiText("快捷词")]]){
     const inactive="inactive_"+key;
     const group=createFoldCard(title);
-    const list=node("div"),entry=key==="areas"?null:createInput("text",uiText("新增")+title,{ariaOnly:true});
+    const list=node("div");
     group.dataset.catalog=key; group.open=opened.has(key);
     group.append(list);
     const addRow=node("div"); addRow.className="catalogAdd";
-    if(entry)addRow.append(entry);
     panel.append(group);
     const active=[...settings[key]], disabled=[...settings[inactive]];
-    const translations={...(settings.area_translations||{})};
-    async function editArea(initial=""){
+    const translationField={areas:"area_translations",lines:"line_translations",quick_words:"quick_word_translations"}[key];
+    const translations={...(settings[translationField]||{})};
+    async function editCatalogValue(initial=""){
       const labels=["中文","English","Español"];
       const values=[initial,translations[initial]?.en||"",translations[initial]?.es||""];
       const inputs=labels.map((label,i)=>{
@@ -33,7 +33,7 @@ export function renderCatalogPanel({
         return field;
       });
       const [zh,en,es]=inputs;
-      const confirmed=await confirmDialog(uiText(initial?"修改":"新增")+uiText("工序"),"",{
+      const confirmed=await confirmDialog(uiText(initial?"修改":"新增")+title,"",{
         fields:inputs.map((field,i)=>createField(labels[i],field)),
         cancelLabel:uiText("取消"),confirmLabel:uiText("保存"),
         validate:()=>{
@@ -50,9 +50,9 @@ export function renderCatalogPanel({
       if(!current()||!group.isConnected)return;
       const args={previous:settings[key],previous_inactive:settings[inactive],
         choices:active,inactive:disabled};
-      const request=key==="areas"
-        ?db.rpc("save_area_catalog",{...args,previous_translations:settings.area_translations||{},translations})
-        :db.rpc("save_catalog_choices",{kind:key,...args});
+      const request=db.rpc("save_multilingual_catalog",{
+        kind:key,...args,previous_translations:settings[translationField]||{},translations
+      });
       const saved=check(await request.single());
       if(!current())return;
       onSaved(saved);
@@ -72,24 +72,15 @@ export function renderCatalogPanel({
       values.forEach((value,index)=>{
         const row=node("div");row.className="uiRow"+(enabled?"":" catalogInactive");list.append(row);
         const buttons=node("div"); buttons.className="uiActions uiActions--inline";
-        row.append(node("span",value),buttons); buttons.append(controls(key==="areas"?uiText("修改"):uiText("改名"),async()=>{
-          if(key==="areas"){
-            const result=await editArea(value);
-            if(!result)return false;
-            if(result.name!==value){
-              // Keep the original translations for historical records.
-              values[index]=result.name;
-              disabled.push(value);
-            }
-            translations[result.name]={en:result.en,es:result.es};
-            return true;
+        row.append(node("span",value),buttons); buttons.append(controls(uiText("修改"),async()=>{
+          const result=await editCatalogValue(value);
+          if(!result)return false;
+          if(result.name!==value){
+            values[index]=result.name;
+            disabled.push(value);
           }
-          const renamed=(await askInput(uiText("修改")+title,value))?.trim();
-          if (!renamed || renamed===value) return false;
-          if ([...active,...disabled].includes(renamed)) throw Error(uiText("该名称已存在"));
-          if(renamed.length>100) throw Error(uiText("名称不能超过100个字符"));
-          values[index]=renamed;
-          disabled.push(value);
+          translations[result.name]={en:result.en,es:result.es};
+          return true;
         }));
         if(enabled) for(const [step,label] of [[-1,uiText("上移")],[1,uiText("下移")]]){
           const other=index+step;
@@ -121,19 +112,12 @@ export function renderCatalogPanel({
       });
     }
     addRow.append(controls(uiText("新增"),async()=>{
-      if(key==="areas"){
-        const result=await editArea();
-        if(!result)return false;
-        if(active.length>=100)throw Error(uiText("名称或选项数量超限"));
-        active.push(result.name);
-        translations[result.name]={en:result.en,es:result.es};
-        return true;
-      }
-      const value=entry.value.trim();
-      if (!value) throw Error(uiText("请输入名称"));
-      if ([...active,...disabled].includes(value)) throw Error(uiText("名称已存在或已停用"));
-      if(value.length>100 || active.length >= (key==="quick_words"?60:100)) throw Error(uiText("名称或选项数量超限"));
-      active.push(value);
+      const result=await editCatalogValue();
+      if(!result)return false;
+      if(active.length >= (key==="quick_words"?60:100))throw Error(uiText("名称或选项数量超限"));
+      active.push(result.name);
+      translations[result.name]={en:result.en,es:result.es};
+      return true;
     },"primary")); group.append(addRow);
   }
 }
