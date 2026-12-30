@@ -51,3 +51,17 @@ assert.deepEqual(businessMonthRange("2026-01"),{start:"2026-01-01",end:"2026-01-
 assert.throws(()=>businessMonthRange("2025-12"),RangeError);
 assert.equal(usMonth("2026-12"),"Dec 2026");
 console.log("ACF 2026 business epoch and US month labels passed");
+
+ // Visual-date regression: shared form inputs and report controls must retain
+ // the US display contract rather than silently drifting between modules.
+ const [styles,html,ui]=await Promise.all([
+  readFile(new URL("../work/styles.css",import.meta.url),"utf8"),
+  readFile(new URL("../cloud-work.html",import.meta.url),"utf8"),
+  readFile(new URL("../work/ui.js",import.meta.url),"utf8")
+ ]);
+ assert.match(styles,/height:44px; min-height:44px; padding:0 12px;/);
+ assert.match(styles,/font-size:16px; font-weight:400; line-height:normal; font-variant-numeric:tabular-nums;/);
+ assert.match(html,/id="date" type="date" min="2026-01-01"/);
+ assert.match(html,/id="monthPick" type="month" min="2026-01"/);
+ assert.match(ui,/value>=BUSINESS_START_YEAR;value--/);
+ console.log("US date input geometry, launch-date bounds and dynamic year controls passed");
