@@ -102,6 +102,18 @@ begin
  select count(*) into employee_count from public.profiles;
  perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
  if public.report_generation()=prior or exists(select from public.work_reports) or exists(select from public.report_recycle_bin) or exists(select from public.report_versions) or exists(select from public.report_requests) or exists(select from public.report_tasks) then raise exception 'incomplete reset';end if;
+ if exists(select from public.plan_drafts) or exists(select from public.plan_versions)
+ or exists(select from public.plan_requests) or exists(select from acf_private.plan_tasks)
+ or exists(select from public.plan_recycle_bin) or exists(select from public.publications)
+ or exists(select from public.publication_drafts) or exists(select from public.publication_versions)
+ or exists(select from public.publication_recipients) or exists(select from public.publication_reads)
+ or exists(select from public.publication_hides) or exists(select from acf_private.publication_audit)
+ or exists(select from acf_private.publication_save_receipts)
+ or exists(select from acf_private.draft_save_receipts)
+ or exists(select from public.report_task_history)
+ or exists(select from acf_private.report_review_dismissals)
+ or exists(select from acf_private.plan_review_dismissals)
+ then raise exception 'non-report business data survived reset';end if;
  if not exists(select from public.report_management_logs where operation='reset_system') or not exists(select from public.report_management_logs where user_id=f.employee and operation='delete_item') then raise exception 'missing audit';end if;
  if (select count(*) from public.profiles)<>employee_count  then raise exception 'reset damaged configuration';end if;
  perform public.set_operation_grant(f.leader,'can_read_logs',true);
