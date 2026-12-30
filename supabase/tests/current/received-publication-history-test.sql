@@ -7,6 +7,9 @@ insert into public.profiles(id,display_name,is_admin,is_leader,active)
 select leader,'history leader',false,true,true from recipients_test union all
 select employee,'history employee',false,false,true from recipients_test union all
 select other,'history other',false,false,true from recipients_test;
+-- Revocation requires the existing explicit business-management permission.
+insert into acf_private.operation_grants(holder,permission,granted_by)
+ select leader,'can_manage_reports',leader from recipients_test;
 select set_config('request.headers',jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on recipients_test to authenticated;
 set local role authenticated;
