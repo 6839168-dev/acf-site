@@ -135,8 +135,9 @@ const xlsxDocumentStyles=[
 const xlsxStyles=baseXlsxStyles
  .replace('<fonts count="3">','<fonts count="5">')
  .replace('</fonts>','<font><sz val="9"/><color rgb="FF64748B"/><name val="Arial"/></font><font><sz val="11"/><name val="Arial"/></font></fonts>')
- .replace('cellXfs count="8"','cellXfs count="16"')
- .replace("</cellXfs>",xlsxDocumentStyles+"</cellXfs>");
+ .replace('cellXfs count="8"','cellXfs count="17"')
+ .replace("</cellXfs>",xlsxDocumentStyles+
+  '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1" applyFont="1"><alignment horizontal="center" vertical="center" wrapText="0" shrinkToFit="1"/></xf></cellXfs>');
 
 // Shared sheet builder: callers own rows, merges, breaks and page setup.
 // Letter paper (paperSize 1); setup.scale prints at a fixed scale with
@@ -315,6 +316,97 @@ function printTextLines(value, width) {
 }
 
 
+// Shared print layout for the formatted daily report and work plan only.
+// Summary/details, publications and employee backups keep their existing styles.
+const printTable = Object.freeze({
+ titleHeight:58, infoHeight:50, headingHeight:62, rowHeight:30,
+ footerHeight:22, safetyHeight:24, lineHeight:15, textPadding:8, scale:85,
+ singleCenter:16, singleLeft:6, wrapLeft:4
+});
+function printTableSetup(orientation="landscape",bindingTop=1) {
+  return {orientation,scale:printTable.scale,
+    margins:{left:0.4,right:0.4,top:bindingTop,bottom:0.5}};
+}
+function printTableBudget(setup,infoHeight=printTable.infoHeight) {
+  const paperHeight=setup.orientation==="portrait"?11:8.5;
+  const usable=(paperHeight-setup.margins.top-setup.margins.bottom)*72;
+  const {titleHeight,headingHeight,footerHeight,safetyHeight}=printTable;
+  const budget=Math.floor(usable/(setup.scale/100))-titleHeight-infoHeight-headingHeight-footerHeight-safetyHeight;
+  if(!Number.isFinite(budget)||budget<printTable.lineHeight*2+printTable.textPadding)
+    throw new RangeError("Invalid print margins");
+  return budget;
+}
+// Conservative fixed-width word-aware estimates. Preserve every original
+// character, including whitespace and manual newlines, across continuations.
+// Excel's own wrapText renders the content; calculations do not insert breaks.
+function printTableTextChunks(value,width,maxLines) {
+  const chunks=[];
+  let text="",lines=1,columns=0;
+  const charWidth=char=>char==="\t"?4:char.codePointAt(0)>127?2:1;
+  const flush=()=>{
+    chunks.push({text,lines});text="";lines=1;columns=0;
+  };
+  const softWrap=()=>{
+    if(lines===maxLines)flush();
+    else {lines++;columns=0;}
+  };
+  for(const token of String(value??"").match(/\n|[^\S\n]+|[^\s]+/gu)||[]) {
+    if(token==="\n") {
+      // Keep the newline itself in the next chunk if the current one is full.
+      if(lines===maxLines)flush();
+      text+=token;lines++;columns=0;continue;
+    }
+    const tokenWidth=[...token].reduce((n,char)=>n+charWidth(char),0);
+    if(!/^\s/u.test(token)&&tokenWidth<=width&&columns&&columns+tokenWidth>width)softWrap();
+    for(const char of token) {
+      const size=charWidth(char);
+      if(columns+size>width)softWrap();
+      text+=char;columns+=size;
+    }
+  }
+  if(text||!chunks.length)flush();
+  return chunks;
+}
+function printTableRecord(values,widths,budget) {
+  const {rowHeight,lineHeight,textPadding}=printTable;
+  // Stay below Excel's single-row maximum and also fit a physical print page.
+  const maxLines=Math.min(24,Math.floor((budget-textPadding)/lineHeight));
+  const columns=values.map((value,i)=>printTableTextChunks(value,widths[i],maxLines));
+  return Array.from({length:Math.max(...columns.map(parts=>parts.length))},(_,i)=>{
+    const segments=columns.map(parts=>parts[i]);
+    return {values:segments.map(part=>part?.text??""),
+      height:Math.max(rowHeight,lineHeight*Math.max(...segments.map(part=>part?.lines??1))+textPadding)};
+  });
+}
+// Keep records together whenever the whole record fits on a page. Only a
+// record taller than a complete page may continue across page boundaries.
+function printTablePages(groups,budget) {
+  const pages=[];
+  let page=[],used=0;
+  const next=()=>{if(page.length)pages.push(page);page=[];used=0;};
+  for(const group of groups) {
+    const total=group.reduce((sum,entry)=>sum+entry.height,0);
+    if(page.length&&used+total>budget)next();
+    for(const entry of group) {
+      if(page.length&&used+entry.height>budget)next();
+      page.push(entry);used+=entry.height;
+    }
+  }
+  if(page.length||!pages.length)pages.push(page);
+  return pages;
+}
+function printTableFooter(row,merges,breaks,rows,remaining,label,lastColumn,hasNext) {
+  while(remaining>=printTable.rowHeight) {
+    row([],1,printTable.rowHeight);remaining-=printTable.rowHeight;
+  }
+  // A partial final area is unbordered, not a half-height table row.
+  if(remaining>0)row([],0,remaining);
+  const i=rows.length+1;
+  row([label],5,printTable.footerHeight);
+  merges.push("A"+i+":"+lastColumn+i);
+  if(hasNext)breaks.push(rows.length);
+}
+
 // One shared portrait, borderless, Word-like Excel layout for both types of
 // published document. Body and names are never shortened: long sections are
 // broken into print-safe rows and explicit Letter-paper page breaks.
@@ -441,8 +533,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
   const makeSheet = sheetMaker(sheets);
   const summarySetup = {orientation:"portrait", freeze:true, autoFilter:true, printTitles:true,
     margins:{left:0.3,right:0.3,top:0.3,bottom:0.3}};
-  const dailySetup = {orientation:"landscape", scale:85,
-    margins:{left:0.4,right:0.4,top:1,bottom:0.5}};
+  const dailySetup = printTableSetup();
   const hours = (r) => Number(r.hours) || 0,
     round = (n) => Math.round(n * 100) / 100,
     byDate = new Map();
@@ -573,23 +664,11 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
     const ordered = [...people.values()].flat(),
       allNames = [...people.values()].map(group => group[0].person).join("、"),
       names = allNames.length > 96 ? "见姓名栏 / See names below / Ver nombres" : allNames,
-      infoHeight = Math.max(50, Math.ceil(names.length / 32) * 16),
-      // Landscape Letter: 504 printable points at 85%, less headers, footer and safety margin.
-      budget = Math.floor(504 / 0.85) - 58 - infoHeight - 62 - 22 - 24,
-      pages = [];
-    let page = [],
-      used = 0;
-    for (const r of ordered.flatMap(record => printRows(record, Math.min(24, Math.floor((budget - 8) / 15))))) {
-      const h = height(r);
-      if (page.length && used + h > budget) {
-        pages.push(page);
-        page = [];
-        used = 0;
-      }
-      page.push({ r, h });
-      used += h;
-    }
-    if (page.length) pages.push(page);
+      infoHeight = Math.max(printTable.infoHeight, Math.ceil(names.length / 32) * 16),
+      budget = printTableBudget(dailySetup,infoHeight),
+      groups = ordered.map(record=>printTableRecord([record.job,record.notes],[50,11],budget)
+        .map((entry,i)=>({r:{...record,job:entry.values[0],notes:entry.values[1],continuation:i>0},height:entry.height}))),
+      pages = printTablePages(groups,budget);
     const formatted = usDate(date),
       weekday = " · " + new Intl.DateTimeFormat(locale,{weekday:"short",timeZone:"UTC"})
         .format(new Date(date+"T12:00:00Z"));
@@ -604,7 +683,7 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
           row(
             [dailyTitle],
             3,
-            58,
+            printTable.titleHeight,
           );
           merges.push("A" + i + ":I" + i);
           i++;
@@ -640,10 +719,10 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
               "备注\nNotes\nNotas",
             ],
             2,
-            62,
+            printTable.headingHeight,
           );
           let remaining = budget;
-          for (const { r, h } of pages[p]) {
+          for (const { r, height } of pages[p]) {
             row(
               [
                 r.continuation ? seq + uiText("（续）",undefined,locale) : ++seq,
@@ -656,24 +735,13 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
                 localText(r.status),
                 r.notes,
               ],
-              [1, 6, 1, 1, 1, 4, 1, 1, 4],
-              h,
+              [printTable.singleCenter, printTable.singleLeft, printTable.singleCenter, printTable.singleCenter, printTable.singleCenter, printTable.wrapLeft, printTable.singleCenter, printTable.singleCenter, printTable.wrapLeft],
+              height,
             );
-            remaining -= h;
+            remaining -= height;
           }
-          while (remaining > 0) {
-            const h = remaining <= 45 ? remaining : 30;
-            row([], 1, h);
-            remaining -= h;
-          }
-          i = rows.length + 1;
-          row(
-            [formatted + " · 页 / Page / Página " + (p + 1) + " / " + pages.length],
-            5,
-            22,
-          );
-          merges.push("A" + i + ":I" + i);
-          if (p < pages.length - 1) breaks.push(rows.length);
+          printTableFooter(row,merges,breaks,rows,remaining,
+            formatted+" · 页 / Page / Página "+(p+1)+" / "+pages.length,"I",p<pages.length-1);
         }
       },
     );
@@ -690,11 +758,9 @@ export function reportXlsx(records, from, to, locale = "zh-CN", titles = null) {
 // bindingTop (top margin in inches), locale (employee sort).
 export function planXlsx(records, {title, orientation = "landscape", bindingTop = 1, locale = "zh-CN"} = {}) {
   const landscape = orientation !== "portrait";
-  const widths = landscape ? [8, 24, 108] : [8, 20, 72];
-  const contentWidth = landscape ? 100 : 66;
-  const nameWidth = landscape ? 18 : 15;
-  const setup = {orientation: landscape ? "landscape" : "portrait", scale: 85,
-    margins: {left: 0.4, right: 0.4, top: bindingTop, bottom: 0.5}};
+  const widths = landscape ? [8, 24, 113] : [8, 20, 72];
+  const contentWidth = landscape ? 103 : 66;
+  const setup = printTableSetup(landscape?"landscape":"portrait",bindingTop);
   const printTitle = title || "工作计划表\nWork Plan\nPlan de trabajo";
   const periods = new Map();
   for (const record of records) {
@@ -709,45 +775,25 @@ export function planXlsx(records, {title, orientation = "landscape", bindingTop 
   const makeSheet = sheetMaker(sheets);
   const usedNames = new Set();
   const formatDate = usDate;
-  // Printable height at 85% scale, less title, period, header, footer rows.
-  const printable = ((landscape ? 8.5 : 11) - bindingTop - 0.5) * 72;
-  const budget = Math.floor(printable / 0.85) - 58 - 36 - 62 - 22 - 24;
-  const lineLimit = Math.max(4, Math.min(24, Math.floor((budget - 8) / 15)));
-  const rowHeight = (name, content) => Math.min(380, Math.max(30,
-    15 * Math.max(printTextLines(content, contentWidth + 4),
-      printTextLines(name, nameWidth)) + 8));
+  const budget = printTableBudget(setup);
   for (const [, group] of orderedPeriods) {
     const {period_start: start, period_end: end} = group[0];
     const people = group.slice().sort((a, b) =>
       compareEmployees(a.person, a.user_id, b.person, b.user_id, locale));
-    const entries = [];
+    const groups = [];
     let seq = 0;
     for (const person of people) {
       for (const item of person.items || []) {
         const content = typeof item === "string" ? item : item.content;
         seq += 1;
-        splitPrintText(content, contentWidth, lineLimit).forEach((chunk, i) => {
-          entries.push({
-            seq: i ? seq + uiText("（续）",undefined,locale) : seq,
-            name: i ? "" : person.person,
-            content: chunk,
-            height: rowHeight(i ? "" : person.person, chunk),
-          });
-        });
+        groups.push(printTableRecord([content],[contentWidth],budget).map((entry,i)=>({
+          seq:i?seq+uiText("（续）",undefined,locale):seq,
+          name:i?"":person.person,
+          content:entry.values[0],height:entry.height
+        })));
       }
     }
-    const pages = [];
-    let page = [], used = 0;
-    for (const entry of entries) {
-      if (page.length && used + entry.height > budget) {
-        pages.push(page);
-        page = [];
-        used = 0;
-      }
-      page.push(entry);
-      used += entry.height;
-    }
-    if (page.length || !pages.length) pages.push(page);
+    const pages = printTablePages(groups,budget);
     const rangeLabel = start === end
       ? formatDate(start)
       : formatDate(start) + " – " + formatDate(end);
@@ -763,27 +809,20 @@ export function planXlsx(records, {title, orientation = "landscape", bindingTop 
     makeSheet(sheetName, widths, setup, (row, merges, breaks, rows) => {
       for (let p = 0; p < pages.length; p++) {
         let i = rows.length + 1;
-        row([printTitle], 3, 58);
+        row([printTitle], 3, printTable.titleHeight);
         merges.push("A" + i + ":C" + i);
         i += 1;
-        row(["日期范围\nDate range\nIntervalo", "", rangeLabel], [2, 2, 4], 36);
+        row(["日期范围\nDate range\nIntervalo", "", rangeLabel], [2, 2, 4], printTable.infoHeight);
         merges.push("A" + i + ":B" + i);
         row(["序号\nNo.\nN.º", "姓名\nName\nNombre",
-          "计划内容\nPlan content\nContenido del plan"], 2, 62);
+          "计划内容\nPlan content\nContenido del plan"], 2, printTable.headingHeight);
         let remaining = budget;
         for (const entry of pages[p]) {
-          row([entry.seq, entry.name, entry.content], [1, 6, 4], entry.height);
+          row([entry.seq, entry.name, entry.content], [printTable.singleCenter, printTable.singleLeft, printTable.wrapLeft], entry.height);
           remaining -= entry.height;
         }
-        while (remaining > 0) {
-          const h = remaining <= 45 ? remaining : 30;
-          row([], 1, h);
-          remaining -= h;
-        }
-        i = rows.length + 1;
-        row([rangeLabel + " · 页 / Page / Página " + (p + 1) + " / " + pages.length], 5, 22);
-        merges.push("A" + i + ":C" + i);
-        if (p < pages.length - 1) breaks.push(rows.length);
+        printTableFooter(row,merges,breaks,rows,remaining,
+          rangeLabel+" · 页 / Page / Página "+(p+1)+" / "+pages.length,"C",p<pages.length-1);
       }
     });
   }
