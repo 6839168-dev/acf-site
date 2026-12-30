@@ -32,7 +32,6 @@ export function createReportManagement({
     clear_scope: uiText("清空筛选范围"),
     restore: uiText("恢复"),
     purge: uiText("永久删除"),
-    catalog_cleanup: uiText("清理关联测试资料"),
     clear_bin: uiText("清空回收站"),
     expire: uiText("到期清理"),
     reset: uiText("重置报表"),
@@ -612,23 +611,13 @@ export function createReportManagement({
     password.autocomplete = "current-password";
     phrase.placeholder = uiText("输入“确认重置”");
     const text =
-      uiText("将清除 ") +
-      counts.reports +
-      uiText(" 份正式报表、") +
-      counts.items +
-      uiText(" 项工作、") +
-      counts.drafts +
-      uiText(" 条草稿、") +
-      counts.requests +
-      uiText(" 条申请、") +
-      counts.tasks +
-      uiText(" 项任务、") +
-      counts.versions +
-      uiText(" 个版本及 ") +
-      counts.recycled +
-      uiText(" 条回收记录。重置不可恢复。账号、设置及管理日志保留。");
+      uiText("将永久清空全部业务记录，包括：") + "\n" +
+      uiText("工作报表 ") + counts.reports + uiText(" 份；工作明细 ") + counts.items + uiText(" 项；报表草稿 ") + counts.drafts + uiText(" 条；报表申请 ") + counts.requests + uiText(" 条；报表任务 ") + counts.tasks + uiText(" 条；报表版本 ") + counts.versions + uiText(" 条；报表回收记录 ") + counts.recycled + uiText(" 条。") + "\n" +
+      uiText("计划草稿 ") + counts.plan_drafts + uiText(" 条；计划版本 ") + counts.plan_versions + uiText(" 条；计划申请 ") + counts.plan_requests + uiText(" 条；计划任务 ") + counts.plan_tasks + uiText(" 条；计划回收记录 ") + counts.plan_recycled + uiText(" 条。") + "\n" +
+      uiText("安排通知 ") + counts.publications + uiText(" 条；安排通知草稿 ") + counts.publication_drafts + uiText(" 条；阅读及接收记录 ") + counts.publication_receipts + uiText(" 条；其它业务记录 ") + counts.other_business + uiText(" 条。") + "\n" +
+      uiText("员工账号、密码、授权、基础资料、系统设置及管理审计日志全部保留。操作不可撤销，请先完成备份。");
     if (
-      !(await confirmation(uiText("重置报表系统"), text, {
+      !(await confirmation(uiText("重置业务数据"), text, {
         fields: [passwordField, phrase],
         label: uiText("验证身份并重置"), variant:"danger-confirm",
         validate:()=>phrase.value===uiText("确认重置")&&password.value?true:uiText("请输入管理员密码及“确认重置”"),
