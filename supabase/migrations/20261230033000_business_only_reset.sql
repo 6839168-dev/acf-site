@@ -102,10 +102,12 @@ begin
 end $$;
 -- The old report-only UI can be cached or open during deployment.
 -- Never route an old confirmation to the new, broader business reset.
-revoke all on function public.preview_report_reset(),public.reset_report_system(uuid,text)
- from public,anon,authenticated,service_role;
-revoke all on function acf_private.preview_report_reset(),acf_private.reset_report_system(uuid,text)
- from public,anon,authenticated,service_role;
+-- Drop obsolete signatures (no CASCADE): a cached client cannot access
+-- either the prior report-only action or the broader business reset.
+drop function public.preview_report_reset();
+drop function public.reset_report_system(uuid,text);
+drop function acf_private.preview_report_reset();
+drop function acf_private.reset_report_system(uuid,text);
 revoke all on function acf_private.preview_business_reset(),acf_private.reset_business_data(uuid,text)
  from public,anon,authenticated,service_role;
 create function public.preview_business_reset() returns jsonb
