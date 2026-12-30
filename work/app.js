@@ -11,7 +11,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime, BUSINESS_START_DATE } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, wrapDateInput, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -907,6 +907,7 @@ function view(id, refresh = true) {
   teamSwitch.select(id==="teamPlans"?"plan":"work");
   $("recordActionGroup").hidden = !(id==="admin" || personalFlow);
   const active=id==="planEntry"?"entry":id==="personalPlans"?"records":id==="teamPlans"||id==="records"&&team?"team":id;
+  if(mainNav.selectedKey&&mainNav.selectedKey!==active)window.scrollTo(0,0);
   mainNav.select(active);
   if (id === "entry" && refresh) refreshDaily();
 }
@@ -921,7 +922,7 @@ function syncEntryDate(preferred = $("date").value) {
     field = document.createElement(tag.toLowerCase());
     field.id = "date";
     field.required = true;
-    current.replaceWith(field);
+    (current.parentElement?.classList.contains("uiDateField")?current.parentElement:current).replaceWith(field);
   }
   field.setAttribute("aria-label", uiText("日期"));
   if (tag === "INPUT") {
@@ -939,6 +940,7 @@ function syncEntryDate(preferred = $("date").value) {
     field.value = dates.includes(preferred) ? preferred : end;
   }
   field.disabled = locked;
+  if(tag==="INPUT")wrapDateInput(field);
   const hint = $("dateLockHint");
   if (hint) {
     hint.hidden = !locked;

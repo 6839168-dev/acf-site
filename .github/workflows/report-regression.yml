@@ -157,6 +157,9 @@ jobs:
             fi
           done
 
+      - name: Verify recipient history visibility, paging and permissions
+        run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/received-publication-history-test.sql
+
       - name: Verify ACF business epoch constraints
         run: psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -X -v ON_ERROR_STOP=1 -f supabase/tests/current/business-epoch-test.sql
 
