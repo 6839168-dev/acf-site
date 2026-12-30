@@ -181,16 +181,17 @@ async function refreshPublications(kind){
  const state=publicationState[kind],owner=currentUser()?.id;
  if(!owner||$(publicationKinds[kind].tab).hidden)return;
  const seq=++state.seq;
+ const listSeq=++state.listSeq;
  showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
  const canPublish=teamPermission(publicationKinds[kind].capability);
  const canDelete=teamPermission("can_manage_reports");
  const [mine,drafts,managed,candidates]=await Promise.all([
   db.rpc("my_publications",{kind}).then(check),
   canPublish?db.rpc("my_publication_drafts",{kind}).then(check):Promise.resolve([]),
-  (canPublish||canDelete)?db.rpc("managed_publications",{kind}).then(check):Promise.resolve([]),
+  (canPublish||canDelete)?db.rpc("managed_publications_page",publishedPageArgs(kind,state)).then(check):Promise.resolve([]),
   canPublish?db.rpc("publication_recipient_candidates").then(check):Promise.resolve([])
  ]);
- if(seq!==state.seq||currentUser()?.id!==owner)return;
+ if(seq!==state.seq||listSeq!==state.listSeq||currentUser()?.id!==owner)return;
  if(state.editorOwner!==owner){state.editor=null;state.editorFold=null;state.editMode=false;state.editorBox.replaceChildren();state.editorOwner=owner;}
  const candidateKey=JSON.stringify(candidates);
  if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
@@ -289,10 +290,39 @@ async function refreshPublications(kind){
   state.draftBox.append(card);
  }
  // Formal publications managed by any capability holder.
- state.published=managed.filter(row=>row.status==="published");renderPublishedList(kind,candidates);
+ state.published=managed.slice(0,20);state.hasMore=managed.length>20;renderPublishedList(kind,candidates);
  return mine;
 }
 
+function publishedBounds(state){
+ if(state.filterMode==="month"){
+  const [year,month]=state.filterMonth.split("-").map(Number);
+  if(!year||!month||month<1||month>12)return null;
+  return {from:state.filterMonth+"-01",to:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)};
+ }
+ if(state.filterMode==="year"){
+  const year=Number(state.filterYear);
+  return year>=2000&&year<=2100?{from:year+"-01-01",to:year+"-12-31"}:null;
+ }
+ if(!state.filterStart||!state.filterEnd||state.filterStart>state.filterEnd)return null;
+ return {from:state.filterStart,to:state.filterEnd};
+}
+function publishedPageArgs(kind,state,limit=21,offset=0){
+ const dates=publishedBounds(state);
+ if(!dates)return null;
+ return {kind,from_date:dates.from,to_date:dates.to,timezone_name:factoryTimeZone(),page_size:limit,page_offset:offset};
+}
+async function fetchPublishedPage(kind,candidates,append=false){
+ const state=publicationState[kind],owner=currentUser()?.id,sequence=++state.listSeq;
+ const args=publishedPageArgs(kind,state,21,append?state.published.length:0);
+ if(!args){state.published=[];state.hasMore=false;renderPublishedList(kind,candidates);return;}
+ if(!append){state.published=[];state.hasMore=false;renderPublishedList(kind,candidates);}
+ const rows=check(await db.rpc("managed_publications_page",args));
+ if(sequence!==state.listSeq||currentUser()?.id!==owner)return;
+ state.published=append?[...state.published,...rows.slice(0,20)]:rows.slice(0,20);
+ state.hasMore=rows.length>20;
+ renderPublishedList(kind,candidates);
+}
 function dateKey(value){
  const date=new Date(value);if(Number.isNaN(date.getTime()))return "";
  const parts=new Intl.DateTimeFormat("en-US",{timeZone:factoryTimeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
@@ -301,7 +331,6 @@ function dateKey(value){
 }
 function renderPublishedList(kind,candidates){
  const state=publicationState[kind],box=state.managedBox;box.replaceChildren();
- if(!state.published.length)return;
  const head=node("div");head.className="publicationPublishedHeader";head.append(node("h3",uiText("已发布")));
  if(teamPermission(publicationKinds[kind].capability)||teamPermission("can_manage_reports")){
   const toggle=action(uiText(state.editMode?"完成":"修改"),()=>{state.editMode=!state.editMode;renderPublishedList(kind,candidates);});
@@ -316,22 +345,21 @@ function renderPublishedList(kind,candidates){
  const year=node("input");year.type="number";year.min="2000";year.max="2100";year.value=state.filterYear;year.setAttribute("aria-label",uiText("选择年份"));
  const start=node("input");start.type="date";start.value=state.filterStart;start.setAttribute("aria-label",uiText("开始日期"));
  const end=node("input");end.type="date";end.value=state.filterEnd;end.setAttribute("aria-label",uiText("结束日期"));
- const rerender=()=>{state.visibleLimit=20;renderPublishedList(kind,candidates);};
+ const rerender=()=>{fetchPublishedPage(kind,candidates).catch(error=>msg(translateError(error.message)));};
  mode.onchange=()=>{state.filterMode=mode.value;rerender();};
  month.onchange=()=>{if(month.value){state.filterMonth=month.value;rerender();}};
  year.onchange=()=>{if(year.value){state.filterYear=year.value;rerender();}};
  start.onchange=()=>{state.filterStart=start.value;rerender();};
  end.onchange=()=>{state.filterEnd=end.value;rerender();};
  filters.append(mode,...(state.filterMode==="month"?[month]:state.filterMode==="year"?[year]:[start,end]));box.append(filters);
- const rows=state.published.filter(row=>{
-  const date=dateKey(row.published_at);
-  if(state.filterMode==="month")return date.startsWith(state.filterMonth);
-  if(state.filterMode==="year")return date.startsWith(state.filterYear+"-");
-  return date&&(!state.filterStart||date>=state.filterStart)&&(!state.filterEnd||date<=state.filterEnd);
- }).sort((a,b)=>String(b.published_at||"").localeCompare(String(a.published_at||""))||String(a.id).localeCompare(String(b.id)));
+ const rows=state.published;
  box.append(node("small",uiText("共")+rows.length+uiText("项")));
  if(teamPermission(publicationKinds[kind].capability)){
-  const batch=()=>publicationBatchXlsx(rows.map(row=>({
+  const batch=async()=>{
+   const args=publishedPageArgs(kind,state,101,0);
+   if(!args)throw Error(uiText("请选择有效日期范围"));
+   const selected=check(await db.rpc("managed_publications_page",args));
+   return publicationBatchXlsx(selected.map(row=>({
    kind,title:row.title||publicationKinds[kind].title(),
    periodStart:kind==="arrangement"?row.period_start:null,
    periodEnd:kind==="arrangement"?row.period_end:null,
@@ -340,21 +368,22 @@ function renderPublishedList(kind,candidates){
    publishedAt:row.published_at?publicationTime(row.published_at):""
   })),(kind==="arrangement"?uiText("工作安排"):uiText("通知公告"))+"-"+(
    state.filterMode==="month"?state.filterMonth:state.filterMode==="year"?state.filterYear:state.filterStart+"_"+state.filterEnd)+".xlsx");
+  };
   const controls=createDownloadShareActions({
    downloadLabel:uiText("批量下载"),shareLabel:uiText("批量分享"),
-   onDownload:()=>downloadFile(batch()),
-   onShare:()=>shareFile(batch(),()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe
+   onDownload:async()=>downloadFile(await batch()),
+   onShare:async()=>shareFile(await batch(),()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe
   });
   controls.root.classList.add("publicationBatchActions");
-  controls.setDisabled?.(!rows.length||rows.length>100);
+  controls.setDisabled(!rows.length);
   box.append(controls.root);
  }
 
  const cards=node("div");cards.className="uiCardList publicationPublishedList";
- for(const row of rows.slice(0,state.visibleLimit))cards.append(managedCard(kind,row,candidates));
+ for(const row of rows)cards.append(managedCard(kind,row,candidates));
  if(!rows.length)cards.append(createEmpty(uiText("暂无内容")));
  box.append(cards);
- if(rows.length>state.visibleLimit)box.append(createActionRow(action(uiText("加载更多"),()=>{state.visibleLimit+=20;renderPublishedList(kind,candidates);})));
+ if(state.hasMore)box.append(createActionRow(action(uiText("加载更多"),()=>fetchPublishedPage(kind,candidates,true).catch(error=>msg(translateError(error.message))))));
 }
 function receivedCard(kind,row){
  const card=publicationRecordCard(kind,row,
@@ -463,7 +492,7 @@ function managedCard(kind,row,candidates){
 for(const kind of Object.keys(publicationKinds)){
  const config=publicationKinds[kind];
  const section=node("section");section.id=config.section;section.hidden=true;
- const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),visibleLimit:20,published:[],
+ const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,hasMore:false,published:[],
   unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
   managedBox:node("div"),readBox:node("div")};
  state.unreadBox.classList.add("uiCardList");state.draftBox.classList.add("uiCardList");
