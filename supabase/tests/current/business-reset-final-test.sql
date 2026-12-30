@@ -8,8 +8,8 @@ end $$;
 create temporary table reset_fixture(admin_id uuid, employee_id uuid, session_id uuid, work_day date);
 insert into reset_fixture select gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),acf_private.factory_today();
 insert into auth.users(id,email)
- select admin_id,'admin-'||admin_id::text||'@login.acf.invalid' from reset_fixture
- union all select employee_id,'employee-'||employee_id::text||'@login.acf.invalid' from reset_fixture;
+ select admin_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture
+ union all select employee_id,encode(sha256(gen_random_uuid()::text::bytea),'hex')||'@login.acf.invalid' from reset_fixture;
 insert into public.profiles(id,display_name,is_admin)
  select admin_id,'Reset owner',true from reset_fixture
  union all select employee_id,'Reset employee',false from reset_fixture;
