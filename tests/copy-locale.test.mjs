@@ -102,3 +102,19 @@ const xlsx=reportXlsx(reportRows,"2026-12-22","2026-12-22","es",
 const xlsxText=Buffer.from(await xlsx.arrayBuffer()).toString("utf8");
 assert.match(xlsxText,/Embalaje/);
 assert.doesNotMatch(xlsxText,/\>包装\</);
+
+// Production-line aliases are displayed, not stored, in copy and Excel.
+const lineAliases={"1":{en:"Line One",es:"Línea uno"},"4":{en:"Line Four",es:"Línea cuatro"}};
+const localizedLine=reportText(rows,"Empleado A","es",aliases,lineAliases);
+assert.match(localizedLine,/Embalaje Línea uno/);
+assert.match(localizedLine,/Línea cuatro/);
+assert.doesNotMatch(localizedLine,/包装|\bLine One\b/);
+const lineWorkbook=reportXlsx(reportRows,"2026-12-22","2026-12-22","es",
+  {areaTranslations:aliases,lineTranslations:lineAliases});
+const localizedXlsxText=Buffer.from(await lineWorkbook.arrayBuffer()).toString("utf8");
+assert.match(localizedXlsxText,/Línea uno/);
+assert.match(localizedXlsxText,/Línea cuatro/);
+const {catalogLabel}=await import("../work/area-labels.js");
+assert.equal(catalogLabel("维修","es",{"维修":{es:"Reparación"}}),"Reparación");
+assert.equal(catalogLabel("1A","en",{"1A":{en:"1A"}}),"1A");
+assert.equal(catalogLabel("新快捷词","es",{}),"新快捷词");
