@@ -13,6 +13,11 @@ insert into public.profiles(id,display_name,is_leader,is_admin) select employee,
 insert into acf_private.system_owner(user_id) select admin_id from actors;
 insert into public.report_versions select employee,d-i,1,items,now(),employee,now() from actors cross join generate_series(0,2)i;
 update actors a set items=(select r.items from public.report_versions r where r.user_id=a.employee and r.work_date=a.d);
+-- Seed non-report business data before reducing privileges: prove it is removed.
+insert into public.plan_drafts(user_id,period_start,period_end,content)
+ select employee,d,d,'reset test plan' from actors;
+insert into public.publications(kind,current_version,original_publisher)
+ select 'notice',1,admin_id from actors;
 select set_config('request.headers' ,jsonb_build_object('x-report-generation',generation)::text,true) from acf_private.report_system_state;
 grant select on actors to authenticated;
 set local role authenticated;
@@ -96,7 +101,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id)::text,true);
  prior=public.report_generation();
  ticket=public.preview_report_reset();
- if not (ticket->'counts' ? 'plan_versions') or not (ticket->'counts' ? 'publications') then raise exception 'business reset preview incomplete';end if;
+ if (ticket->'counts'->>'plan_drafts')::int < 1 or (ticket->'counts'->>'publications')::int < 1 then raise exception 'business reset preview incomplete';end if;
  begin perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');raise exception 'reset without reauthentication accepted';
  exception when raise_exception then if sqlerrm<>'请重新验证管理员身份' then raise;end if;end;
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',gen_random_uuid(),'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
