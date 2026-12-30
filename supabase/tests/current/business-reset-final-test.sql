@@ -130,11 +130,20 @@ begin
  raise notice 'business reset: owner generation';
  before_generation=public.report_generation();
  raise notice 'business reset: legacy preview denial';
- -- Old browser must not even preview the old report-only reset.
- begin
-  perform public.preview_report_reset();
-  raise exception 'legacy report-only preview was accepted';
- exception when insufficient_privilege then null;end;
+ -- The legacy API is absent, not merely permission-revoked. Assert the
+ -- catalog directly; the obsolete call cannot be resolved by PostgREST.
+ if to_regprocedure('public.preview_report_reset()') is not null
+  or to_regprocedure('public.reset_report_system(uuid,text)') is not null
+  or to_regprocedure('acf_private.preview_report_reset()') is not null
+  or to_regprocedure('acf_private.reset_report_system(uuid,text)') is not null
+ then raise exception 'obsolete reset routine still exists';end if;
+ if not has_function_privilege('authenticated','public.preview_business_reset()','EXECUTE')
+  or not has_function_privilege('authenticated','public.reset_business_data(uuid,text)','EXECUTE')
+  or has_function_privilege('anon','public.preview_business_reset()','EXECUTE')
+  or has_function_privilege('anon','public.reset_business_data(uuid,text)','EXECUTE')
+  or has_function_privilege('authenticated','acf_private.preview_business_reset()','EXECUTE')
+  or has_function_privilege('authenticated','acf_private.reset_business_data(uuid,text)','EXECUTE')
+ then raise exception 'business reset function ACL mismatch';end if;
  raise notice 'business reset: new preview';
  ticket=public.preview_business_reset();
  raise notice 'business reset: check counts';
@@ -154,12 +163,9 @@ begin
    jsonb_build_object('sub',f.admin_id,'session_id',f.fresh_session,'role','authenticated',
      'amr',jsonb_build_array(jsonb_build_object('method','password',
        'timestamp',ceil(extract(epoch from clock_timestamp())))))::text,true);
- raise notice 'business reset: legacy reset denial';
- -- Even a fresh password and current challenge must not enable cached old RPC.
- begin
-  perform public.reset_report_system((ticket->>'challenge')::uuid,'确认重置');
-  raise exception 'legacy reset was accepted';
- exception when insufficient_privilege then null; end;
+ -- The old signature remains absent even with a fresh owner session.
+ if to_regprocedure('public.reset_report_system(uuid,text)') is not null
+ then raise exception 'legacy reset exposed after reauthentication';end if;
  raise notice 'business reset: execute new reset';
  perform public.reset_business_data((ticket->>'challenge')::uuid,'确认重置');
  raise notice 'business reset: check generation';
