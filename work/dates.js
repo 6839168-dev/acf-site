@@ -18,7 +18,7 @@ export function businessMonthRange(value){
  return monthRange(value);
 }
 export function usMonth(value){
- if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(value))return String(value??"");
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return String(value??"");
  const [y,m]=value.split("-").map(Number);
  return new Intl.DateTimeFormat("en-US",{month:"short",year:"numeric",timeZone:"UTC"}).format(new Date(Date.UTC(y,m-1,1)));
 }
@@ -88,5 +88,5 @@ export function usDateTime(value, timeZone) {
     ...(timeZone ? {timeZone} : {}),
     month: "2-digit", day: "2-digit", year: "numeric",
     hour: "numeric", minute: "2-digit", hour12:true,
-  }).format(instant).replace(/, (?=\\d{1,2}:)/, " ");
+  }).format(instant).replace(/, (?=\d{1,2}:)/, " ");
 }
