@@ -1,3 +1,12 @@
+// Shared row deduplication for paged plans, arrangements and notices.
+export function uniquePageRows(rows,seen,keyOf){
+ return rows.filter(row=>{
+  const key=keyOf(row);
+  if(seen.has(key))return false;
+  seen.add(key);return true;
+ });
+}
+
 // One state machine for personal and team plan pagination.
 // Offsets count raw server rows, not deduplicated visible cards.
 export function createPlanPageState(keyOf,pageSize=100){
@@ -13,11 +22,7 @@ export function createPlanPageState(keyOf,pageSize=100){
   if(request.sequence!==sequence||request.owner!==currentOwner)return null;
   sequence++;
   offset=request.offset+versions.length;
-  const rows=versions.filter(row=>{
-   const key=keyOf(row);
-   if(loaded.has(key))return false;
-   loaded.add(key);return true;
-  });
+  const rows=uniquePageRows(versions,loaded,keyOf);
   return {rows,hasMore:versions.length>=pageSize};
  }
  return {reset,begin,accept};

@@ -423,7 +423,7 @@ assert.match(app,/db.rpc\("my_publication_detail",\{kind,publication_id:id\}\)/)
 assert.doesNotMatch(app,/db.rpc\("publication_history",\{publication_id:row.id\}\)/); // Detailed history remains in the database audit, not a duplicate card action.
 
 assert.match(app,/function preparePublicationState\(kind\)\{[\s\S]*?if\(state.editorOwner!==owner\)\{[\s\S]*?state\.editorBox\][\s\S]*?box\.replaceChildren\(\)[\s\S]*?state\.editor=null;state\.editorFold=null;state\.editMode=false;[\s\S]*?state\.editorOwner=owner;state\.mode=null;/);
-assert.match(app,/state.editor&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
+assert.match(app,/state.editor&&!state.editor.isSaving\(\)&&!state.editor.isDirty\(\)&&state.candidateKey!==candidateKey/);
 
 assert.match(app,/const actionCurrent=\(\)=>pendingRenderedSeq===seq&&me\?\.id===owner/);
 assert.match(app,/guardReminderAction\(actionCurrent,run\)/);
@@ -506,7 +506,7 @@ assert.match(app,/form.hasUnsavedChanges=\(\)=>!sent/);
   fields.job.value="已填写内容";
   assert.equal(guard.workEntryDirty(),false,"reverted edit should be clean");
 }
-assert.match(app,/if\(languageReload \|\| \(!languageUnsavedTarget\(\)&&!planSave.disabled\)\) return;/);
+assert.match(app,/if\(languageReload \|\| \(!languageUnsavedTarget\(\)&&!planSave.disabled&&!publicationSaving\(\)\)\) return;/);
 
 // Navigation must guard an in-progress work request even when leaving via
 // the top-level tabs; the four personal tabs own their single guard already.
@@ -598,3 +598,8 @@ assert.match(catalogSource,/isSaving\(\)\|\|!current\(\)\|\|!isEditing\(\)/);
   system.mode.reset();
   assert.equal(system.modes.at(-1),false);
 }
+
+// In-flight publication creation cannot be discarded or interrupted by navigation.
+assert.match(app,/ownerEmailBusy\|\|settingsSaving\|\|publicationSaving\(\)/);
+assert.match(app,/if\(!discardPublicationEdits\(\)\)return;/);
+assert.match(app,/if\(editor.isSaving\(\)\)\{event.preventDefault\(\);return;\}/);

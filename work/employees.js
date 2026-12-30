@@ -91,7 +91,7 @@ export function createEmployeeActions({db,action,check,askInput,askConfirm,askDi
     if(canReset)buttons.push(employeeResetPasswordButton(id));
     return buttons;
   }
-  return {retireButton, employeeStatusButton, employeeResetPasswordButton, employeeCard, employeeDetails, editEmployeeProfile,employeeCardHeader,activeEmployeeActions};
+  return {retireButton, employeeStatusButton, employeeCard, employeeDetails, employeeCardHeader,activeEmployeeActions};
 }
 
 // Ordered employee RPC paging: fetch all rows without the server row cap.

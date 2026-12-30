@@ -1,8 +1,9 @@
+import {uniquePageRows} from "./plan-pages.js";
 import {createPublicationAction} from "./publication-actions.js";
 import {createRecycleExclusive} from "./recycle.js";
 import {uiText} from "./i18n.js";
 import {publicationXlsx,publicationBatchXlsx} from "./export.js";
-import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,businessDateRange} from "./dates.js";
+import {defaultWorkPlanRange,workPlanRange,planRangeDays,usDateTime,BUSINESS_START_YEAR,businessDateRange,businessMonthRange} from "./dates.js";
 import {node,createDraftActions,createDialog,createCheckboxList,createDateRange,createField,createTextarea,styleDraftSave,createDownloadShareActions,createDateQuery,syncEditModeButton,downloadFile,showLoading,createFoldCard,createEmpty,createRecordCard,confirmDialog,createActionRow,createSegmentedNav,appendPendingCount} from "./ui.js";
 
 export function createPublications({db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser,pending}){
@@ -48,7 +49,7 @@ function publicationUpdatedBanner(kind){
 function publicationBody(items){
  return (items||[]).map(item=>item?.content||"").filter(Boolean).join("\n\n");
 }
-function publicationItems(kind,items){
+function publicationItems(items){
  const box=node("div"),body=node("p",publicationBody(items));
  body.className="preWrap";
  box.append(body);
@@ -113,11 +114,12 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
   }
   return {payload,recipients:picker.values()};
  }
+ let saving=false;
  if(submitLabel){
   const submit=action(submitLabel,async()=>{
-   if(submit.disabled)return;
-   submit.disabled=true;
-   try{await onSubmit(read());}finally{submit.disabled=false;}
+   if(saving)return;
+   saving=true;submit.disabled=true;
+   try{await onSubmit(read());}finally{saving=false;submit.disabled=false;}
   },"primary");
   styleDraftSave(submit);
   form.append(submit);
@@ -128,12 +130,12 @@ function publicationEditor(kind,{initial={},candidates=[],extraRecipients=[],sub
  }
  const initialRecipients=picker.values();
  let baseline=snapshot();
- return {root:form,read,snapshot,isDirty:()=>baseline!==snapshot(),get fields(){return [title,body];},
+ return {root:form,read,snapshot,isSaving:()=>saving,isDirty:()=>baseline!==snapshot(),get fields(){return [title,body];},
   clearItems(){
    body.value="";title.value="";
    if(start&&end){
     const range=defaultWorkPlanRange(today());start.value=range.start;end.value=range.end;
-    start.dispatchEvent(new Event("input",{bubbles:true}));
+    start.dispatchEvent(new Event("change",{bubbles:true}));
    }
    picker.checks.forEach(c=>{c.checked=initialRecipients.includes(c.value);c.dispatchEvent(new Event("change",{bubbles:true}));});
    baseline=snapshot();
@@ -187,7 +189,7 @@ function preparePublicationState(kind){
   for(const box of [state.unreadBox,state.managedBox,state.draftBox,state.editorBox])box.replaceChildren();
   for(const list of [state,state.received]){
    list.filterMode="month";list.filterMonth=today().slice(0,7);list.filterYear=today().slice(0,4);
-   list.filterStart=today().slice(0,8)+"01";list.filterEnd=today();list.published=[];list.hasMore=false;++list.listSeq;
+   list.filterStart=today().slice(0,8)+"01";list.filterEnd=today();list.published=[];list.hasMore=false;list.offset=0;++list.listSeq;
   }
   ++state.seq;
   state.editor=null;state.editorFold=null;state.editMode=false;state.candidates=[];
@@ -211,9 +213,8 @@ function syncPublicationMode(kind,mode){
 }
 async function selectPublicationMode(kind,mode){
  const owner=currentUser()?.id;
- if(!owner||!currentUser()?.active)return false;
+ if(!owner||!currentUser()?.active||publicationSaving())return false;
  const state=preparePublicationState(kind);
- if(mode==="received"&&state.editor?.root.querySelector("button.draftPrimary")?.disabled)return false;
  if(mode==="received"&&state.editor?.isDirty()){
   if(state.switchPending)return false;
   state.switchPending=true;
@@ -248,7 +249,7 @@ async function refreshPublications(kind){
   showLoading(state.unreadBox,uiText("加载中…"),{preserveExisting:true});
   const mine=check(await db.rpc("my_publications_page",publishedPageArgs(kind,list)));
   if(!current())return;
-  list.published=mine.slice(0,20);list.hasMore=mine.length>20;
+  acceptPublishedPage(list,mine);
   renderPublishedList(kind,[],true);
   return mine;
  }
@@ -261,7 +262,7 @@ async function refreshPublications(kind){
  ]);
  if(!current()||!canManagePublications(kind))return;
  const candidateKey=JSON.stringify(candidates);
- if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
+ if(state.editor&&!state.editor.isSaving()&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
  state.candidates=candidates;
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
@@ -286,9 +287,11 @@ async function refreshPublications(kind){
   const fold=createFoldCard(uiText(kind==="notice"?"写通知":"写工作安排"));
    fold.classList.add("publicationEditorFold");fold.append(editor.root);
    fold.querySelector("summary").addEventListener("click",async event=>{
-    if(!fold.open||!editor.isDirty())return;
+    if(!fold.open)return;
+    if(editor.isSaving()){event.preventDefault();return;}
+    if(!editor.isDirty())return;
     event.preventDefault();
-    if(await askDiscard(uiText("有未保存的内容，确定放弃修改吗？"))){editor.clearItems();fold.open=false;}
+    if(await askDiscard(uiText("有未保存的内容，确定放弃修改吗？"))&&current()&&!editor.isSaving()){editor.clearItems();fold.open=false;}
    });
    state.editorFold=fold;state.editorBox.replaceChildren(fold);
  }
@@ -305,7 +308,7 @@ async function refreshPublications(kind){
   const recipients=createFoldCard(uiText("接收人 ")+draft.recipients.length+uiText(" 人"));
   recipients.append(node("p",draft.recipients.map(id=>names.get(id)||uiText("已停用账号")).join("、")));
   card.append(recipients);
-  card.append(publicationItems(kind,draft.items));
+  card.append(publicationItems(draft.items));
   const current=()=>currentUser()?.id===owner&&card.isConnected&&teamPermission(publicationKinds[kind].capability);
   const exclusive=createPublicationAction(current);
   const draftActions=createDraftActions(action,()=>exclusive(async()=>{
@@ -343,36 +346,45 @@ async function refreshPublications(kind){
   state.draftBox.append(card);
  }
  // Formal publications managed by any capability holder.
- state.published=managed.slice(0,20);state.hasMore=managed.length>20;renderPublishedList(kind,candidates);
+ acceptPublishedPage(state,managed);renderPublishedList(kind,candidates);
 }
 
+const PUBLICATION_PAGE_SIZE=20;
 function publishedBounds(state){
- if(state.filterMode==="month"){
-  const [year,month]=state.filterMonth.split("-").map(Number);
-  if(!year||!month||month<1||month>12||state.filterMonth<BUSINESS_START_MONTH)return null;
-  return {from:state.filterMonth+"-01",to:new Date(Date.UTC(year,month,0)).toISOString().slice(0,10)};
- }
- if(state.filterMode==="year"){
-  const year=Number(state.filterYear);
-  return year>=BUSINESS_START_YEAR&&year<=2100?{from:year+"-01-01",to:year+"-12-31"}:null;
- }
- if(!state.filterStart||!state.filterEnd||state.filterStart<BUSINESS_START_DATE||state.filterStart>state.filterEnd)return null;
- return {from:state.filterStart,to:state.filterEnd};
+ try{
+  let dates;
+  if(state.filterMode==="month")dates=businessMonthRange(state.filterMonth);
+  else if(state.filterMode==="year"){
+   const year=Number(state.filterYear);
+   if(!/^\d{4}$/.test(state.filterYear)||year<BUSINESS_START_YEAR||year>2100)return null;
+   dates=businessDateRange(state.filterYear+"-01-01",state.filterYear+"-12-31");
+  }else dates=businessDateRange(state.filterStart,state.filterEnd);
+  return {from:dates.start,to:dates.end};
+ }catch{return null;}
 }
-function publishedPageArgs(kind,state,limit=21,offset=0){
+function publishedPageArgs(kind,state,limit=PUBLICATION_PAGE_SIZE+1,offset=0){
  const dates=publishedBounds(state);
  if(!dates)return null;
  return {kind,from_date:dates.from,to_date:dates.to,timezone_name:factoryTimeZone(),page_size:limit,page_offset:offset};
 }
+// Count raw server rows rather than the number of visible cards: a concurrent
+// publication can shift an offset, but must never duplicate an existing card.
+function acceptPublishedPage(state,rows,append=false){
+ const visible=rows.slice(0,PUBLICATION_PAGE_SIZE);
+ const previous=append?state.published:[];
+ const seen=new Set(previous.map(row=>row.id));
+ state.published=[...previous,...uniquePageRows(visible,seen,row=>row.id)];
+ state.offset=(append?state.offset:0)+visible.length;
+ state.hasMore=rows.length>PUBLICATION_PAGE_SIZE;
+}
 async function fetchPublishedPage(kind,candidates,append=false,received=false){
  const state=received?publicationState[kind].received:publicationState[kind],owner=currentUser()?.id,sequence=++state.listSeq;
- const args=publishedPageArgs(kind,state,21,append?state.published.length:0);
- if(!args){state.published=[];state.hasMore=false;renderPublishedList(kind,candidates,received);return;}
- if(!append){state.published=[];state.hasMore=false;renderPublishedList(kind,candidates,received);}
+ const args=publishedPageArgs(kind,state,PUBLICATION_PAGE_SIZE+1,append?state.offset:0);
+ if(!args){state.published=[];state.hasMore=false;state.offset=0;renderPublishedList(kind,candidates,received);return;}
+ if(!append){state.published=[];state.hasMore=false;state.offset=0;renderPublishedList(kind,candidates,received);}
  const rows=check(await db.rpc(received?"my_publications_page":"managed_publications_page",args));
  if(sequence!==state.listSeq||currentUser()?.id!==owner)return;
- state.published=append?[...state.published,...rows.slice(0,20)]:rows.slice(0,20);
- state.hasMore=rows.length>20;
+ acceptPublishedPage(state,rows,append);
  renderPublishedList(kind,candidates,received);
 }
 function renderPublishedList(kind,candidates,received=false){
@@ -386,17 +398,16 @@ function renderPublishedList(kind,candidates,received=false){
  }
  box.append(head);
  // Shared report date filter: year replaces the report-specific day option.
+ const results=node("div");results.className="publicationResults";
  const rerender=()=>{fetchPublishedPage(kind,candidates,false,received).catch(error=>msg(translateError(error.message)));};
  const query=createDateQuery({
   labels:{month:uiText("按月查看"),year:uiText("按年查看"),range:uiText("日期范围"),
    start:uiText("开始日期"),end:uiText("结束日期"),invalid:uiText("请选择有效日期范围")},
   secondaryMode:"year",yearMax:Number(today().slice(0,4))+3,defaultDate:today(),
-  monthRange:value=>{const [y,m]=(value||"").split("-").map(Number);
-   if(!y||m<1||m>12||value<BUSINESS_START_MONTH)throw Error("Invalid month");
-   return {start:value+"-01",end:new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};},
+  monthRange:businessMonthRange,
   validateRange:businessDateRange,
   onChange:()=>{
-   if(!query.read())return;
+   if(!query.read()){++state.listSeq;results.hidden=true;return;}
    state.filterMode=query.mode;state.filterMonth=query.month.value;
    state.filterYear=query.year.value;state.filterStart=query.start.value;state.filterEnd=query.end.value;
    rerender();
@@ -404,9 +415,9 @@ function renderPublishedList(kind,candidates,received=false){
  });
  query.month.value=state.filterMonth;query.year.value=state.filterYear;
  query.start.value=state.filterStart;query.end.value=state.filterEnd;
- query.select(state.filterMode);box.append(query.root);
+ query.select(state.filterMode);box.append(query.root,results);
  const rows=state.published;
- box.append(node("small",uiText("共")+rows.length+uiText("项")+(state.hasMore?"+":"")));
+ results.append(node("small",uiText("共")+rows.length+uiText("项")+(state.hasMore?"+":"")));
  if(received||teamPermission(publicationKinds[kind].capability)){
   const batch=async()=>{
    const args=publishedPageArgs(kind,state,101,0);
@@ -417,7 +428,7 @@ function renderPublishedList(kind,candidates,received=false){
    for(let offset=0;;offset+=100){
     const page=check(await db.rpc(rpc,{...args,page_size:100,page_offset:offset}));
     if(currentUser()?.id!==owner||state.listSeq!==sequence)throw Error(uiText("内容已变化，请刷新后重试"));
-    for(const row of page)if(!seen.has(row.id)){seen.add(row.id);selected.push(row);}
+    selected.push(...uniquePageRows(page,seen,row=>row.id));
     if(page.length<100)break;
    }
    return publicationBatchXlsx(selected.map(row=>({
@@ -435,21 +446,21 @@ function renderPublishedList(kind,candidates,received=false){
    onShare:async()=>shareFile(await batch(),()=>msg(uiText("当前浏览器不支持直接分享，已下载文件，可在微信中发送。"))),safe
   });
   controls.setDisabled(!rows.length);
-  box.append(controls.root);
+  results.append(controls.root);
  }
 
  const cards=node("div");cards.className="uiCardList publicationPublishedList";
  for(const row of rows)cards.append(received?receivedCard(kind,row):managedCard(kind,row,candidates));
  if(!rows.length)cards.append(createEmpty(uiText("暂无内容")));
- box.append(cards);
- if(state.hasMore)box.append(createActionRow(action(uiText("加载更多"),()=>fetchPublishedPage(kind,candidates,true,received).catch(error=>msg(translateError(error.message))))));
+ results.append(cards);
+ if(state.hasMore)results.append(createActionRow(action(uiText("加载更多"),()=>fetchPublishedPage(kind,candidates,true,received).catch(error=>msg(translateError(error.message))))));
 }
 function receivedCard(kind,row){
  const card=publicationRecordCard(kind,row,
   row.read_at?uiText("已读"):uiText("未读"));
  if(row.is_updated)card.append(publicationUpdatedBanner(kind));
  card.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)));
- card.append(publicationItems(kind,row.items));
+ card.append(publicationItems(row.items));
  const owner=currentUser()?.id;
  const current=()=>Boolean(owner&&currentUser()?.id===owner&&card.isConnected);
  const receivedActions=[];
@@ -477,7 +488,7 @@ function managedCard(kind,row,candidates){
   uiText("第","version")+row.version+uiText("版"));
  card.append(node("small",uiText("发布人：")+(row.publisher_name||"")
   +" · "+publicationTime(row.published_at)));
- card.append(publicationItems(kind,row.items));
+ card.append(publicationItems(row.items));
  const recipients=row.recipients||[];
  const read=recipients.filter(r=>r.read_at);
  const unread=recipients.filter(r=>!r.read_at&&r.active);
@@ -549,9 +560,9 @@ function managedCard(kind,row,candidates){
 for(const kind of Object.keys(publicationKinds)){
  const config=publicationKinds[kind];
  const section=node("section");section.id=config.section;section.hidden=true;
- const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,hasMore:false,published:[],
+ const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,offset:0,hasMore:false,published:[],
   mode:null,manageBox:node("div"),unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
-  managedBox:node("div"),received:{filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,hasMore:false,published:[]}};
+  managedBox:node("div"),received:{filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),listSeq:0,offset:0,hasMore:false,published:[]}};
  state.unreadBox.classList.add("uiCardList");state.draftBox.classList.add("uiCardList");
  state.nav=createSegmentedNav([
   {key:"manage",title:uiText("发布管理")},{key:"received",title:uiText("收到的")}
@@ -585,7 +596,7 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
   const visible=rows.slice(0,pageSize);
   for(const row of visible){
    const card=publicationRecordCard(kind,row,"");
-   card.append(node("small",uiText("发布人：")+row.publisher_name+" · "+publicationTime(row.revoked_at)),publicationItems(kind,row.items));
+   card.append(node("small",uiText("发布人：")+row.publisher_name+" · "+publicationTime(row.revoked_at)),publicationItems(row.items));
    card.append(createActionRow(action(uiText("永久删除"),()=>exclusive(async()=>{
     if(!await askConfirm(uiText("永久删除所选")+" 1"+uiText(" 条回收记录，此操作不可恢复。"),{cancelLabel:uiText("取消"),confirmLabel:uiText("永久删除"),variant:"danger"})||!current())return;
     check(await db.rpc("purge_publications",{kind,publication_ids:[row.id],expected_tokens:[row.change_token]}));
@@ -620,6 +631,9 @@ async function openPublicationRecycle(kind,container=null,onChanged=()=>{}){
  try{await render();}catch(error){if(container&&current())body.textContent=translateError(error.message);throw error;}
  if(!container&&current())publicationDialog(uiText(kind==="arrangement"?"工作安排回收站":"通知回收站"),body);
 }
+function publicationSaving(){
+ return Object.values(publicationState).some(s=>s.editor?.isSaving());
+}
 function publicationDirty(){
  return Object.values(publicationState).some(s=>s.editor?.isDirty());
 }
@@ -642,7 +656,7 @@ async function openPublication(kind,id,version){
  const body=node("div");
  if(row.is_updated)body.append(publicationUpdatedBanner(kind));
  body.append(node("small",(row.publisher_name||"")+" · "+publicationTime(row.published_at)),
-  publicationItems(kind,row.items));
+  publicationItems(row.items));
  showAcknowledgmentDialog({title:publicationSummary(kind,row),body,owner,
   onRead:async()=>{
    check(await db.rpc("read_publication",{publication_id:row.id,version:row.version}));
@@ -651,7 +665,9 @@ async function openPublication(kind,id,version){
 
 
 function discardPublicationEdits(){
- for(const state of Object.values(publicationState))state.editor?.clearItems();
+ if(publicationSaving())return false;
+ for(const state of Object.values(publicationState)){state.editor?.clearItems();if(state.editorFold)state.editorFold.open=false;}
+ return true;
 }
-return {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle};
+return {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationSaving,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle};
 }
