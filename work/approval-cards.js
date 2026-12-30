@@ -6,9 +6,9 @@ import {uiText} from "./i18n.js";
 export function createApprovalGroup(title,count,{showCount=true,pending=false}={}){
   const group=createFoldCard(title);
   if(showCount){
-    const summary=group.querySelector("summary");
+    const summary=group.children[0];
     const number=appendPendingCount(summary,count);
-    if(!pending)number.classList.remove("uiActionCount");
+    if(!pending)number.className="";
   }
   if(!count)group.append(createEmpty(uiText("暂无申请")));
   return group;
