@@ -20,10 +20,13 @@ assert.ok(navOrder.every((pos, i) => pos >= 0 && (i === 0 || pos > navOrder[i-1]
 for (const rpc of ["publication_recipient_candidates","save_publication_draft","my_publication_drafts",
   "update_publication_draft","delete_publication_draft","publish_publication_draft","update_publication",
   "revoke_publication","my_publications","my_unread_publications","read_publication",
-  "hide_publication","managed_publications_page"]) {
+  "hide_publication","managed_publications"]) {
   assert.ok(app.includes(`"${rpc}"`), `app.js must call ${rpc}`);
   assert.ok(sql.includes(`function public.${rpc}`), `SQL must define ${rpc}`);
 }
+const paginationSql=await readFile(new URL("../supabase/migrations/20261230140000_managed_publication_pagination.sql",import.meta.url),"utf8");
+assert.ok(paginationSql.includes("function public.managed_publications_page"),"paginated RPC exists");
+assert.ok(app.includes('db.rpc("managed_publications_page"'),"published listing uses paginated RPC");
 assert.ok(sql.includes("function public.publication_history"),"server-side publication history must remain after removing the redundant UI button");
 assert.ok(!app.includes('db.rpc("publication_history"'),"redundant publication card action must stay removed");
 assert.ok(app.includes('can_publish_arrangements') && app.includes('can_publish_notices'),
