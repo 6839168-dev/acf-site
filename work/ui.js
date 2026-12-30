@@ -406,7 +406,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
  const sync=range.sync;
  const initialDate=()=>{
-  const date=defaultDate||month.value+"-01"||new Date().toISOString().slice(0,10);
+  const date=defaultDate||(month.value?month.value+"-01":"")||new Date().toISOString().slice(0,10);
   return date>=BUSINESS_START_DATE?date:BUSINESS_START_DATE;
  };
  function select(key){
