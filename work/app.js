@@ -571,7 +571,7 @@ teamPlanTab.onclick=safe(async()=>{
  await refreshTeamPlans();
 });
 
-const {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
+const {publicationKinds,publicationSummary,updatePublicationUnreadCounts,publicationSaving,publicationDirty,publicationUnsavedTarget,openPublication,discardPublicationEdits,openPublicationRecycle}=createPublications({
  db,$,safe,action,check,msg,today,factoryTimeZone,teamPermission,view,planRangeLabel,planLabels,copyCard,askConfirm,askDiscard,translateError,shareFile,showAcknowledgmentDialog,currentUser:()=>me,pending:()=>pending()
 });
 
@@ -833,7 +833,7 @@ let settingsNavigationReplay=false;
 document.addEventListener("click",async event=>{
   const target=event.target.closest("#entryTab,#recordsTab,#planTab,#personalPlanTab,#personalRevisionTab,#personalApplicationsTab,#workEntrySwitch,#workRecordsSwitch,#teamTab,#teamWorkSwitch,#teamPlanTab,#arrangementsTab,#noticesTab,#adminTab,#preferencesTab,#logout");
   if(!target || settingsNavigationReplay) return;
-  if(ownerEmailBusy||settingsSaving){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(ownerEmailBusy||settingsSaving||publicationSaving()){event.preventDefault();event.stopImmediatePropagation();return;}
   const dirtyPlan=!planSection.hidden&&target!==planTab&&Boolean(planContent.value.trim());
   const dirtyPublication=publicationDirty()
     &&!Object.values(publicationKinds).some(c=>target.id===c.tab&&!$(c.section).hidden);
@@ -854,7 +854,7 @@ document.addEventListener("click",async event=>{
     if(requestGuardForm&&!await requestGuardForm.canLeave())return;
     if(dirtyPublication){
       if(!await askDiscard(uiText("有未保存的内容，确定放弃吗？")))return;
-      discardPublicationEdits();
+      if(!discardPublicationEdits())return;
       if(!hasUnsavedSettings()&&!dirtyPlan){settingsNavigationReplay=true;try{target.click();}finally{settingsNavigationReplay=false;}return;}
     }
     if(dirtyPlan){
@@ -885,7 +885,7 @@ document.addEventListener("click",async event=>{
   finally { settingsNavigationPending=false; }
 },true);
 window.addEventListener("beforeunload",event=>{
-  if(languageReload || (!languageUnsavedTarget()&&!planSave.disabled)) return;
+  if(languageReload || (!languageUnsavedTarget()&&!planSave.disabled&&!publicationSaving())) return;
   event.preventDefault();
   event.returnValue="";
 });
@@ -1139,11 +1139,9 @@ function editRecord(r) {
   view("entry");
 }
 const fmtDate = usDate;
-let filterMode = "month",
-  loadSeq = 0;
+let loadSeq = 0;
 const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,defaultDate:today(),onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick")}});
 async function range(mode, employeeNames=null) {
-  filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
   if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";reportActions.setDisabled(true);$("from").value=$("to").value="";return;}
@@ -1697,7 +1695,7 @@ async function runPlanExport(isTeam, share) {
 function renderCatalog() {
   const owner=me.id;
   renderCatalogPanel({
-    panel:$("catalogPanel"),settings,db,action,check,msg,askInput,askConfirm,
+    panel:$("catalogPanel"),settings,db,action,check,msg,askConfirm,
     isCurrent:()=>settingsCurrent(owner,()=>teamPermission("can_edit_catalog"))&&!$("admin").hidden,
     isEditing:()=>catalogEditMode.editing,
     isSaving:()=>settingsSaving,
@@ -3709,7 +3707,7 @@ function resumeLanguageEditing(target){
 }
 $("interfaceLanguage").onchange=safe(async()=>{
   const picker=$("interfaceLanguage");
-  if(planSave.disabled||ownerEmailBusy||settingsSaving){picker.value=language;return;}
+  if(planSave.disabled||ownerEmailBusy||settingsSaving||publicationSaving()){picker.value=language;return;}
   const unsaved=languageUnsavedTarget();
   if (unsaved && !await askConfirm(uiText("切换语言后，尚未保存的内容将丢失。")+"\n"+uiText("切换语言后，尚未保存的内容将丢失。",undefined,picker.value),{cancelLabel:uiText("继续编辑"),confirmLabel:uiText("放弃并切换"),variant:"danger"})) {
     picker.value=language;

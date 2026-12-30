@@ -48,12 +48,6 @@ export function planRangeDays(range) {
   const bounds = planRange(range.start,range.end);
   return (Date.parse(bounds.end)-Date.parse(bounds.start))/DAY_MS+1;
 }
-export function planRangesOverlap(a,b) {
-  const left=planRange(a.start,a.end), right=planRange(b.start,b.end);
-  return left.start<=right.end && right.start<=left.end;
-}
-
-
 // Final work-plan model: a single inclusive civil-date range.
 export function workPlanRange(start,end) {
   return businessDateRange(start,end);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 const source = await readFile(new URL("../work/dates.js",import.meta.url),"utf8");
-const {factoryDate,addDays,isOverdue,planRange,planRangeDays,planRangesOverlap,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime,usMonth,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,requireBusinessDate,businessDateRange,businessMonthRange} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {factoryDate,addDays,isOverdue,planRange,planRangeDays,workPlanRange,defaultWorkPlanRange,isWorkPlanOverdue,usDate,usDateTime,usMonth,BUSINESS_START_DATE,BUSINESS_START_MONTH,BUSINESS_START_YEAR,requireBusinessDate,businessDateRange,businessMonthRange} = await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T04:59:59Z")),"2026-12-15");
 assert.equal(factoryDate("America/New_York",new Date("2026-12-16T05:00:00Z")),"2026-12-16");
 assert.equal(factoryDate("America/New_York",new Date("2026-03-08T04:59:59Z")),"2026-03-07");
@@ -23,8 +23,6 @@ assert.equal(planRangeDays({start:"2026-12-18",end:"2026-12-18"}),1);
 assert.throws(()=>planRange("2026-12-20","2026-12-18"),RangeError);
 assert.throws(()=>planRange("2026-02-29","2026-03-01"),RangeError);
 assert.throws(()=>planRange("2026-12-18"),RangeError);
-assert.equal(planRangesOverlap({start:"2026-12-18",end:"2026-12-20"},{start:"2026-12-20",end:"2026-12-22"}),true);
-assert.equal(planRangesOverlap({start:"2026-12-18",end:"2026-12-20"},{start:"2026-12-21",end:"2026-12-22"}),false);
 console.log("Date range regression passed");
 
 assert.deepEqual(defaultWorkPlanRange("2026-12-16"),{start:"2026-12-17",end:"2026-12-17"});

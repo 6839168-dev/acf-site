@@ -6,7 +6,7 @@ import {node,createInput,createFoldCard,createField,confirmDialog,sortButton} fr
 import {uiText} from "./i18n.js";
 
 export function renderCatalogPanel({
-  panel,settings,db,action,check,msg,askInput,askConfirm,
+  panel,settings,db,action,check,msg,askConfirm,
   isCurrent,isEditing,isSaving,setSaving,onSaved,reloadAdmin
 }) {
   const current=isCurrent;

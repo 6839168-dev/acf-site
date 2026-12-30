@@ -148,10 +148,16 @@ async function verifyPublicationPanels(){
   }
   let user={id:"publisher",active:true,display_name:"QA"},permissions=["can_publish_arrangements"],allowDiscard=false,dialogCount=0;
   const calls=[];
+  let saveRelease=null,receivedPages=null;
   const tick=()=>new Promise(r=>setTimeout(r,20));
   const $=id=>elements[id]||host.querySelector("#"+id);
   const ui=createPublications({
-    db:{rpc:async(name,args)=>{calls.push({name,args});return name==="my_publication_detail"?[{id:"old",title:"old",items:[{content:"body"}],version:1}]:[];}},
+    db:{rpc:async(name,args)=>{
+      calls.push({name,args});
+      if(name==="save_publication_draft")return new Promise(resolve=>{saveRelease=()=>resolve([]);});
+      if(name==="my_publications_page"&&receivedPages)return receivedPages[args.page_offset]||[];
+      return name==="my_publication_detail"?[{id:"old",title:"old",items:[{content:"body"}],version:1}]:[];
+    }},
     $,safe:fn=>fn,action:bindAction(fn=>fn),check:r=>r,msg:()=>{},today:()=>"2026-12-30",factoryTimeZone:()=>"UTC",
     teamPermission:p=>permissions.includes(p),view:id=>{for(const kind of ["arrangements","notices"])$(kind).hidden=kind!==id;},
     planRangeLabel:(a,b)=>a+"-"+b,planLabels:["Start","End"],copyCard:()=>{},askConfirm:async()=>true,
@@ -167,12 +173,40 @@ async function verifyPublicationPanels(){
     ui.updatePublicationUnreadCounts([{kind:"arrangement"},{kind:"arrangement"},{kind:"notice"}],user.id);
     assert(panel.buttons[1].querySelector(".uiActionCount")?.textContent.includes("2"),"Unread count must be red and category-specific");
     const title=panel.manage.querySelector(".publicationEditor input");
-    const fold=title.closest("details");fold.open=true;title.value="Draft not saved";
+    const fold=title.closest("details");fold.open=true;
+    const form=title.closest(".publicationEditor");
+    title.value="Saving draft";form.querySelector("textarea").value="Body";
+    form.querySelector("button.draftPrimary").click();await tick();
+    assert(ui.publicationSaving()&&saveRelease,"Draft save remains busy until RPC settles");
+    allowDiscard=true;
+    fold.querySelector("summary").click();panel.buttons[1].click();await tick();
+    assert(fold.open&&panel.received.hidden&&title.value==="Saving draft","Saving cannot be discarded or closed");
+    assert(ui.discardPublicationEdits()===false,"Global discard must refuse in-flight saving");
+    saveRelease();await tick();
+    assert(!ui.publicationSaving()&&!fold.open&&title.value==="","Successful save clears draft and releases guard");
+    allowDiscard=false;fold.open=true;title.value="Draft not saved";
     calls.length=0;panel.buttons[1].click();await tick();
     assert(panel.received.hidden&&title.value==="Draft not saved"&&!calls.length,"Cancel keeps unsaved editor and mode");
     allowDiscard=true;panel.buttons[1].click();await tick();
     assert(panel.manage.hidden&&!panel.received.hidden&&title.value===""&&!fold.open,"Discard switches to inbox");
     assert(calls.map(c=>c.name).join(",")==="my_publications_page","Inbox must only load received history");
+    // Simulate a newly published row shifting the server offset between pages.
+    const row=i=>({id:String(i),title:"Row "+i,items:[{content:"Body"}],version:1,published_at:"2026-12-30T12:00:00Z",period_start:"2026-12-30",period_end:"2026-12-30"});
+    receivedPages={0:Array.from({length:21},(_,i)=>row(i)),20:Array.from({length:21},(_,i)=>row(i+19)),40:[row(39),row(40)]};
+    panel.buttons[0].click();await tick();panel.buttons[1].click();await tick();
+    const loadMore=()=>[...panel.received.querySelectorAll("button")].find(b=>b.textContent==="加载更多");
+    assert(panel.received.querySelectorAll(".publicationCard").length===20,"Initial page size");
+    loadMore().click();await tick();
+    assert(panel.received.querySelectorAll(".publicationCard").length===39,"Duplicate shifted row is not rendered twice");
+    loadMore().click();await tick();
+    assert(calls.filter(c=>c.name==="my_publications_page").at(-1).args.page_offset===40,"Offset counts server rows, not cards");
+    assert(panel.received.querySelectorAll(".publicationCard").length===41,"Third page completes unique history");
+    const dateQuery=panel.received.querySelector(".dateQuery");
+    dateQuery.querySelector(".uiSegmented--date").children[2].click();await tick();
+    const invalidStart=panel.received.querySelector(".dateQueryRange input");
+    invalidStart.value="2025-12-31";invalidStart.dispatchEvent(new Event("change"));await tick();
+    assert(panel.received.querySelector(".publicationResults").hidden,"Invalid date cannot display or export the previous range");
+    receivedPages=null;
     panel.received.querySelector(".uiSegmented--date").children[1].click();await tick();
     panel.received.querySelector(".dateQuery select").value="2027";
     panel.received.querySelector(".dateQuery select").dispatchEvent(new Event("change"));await tick();
