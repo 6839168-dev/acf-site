@@ -122,3 +122,21 @@ const {renderCatalogPanel}=await import("../work/catalog.js");
 assert.equal(typeof renderCatalogPanel,"function");
 assert.match(catalog,/onSaved\(saved\);/);
 assert.doesNotMatch(app,/function editArea\(/);
+
+// Employee management has a persistent order distinct from Excel/report
+// ordering, with stable fallback for unranked entries.
+{
+  const {compareEmployeeManagement}=await import("../work/employees.js");
+  const users=[{id:"b",display_name:"员工B",display_order:20},
+    {id:"a",display_name:"员工A",display_order:10},
+    {id:"c",display_name:"员工C",display_order:30}];
+  assert.deepEqual(users.sort((a,b)=>compareEmployeeManagement(a,b,"zh-CN")).map(x=>x.id),["a","b","c"]);
+  assert.ok(compareEmployeeManagement({id:"a",display_name:"A",display_order:null},
+    {id:"b",display_name:"B",display_order:1})>0);
+  const app=await readFile(new URL("../work/app.js",import.meta.url),"utf8");
+  assert.match(app,/db\.rpc\("move_employee_order",\{/);
+  assert.match(app,/employeeOrderSaving=true;/);
+  assert.match(app,/employeeEditMode/);
+  assert.match(app,/sortButton\(action\(uiText\("上移"\)/);
+  assert.match(app,/compareEmployeeManagement\(a,b,language\)/);
+}
