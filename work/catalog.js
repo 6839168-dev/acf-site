@@ -63,7 +63,7 @@ export function renderCatalogPanel({
         setSaving(true);
         try {
           if(await change()!==false) await save();
-        } catch(e) {if(current())renderCatalog(); throw e;}
+        } catch(e) {if(current())onSaved(settings); throw e;}
         finally{setSaving(false);}
       },variant);
     }
