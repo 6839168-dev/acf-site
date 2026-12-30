@@ -191,9 +191,9 @@ async function refreshPublications(kind){
   canPublish?db.rpc("publication_recipient_candidates").then(check):Promise.resolve([])
  ]);
  if(seq!==state.seq||currentUser()?.id!==owner)return;
- if(state.editorOwner!==owner){state.editor=null;state.editorBox.replaceChildren();state.editorOwner=owner;}
+ if(state.editorOwner!==owner){state.editor=null;state.editorFold=null;state.editMode=false;state.editorBox.replaceChildren();state.editorOwner=owner;}
  const candidateKey=JSON.stringify(candidates);
- if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorBox.replaceChildren();}
+ if(state.editor&&!state.editor.isDirty()&&state.candidateKey!==candidateKey){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
  state.candidates=candidates;
  const names=new Map(candidates.map(c=>[c.employee_id,c.display_name]));
  // Editor (publishers only); rebuilt only when absent so typing survives.
@@ -209,15 +209,22 @@ async function refreshPublications(kind){
     check(await db.rpc("save_publication_draft",{kind,payload,recipients,request_id:attempt.id}));
     attempt=null;
     if(!current())return;
-    if(editor.snapshot()===snapshot)editor.clearItems();
+    if(editor.snapshot()===snapshot){editor.clearItems();if(state.editorFold)state.editorFold.open=false;}
     msg(uiText("草稿已保存"));
     await refreshPublications(kind);
    }});
   state.editor=editor;
   state.candidateKey=candidateKey;
-  state.editorBox.replaceChildren(node("h3",uiText(kind==="notice"?"写通知":"写工作安排")),state.editor.root);
+  const fold=createFoldCard(uiText(kind==="notice"?"写通知":"写工作安排"));
+   fold.classList.add("publicationEditorFold");fold.append(editor.root);
+   fold.querySelector("summary").addEventListener("click",async event=>{
+    if(!fold.open||!editor.isDirty())return;
+    event.preventDefault();
+    if(await askDiscard(uiText("有未保存的内容，确定放弃修改吗？"))){editor.clearItems();fold.open=false;}
+   });
+   state.editorFold=fold;state.editorBox.replaceChildren(fold);
  }
- if(!canPublish){state.editor=null;state.editorBox.replaceChildren();}
+ if(!canPublish){state.editor=null;state.editorFold=null;state.editorBox.replaceChildren();}
  // Received: unread expanded, read collapsed, hidden omitted.
  const visible=mine.filter(r=>!r.hidden);
  const unread=visible.filter(r=>!r.read_at),read=visible.filter(r=>r.read_at);
@@ -282,11 +289,52 @@ async function refreshPublications(kind){
   state.draftBox.append(card);
  }
  // Formal publications managed by any capability holder.
- state.managedBox.replaceChildren();
- const published=managed.filter(row=>row.status==="published");
- if(published.length)state.managedBox.append(node("h3",uiText("已发布")));
- for(const row of published)state.managedBox.append(managedCard(kind,row,candidates));
+ state.published=managed.filter(row=>row.status==="published");renderPublishedList(kind,candidates);
  return mine;
+}
+
+function dateKey(value){
+ const date=new Date(value);if(Number.isNaN(date.getTime()))return "";
+ const parts=new Intl.DateTimeFormat("en-US",{timeZone:factoryTimeZone(),year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date);
+ const get=key=>parts.find(p=>p.type===key)?.value||"";
+ return get("year")+"-"+get("month")+"-"+get("day");
+}
+function renderPublishedList(kind,candidates){
+ const state=publicationState[kind],box=state.managedBox;box.replaceChildren();
+ if(!state.published.length)return;
+ const head=node("div");head.className="publicationPublishedHeader";head.append(node("h3",uiText("已发布")));
+ if(teamPermission(publicationKinds[kind].capability)||teamPermission("can_manage_reports")){
+  const toggle=action(uiText(state.editMode?"完成":"修改"),()=>{state.editMode=!state.editMode;renderPublishedList(kind,candidates);});
+  toggle.classList.add("publicationEditToggle");toggle.setAttribute("aria-pressed",String(state.editMode));head.append(toggle);
+ }
+ box.append(head);
+ const filters=node("div");filters.className="publicationFilters";
+ const mode=node("select");mode.setAttribute("aria-label",uiText("查看方式"));
+ for(const [value,label] of [["month","按月查看"],["year","按年查看"],["range","日期范围"]])mode.append(new Option(uiText(label),value));
+ mode.value=state.filterMode;
+ const month=node("input");month.type="month";month.value=state.filterMonth;month.setAttribute("aria-label",uiText("选择月份"));
+ const year=node("input");year.type="number";year.min="2000";year.max="2100";year.value=state.filterYear;year.setAttribute("aria-label",uiText("选择年份"));
+ const start=node("input");start.type="date";start.value=state.filterStart;start.setAttribute("aria-label",uiText("开始日期"));
+ const end=node("input");end.type="date";end.value=state.filterEnd;end.setAttribute("aria-label",uiText("结束日期"));
+ const rerender=()=>{state.visibleLimit=20;renderPublishedList(kind,candidates);};
+ mode.onchange=()=>{state.filterMode=mode.value;rerender();};
+ month.onchange=()=>{if(month.value){state.filterMonth=month.value;rerender();}};
+ year.onchange=()=>{if(year.value){state.filterYear=year.value;rerender();}};
+ start.onchange=()=>{state.filterStart=start.value;rerender();};
+ end.onchange=()=>{state.filterEnd=end.value;rerender();};
+ filters.append(mode,...(state.filterMode==="month"?[month]:state.filterMode==="year"?[year]:[start,end]));box.append(filters);
+ const rows=state.published.filter(row=>{
+  const date=dateKey(row.published_at);
+  if(state.filterMode==="month")return date.startsWith(state.filterMonth);
+  if(state.filterMode==="year")return date.startsWith(state.filterYear+"-");
+  return date&&(!state.filterStart||date>=state.filterStart)&&(!state.filterEnd||date<=state.filterEnd);
+ }).sort((a,b)=>String(b.published_at||"").localeCompare(String(a.published_at||""))||String(a.id).localeCompare(String(b.id)));
+ box.append(node("small",uiText("共")+rows.length+uiText("项")));
+ const cards=node("div");cards.className="uiCardList publicationPublishedList";
+ for(const row of rows.slice(0,state.visibleLimit))cards.append(managedCard(kind,row,candidates));
+ if(!rows.length)cards.append(createEmpty(uiText("暂无内容")));
+ box.append(cards);
+ if(rows.length>state.visibleLimit)box.append(createActionRow(action(uiText("加载更多"),()=>{state.visibleLimit+=20;renderPublishedList(kind,candidates);})));
 }
 function receivedCard(kind,row){
  const card=publicationRecordCard(kind,row,
@@ -354,7 +402,7 @@ function managedCard(kind,row,candidates){
  const canRemove=()=>current()&&teamPermission("can_manage_reports");
  const exclusive=createPublicationAction(current);
  const managedActions=[];
- if(row.status==="published"&&canPublish){
+ if(row.status==="published"&&canPublish&&publicationState[kind].editMode){
   managedActions.push(
    action(uiText("修改"),()=>exclusive(async()=>{
     if(!canEdit())return false;
@@ -378,7 +426,7 @@ function managedCard(kind,row,candidates){
     await refreshPublicationAndPending(kind);
    })));
  }
- if(row.status==="published"&&canDelete){
+ if(row.status==="published"&&canDelete&&publicationState[kind].editMode){
   managedActions.push(action(uiText("删除"),()=>exclusive(async()=>{
     if(!canRemove())return false;
     if(!await askConfirm(uiText("删除后接收人不再看到此内容，并移入回收站。"),{cancelLabel:uiText("保留"),confirmLabel:uiText("删除"),variant:"danger"})||!canRemove())return false;
@@ -395,7 +443,7 @@ function managedCard(kind,row,candidates){
 for(const kind of Object.keys(publicationKinds)){
  const config=publicationKinds[kind];
  const section=node("section");section.id=config.section;section.hidden=true;
- const state=publicationState[kind]={seq:0,editor:null,candidates:[],
+ const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),visibleLimit:20,published:[],
   unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
   managedBox:node("div"),readBox:node("div")};
  section.append(state.unreadBox,state.editorBox,
