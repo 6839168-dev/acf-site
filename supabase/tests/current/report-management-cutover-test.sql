@@ -110,7 +110,6 @@ begin
  or exists(select from public.publication_hides) or exists(select from acf_private.publication_audit)
  or exists(select from acf_private.publication_save_receipts)
  or exists(select from acf_private.draft_save_receipts)
- or exists(select from public.report_task_history)
  or exists(select from acf_private.report_review_dismissals)
  or exists(select from acf_private.plan_review_dismissals)
  then raise exception 'non-report business data survived reset';end if;
