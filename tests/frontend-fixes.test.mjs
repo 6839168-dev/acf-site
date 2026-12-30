@@ -526,7 +526,7 @@ const approvalCardsSource=await read("work/approval-cards.js");
 assert.match(approvalCardsSource,/if\(!pending\)number\.className="";/);
 const employeeHtml=await read("cloud-work.html");
 assert.match(employeeHtml,/id="employeeEditToggle"[^>]*hidden>修改<\/button>/);
-assert.match(app,/let employeeEditMode=false;/);
+assert.match(app,/let employeeEditMode=false,employeeOrderSaving=false;/);
 assert.match(app,/details\.hidden=!employeeEditMode;/);
 assert.match(app,/opened\.some\(d=>d\.hasUnsavedChanges\?\.\(\)\)/);
 assert.match(app,/employeeEditToggle\.onclick=safe\(async\(\)=>/);
