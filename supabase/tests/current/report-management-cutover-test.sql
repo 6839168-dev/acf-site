@@ -114,6 +114,8 @@ begin
  or exists(select from public.publication_drafts) or exists(select from public.publication_versions)
  or exists(select from public.publication_recipients) or exists(select from public.publication_reads)
  or exists(select from public.publication_hides) or exists(select from acf_private.publication_audit)
+ or exists(select from acf_private.business_restore_history)
+ or exists(select from acf_private.full_restore_history)
  or exists(select from acf_private.publication_save_receipts)
  or exists(select from acf_private.draft_save_receipts)
  or exists(select from acf_private.report_review_dismissals)
