@@ -6,6 +6,10 @@ const ui=await readFile(new URL("../work/ui.js",import.meta.url),"utf8");
 const uiCss=await readFile(new URL("../work/ui.css",import.meta.url),"utf8");
 const messages=await readFile(new URL("../work/messages.js",import.meta.url),"utf8");
 
+// Admin disclosure order follows daily operations before system maintenance.
+const adminOrder=["员工管理","基础资料管理","系统设置","备份与恢复","数据管理"].map(label=>html.indexOf("<summary>"+label+"</summary>"));
+assert.ok(adminOrder.every((pos,i)=>pos>=0&&(i===0||pos>adminOrder[i-1])),"Admin disclosure order must put catalog before system settings");
+
 // Management actions live in the 管理 area in one dropdown row; the report
 // page keeps only the work/plan switch, filters and export.
 assert.ok(app.includes('$("admin").prepend(group)'),"Management actions must move into the admin section");
