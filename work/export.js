@@ -410,9 +410,19 @@ function printTableFooter(row,merges,breaks,rows,remaining,label,lastColumn,hasN
 // One shared portrait, borderless, Word-like Excel layout for both types of
 // published document. Body and names are never shortened: long sections are
 // broken into print-safe rows and explicit Letter-paper page breaks.
-export function publicationXlsx({kind,title,periodStart,periodEnd,recipients=[],body,
-  publisher="",publishedAt=""}={}){
- if(!["arrangement","notice"].includes(kind))throw Error("无效的文件类型");
+export function publicationXlsx(document={}) {
+ return publicationWorkbook([document]);
+}
+// Every selected publication keeps its original formal document layout in a separate worksheet.
+export function publicationBatchXlsx(documents,filename="安排通知-批量导出.xlsx"){
+ if(!Array.isArray(documents)||!documents.length)throw Error("没有可导出的内容");
+ if(documents.length>100)throw Error("每次最多导出100条，请缩小日期范围");
+ return publicationWorkbook(documents,filename);
+}
+function publicationWorkbook(documents,filename=null){
+ const sheets=[],makeSheet=sheetMaker(sheets);
+ for(const [index,document] of documents.entries()){
+ const {kind,title,periodStart,periodEnd,recipients=[],body,publisher="",publishedAt=""}=document;
  const heading=kind==="arrangement"
   ?"工作安排 / Work Arrangement / Plan de trabajo"
   :"通知公告 / Notice / Aviso";
@@ -421,10 +431,9 @@ export function publicationXlsx({kind,title,periodStart,periodEnd,recipients=[],
  const period=kind==="arrangement" ?
   (periodStart&&periodEnd?(usDate(periodStart)+(periodStart===periodEnd?"":" — "+usDate(periodEnd))):""):"";
  const names=(Array.isArray(recipients)?recipients:[]).map(x=>String(x||"").trim()).filter(Boolean).join("、");
- const sheets=[],makeSheet=sheetMaker(sheets);
  const setup={orientation:"portrait",scale:85,
   margins:{left:0.65,right:0.65,top:0.7,bottom:0.7}};
- makeSheet("正式文件",[10,12,14,14,12,10],setup,(row,merges,breaks,rows)=>{
+ makeSheet(documents.length===1?"正式文件":String(index+1).padStart(3,"0")+"-"+name.replace(/[\\/:*?"<>|\[\]]/g,"").slice(0,23),[10,12,14,14,12,10],setup,(row,merges,breaks,rows)=>{
   let used=0;
   const pageBudget=680; // Letter height after margins at the chosen print scale.
   const add=(text,style,height)=>{
@@ -463,8 +472,11 @@ export function publicationXlsx({kind,title,periodStart,periodEnd,recipients=[],
    addWrapped(value,14,{width:65,lineLimit:6,lineHeight:14,minHeight:20});
   }
  });
- const safe=name.replace(/[\\/:*?"<>|]/g,"").slice(0,40)||"文件";
- return buildWorkbook(sheets,(kind==="arrangement"?"工作安排":"通知公告")+"-"+safe+".xlsx");
+
+ }
+ const first=documents[0];
+ const safe=String(first.title||"文件").replace(/[\\/:*?"<>|]/g,"").slice(0,40)||"文件";
+ return buildWorkbook(sheets,filename||((first.kind==="arrangement"?"工作安排":"通知公告")+"-"+safe+".xlsx"));
 }
 
 // Readable multi-sheet export, separate from the lossless JSON backup required
