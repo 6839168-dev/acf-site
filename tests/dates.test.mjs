@@ -38,7 +38,7 @@ console.log("Unified work plan range regression passed");
 
 assert.equal(usDate("2026-12-17"),"12/17/2026");
 assert.equal(usDate("2026-01-05"),"01/05/2026");
-assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026, 6:43 PM$/);
+assert.match(usDateTime("2026-12-17T23:43:00Z","America/New_York"),/^12\/17\/2026 6:43 PM$/);
 console.log("US display date regression passed");
 
 assert.equal(BUSINESS_START_DATE,"2026-01-01");
