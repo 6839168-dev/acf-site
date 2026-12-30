@@ -233,7 +233,7 @@ async function refreshPublications(kind){
  for(const row of unread)state.unreadBox.append(receivedCard(kind,row));
  state.readBox.replaceChildren();
  if(read.length){
-  const details=createFoldCard(uiText("已读")+"（"+read.length+"）");
+  const details=createFoldCard(uiText("已读")+"（"+read.length+"）");details.classList.add("uiCardList");
   for(const row of read)details.append(receivedCard(kind,row));
   state.readBox.append(details);
  }
@@ -466,6 +466,7 @@ for(const kind of Object.keys(publicationKinds)){
  const state=publicationState[kind]={seq:0,editor:null,editorFold:null,editMode:false,candidates:[],filterMode:"month",filterMonth:today().slice(0,7),filterYear:today().slice(0,4),filterStart:today().slice(0,8)+"01",filterEnd:today(),visibleLimit:20,published:[],
   unreadBox:node("div"),editorBox:node("div"),draftBox:node("div"),
   managedBox:node("div"),readBox:node("div")};
+ state.unreadBox.classList.add("uiCardList");state.draftBox.classList.add("uiCardList");
  section.append(state.unreadBox,state.editorBox,
   state.draftBox,state.managedBox,state.readBox);
  $("preferences").before(section);
