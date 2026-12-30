@@ -25,8 +25,8 @@ select set_config('request.headers',jsonb_build_object('x-report-generation',gen
  from acf_private.report_system_state;
 -- Populate every business relation, including a revoked publication and
 -- historical receipts. These are maintenance-only fixtures, not API grants.
-insert into public.report_versions(user_id,work_date,revision,items,recorded_by)
- select employee_id,work_day,1,'[{"shift":"日班","area":"","line":"","job":"reset report","hours":1,"status":"完成","note":""}]'::jsonb,employee_id from reset_fixture;
+insert into public.report_versions(user_id,work_date,revision,items,recorded_by,effective_submitted_at)
+ select employee_id,work_day,1,'[{"shift":"日班","area":"","line":"","job":"reset report","hours":1,"status":"完成","note":""}]'::jsonb,employee_id,now() from reset_fixture;
 insert into public.work_drafts(user_id,work_date,shift,job,hours,status)
  select employee_id,work_day,'日班','reset draft',1,'完成' from reset_fixture;
 insert into public.report_requests(user_id,work_date,base_revision,items)
