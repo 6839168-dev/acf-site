@@ -17,7 +17,7 @@ returns jsonb language sql stable security definer set search_path='' as $$
    +(select count(*) from public.publication_reads)
    +(select count(*) from public.publication_hides),
   'other_business',
-   +(select count(*) from acf_private.report_review_dismissals)
+    (select count(*) from acf_private.report_review_dismissals)
    +(select count(*) from acf_private.plan_review_dismissals)
    +(select count(*) from acf_private.draft_save_receipts)
    +(select count(*) from acf_private.publication_save_receipts)
