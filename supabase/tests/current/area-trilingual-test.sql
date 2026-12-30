@@ -18,10 +18,21 @@ begin
  or settings_row.area_translations->'多片锯'->>'es'<>'Sierra múltiple'
  then raise exception 'Area default translations mismatch';end if;
  if not pg_catalog.has_function_privilege('authenticated',
-  'public.save_area_catalog(text[],text[],jsonb,text[],text[],jsonb)','EXECUTE')
+  'public.save_multilingual_catalog(text,text[],text[],jsonb,text[],text[],jsonb)','EXECUTE')
  or pg_catalog.has_function_privilege('anon',
+  'public.save_multilingual_catalog(text,text[],text[],jsonb,text[],text[],jsonb)','EXECUTE')
+ or pg_catalog.has_function_privilege('authenticated',
   'public.save_area_catalog(text[],text[],jsonb,text[],text[],jsonb)','EXECUTE')
- then raise exception 'Area catalog grant mismatch';end if;
+ or pg_catalog.has_function_privilege('authenticated',
+  'public.save_catalog_choices(text,text[],text[],text[],text[])','EXECUTE')
+ then raise exception 'Unified catalog grant mismatch';end if;
+ if settings_row.line_translations->'1A'->>'en'<>'1A'
+ or settings_row.line_translations->'2B'->>'es'<>'2B'
+ or settings_row.quick_word_translations->'维修'->>'en'<>'Repair'
+ or settings_row.quick_word_translations->'维修'->>'es'<>'Reparación'
+ or settings_row.quick_word_translations->'清理'->>'es'<>'Limpieza'
+ then raise exception 'Line and shortcut default translations mismatch';end if;
+ if cardinality(settings_row.quick_words)<>6 then raise exception 'Shortcut catalog changed';end if;
  if to_regprocedure('acf_private.expand_backup_configuration(jsonb)') is null then
   raise exception 'Legacy configuration backup expander missing';
  end if;

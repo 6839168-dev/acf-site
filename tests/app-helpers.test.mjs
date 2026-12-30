@@ -92,12 +92,13 @@ await import("./approval-cards.test.mjs");
 await import("./approval-operations.test.mjs");
 
 
-// Only the system's fixed UI text is translated. Catalog and shortcut
-// values must be rendered and inserted as the raw strings saved by admin.
+// Business text remains unchanged, but editable catalog aliases display in
+// the selected interface language. Personal shortcuts remain literal.
 assert.ok(!app.includes("createAreaLabel")&&!app.includes("presetWords"));
-assert.match(app,/o\.textContent = \(id==="area"\?displayArea\(v\):v\) \|\| uiText\("不填写"\);/);
-assert.match(app,/\$\("quick"\)\.append\(action\(w, \(\) => \{/);
-assert.match(app,/\$\("job"\)\.value \+= \(\$\("job"\)\.value \? " " : ""\) \+ w;/);
+assert.match(app,/o\.textContent = \(id==="area"\?displayArea\(v\):id==="line"\?displayLine\(v\):v\) \|\| uiText\("不填写"\);/);
+assert.match(app,/\$\("quick"\)\.append\(action\(label, \(\) => \{/);
+assert.match(app,/\$\("job"\)\.value \+= \(\$\("job"\)\.value \? " " : ""\) \+ label;/);
+assert.match(app,/const label=customWords\?w:displayCatalog\("quick",w\);/);
 
 // The approved 2026-12-29 production catalog is the immutable initial
 // installation baseline, not an instruction to overwrite a running system.
@@ -111,11 +112,12 @@ for(const [kind,values] of Object.entries(expectedCatalog)){
 }
 assert.match(resetSeed,/inactive_quick_words,inactive_areas,inactive_lines/);
 
-// The area catalog is a dedicated atomic write with a translation snapshot.
-// The independent line-number and quick-word RPC is unchanged.
-assert.match(catalog,/db\.rpc\("save_area_catalog",\{\.\.\.args,previous_translations:/);
-assert.match(catalog,/db\.rpc\("save_catalog_choices",\{kind:key,\.\.\.args\}\)/);
-assert.match(app,/const displayArea=value=>areaLabel\(value,language,settings\?\.area_translations\);/);
+// All three catalogs use a single atomic RPC and one trilingual editor.
+assert.match(catalog,/db\.rpc\("save_multilingual_catalog",\{/);
+assert.match(catalog,/kind:key,\.\.\.args,previous_translations:settings\[translationField\]/);
+assert.match(catalog,/async function editCatalogValue\(initial=""\)/);
+assert.match(app,/const displayArea=value=>displayCatalog\("area",value\);/);
+assert.match(app,/const displayLine=value=>displayCatalog\("line",value\);/);
 assert.match(catalog,/translations\[result\.name\]=\{en:result\.en,es:result\.es\};/);
 assert.match(app,/renderCatalogPanel\(\{/);
 const {renderCatalogPanel}=await import("../work/catalog.js");
@@ -140,3 +142,6 @@ assert.doesNotMatch(app,/function editArea\(/);
   assert.match(app,/sortButton\(action\(uiText\("上移"\)/);
   assert.match(app,/compareEmployeeManagement\(a,b,language\)/);
 }
+
+assert.match(catalog,/if\(current\(\)\)onSaved\(settings\);/);
+assert.doesNotMatch(catalog,/renderCatalog\(\)/);
