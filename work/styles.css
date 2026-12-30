@@ -183,3 +183,10 @@ nav button { margin:0; flex:1 1 0; min-width:0; min-height:40px; padding:8px 2px
   white-space:normal; overflow-wrap:anywhere;
 }
 .publicationCard .dailyHead .publicationCardDates { color:var(--ui-muted); }
+
+/* Compact edit-only employee reorder buttons (existing icon control style). */
+.employeeSortHeader { display:flex;align-items:center;justify-content:space-between;gap:8px; }
+.employeeSortHeader .employeeSortActions { margin:0;gap:4px;flex:0 0 auto; }
+.employeeSortHeader .employeeSortActions:not([hidden]) { display:flex; }
+
+.employeeSortHeader .employeeSortActions[hidden] { display:none!important; }
