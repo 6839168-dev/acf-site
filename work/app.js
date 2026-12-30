@@ -11,7 +11,7 @@ import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
 import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
-import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
+import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
 import { createClient } from "./supabase-client.js";
@@ -1759,8 +1759,7 @@ let employeeEditMode=false,employeeOrderSaving=false;
 const employeeEditToggle=$("employeeEditToggle");
 function syncEmployeeEditMode(){
   employeeEditToggle.hidden=!employeeManagement.open;
-  employeeEditToggle.textContent=uiText(employeeEditMode?"完成":"修改");
-  employeeEditToggle.setAttribute("aria-pressed",String(employeeEditMode));
+  syncEditModeButton(employeeEditToggle,employeeEditMode);
   for(const row of $("employeeManagement").querySelectorAll(".employeeSortActions"))row.hidden=!employeeEditMode;
   for(const details of $("employeeManagement").querySelectorAll('details[name="employee-management-editor"]'))
     details.hidden=!employeeEditMode;
