@@ -400,7 +400,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
   const maxYear=Math.min(2100,Math.max(BUSINESS_START_YEAR,yearMax??new Date().getFullYear()+3));
   for(let value=maxYear;value>=BUSINESS_START_YEAR;value--)year.add(new Option(String(value),String(value)));
  }
- const monthField=existing.monthField||month;root.append(monthField,day,year);
+ root.append(month,day,year);
  const range=createDateRange({startLabel:labels.start,endLabel:labels.end,className:"dateQueryRange"});
  const rangeRow=range.root,start=range.start,end=range.end;
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
@@ -419,7 +419,7 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
    sync();
   }
   mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));
-  monthField.hidden=key!=="month";day.hidden=key!=="day";year.hidden=key!=="year";rangeRow.hidden=key!=="range";error.textContent="";
+  month.hidden=key!=="month";day.hidden=key!=="day";year.hidden=key!=="year";rangeRow.hidden=key!=="range";error.textContent="";
  }
  function read(){
   try{
