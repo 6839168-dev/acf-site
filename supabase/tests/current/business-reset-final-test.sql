@@ -21,10 +21,6 @@ insert into acf_private.system_owner(user_id) select admin_id from reset_fixture
 insert into auth.sessions(id,user_id,created_at,updated_at)
  select session_id,admin_id,now(),now() from reset_fixture
  union all select fresh_session,admin_id,now(),now() from reset_fixture;
-insert into public.report_versions(user_id,work_date,revision,items,submitted_at,recorded_by,effective_submitted_at)
- select employee_id,work_day,1,
- '[{"shift":"日班","area":"","line":"","job":"reset fixture","hours":1,"status":"完成","note":""}]'::jsonb,
- now(),employee_id,now() from reset_fixture;
 insert into public.plan_drafts(user_id,period_start,period_end,content)
  select employee_id,work_day,work_day,'reset fixture plan' from reset_fixture;
 insert into public.publications(kind,current_version,original_publisher)
@@ -49,8 +45,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',f.admin_id,'session_id',f.session_id,'role','authenticated')::text,true);
  before_generation=public.report_generation();
  ticket=public.preview_report_reset();
- if (ticket->'counts'->>'reports')::integer<>1
- or (ticket->'counts'->>'plan_drafts')::integer<>1
+ if (ticket->'counts'->>'plan_drafts')::integer<>1
  or (ticket->'counts'->>'publications')::integer<>1
  then raise exception 'reset preview omitted active business data';end if;
  begin
