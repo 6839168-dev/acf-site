@@ -1139,11 +1139,9 @@ function editRecord(r) {
   view("entry");
 }
 const fmtDate = usDate;
-let filterMode = "month",
-  loadSeq = 0;
+let loadSeq = 0;
 const workReportQuery=createDateQuery({labels:{...queryLabels,invalid:uiText("请选择有效日期范围")},monthRange,validateRange:workPlanRange,defaultDate:today(),onChange:safe(()=>range(workReportQuery.mode)),existing:{root:$("monthMode").parentElement,monthButton:$("monthMode"),dayButton:$("dateMode"),month:$("monthPick"),day:$("dayPick")}});
 async function range(mode, employeeNames=null) {
-  filterMode=mode;
   workReportQuery.select(mode);
   const bounds=workReportQuery.read();
   if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";reportActions.setDisabled(true);$("from").value=$("to").value="";return;}
