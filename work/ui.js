@@ -20,8 +20,8 @@ export function createField(label, control, {span=false, className, controlFirst
 export function createInput(type, label, {value="", ariaOnly=false}={}) {
   const field = node("input");
   field.type = type; field.value = value;
-  if(type==="date"){field.min=BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");}
-  if(type==="month"){field.min=BUSINESS_START_MONTH;field.lang="en-US";field.classList.add("uiDateControl");}
+  if(type==="date")field.min=BUSINESS_START_DATE;
+  if(type==="month")field.min=BUSINESS_START_MONTH;
   if (label) field.setAttribute("aria-label", label);
   return ariaOnly || !label ? field : createField(label, field);
 }
@@ -378,7 +378,7 @@ export function styleClearAction(button){
 }
 
 // Shared date-query controls; callers retain their own permission and loading logic.
-export function createDateQuery({labels,onChange,monthRange,validateRange,existing={},secondaryMode="day",yearMax=null}){
+export function createDateQuery({labels,onChange,monthRange,validateRange,existing={},secondaryMode="day",yearMax=null,defaultDate=""}){
  if(!["day","year"].includes(secondaryMode))throw Error("Invalid secondary date mode");
  const root=existing.root||document.createElement("div");root.classList.add("recordFilters","dateQuery");
  const track=document.createElement("div");track.className="uiSegmented uiSegmented--date";
@@ -391,12 +391,12 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const month=existing.month||document.createElement("input"),day=existing.day||document.createElement("input");
  month.type="month";day.type="date";month.setAttribute("aria-label",labels.month);day.setAttribute("aria-label",labels.day||"");
  month.min=BUSINESS_START_MONTH;day.min=BUSINESS_START_DATE;
- for(const field of [month,day]){field.lang="en-US";field.classList.add("uiDateControl");}
+ // Keep native date/month picker internals controlled by the browser locale.
  const year=existing.year||document.createElement("select");
  year.setAttribute("aria-label",labels.year||"");
  if(!existing.year){
   // A native select works on iOS without a keyboard; include current and
-  // three upcoming years, and keep past years available back to 2000.
+  // three upcoming years, and keep past years available back to 2026.
   const maxYear=Math.min(2100,Math.max(BUSINESS_START_YEAR,yearMax??new Date().getFullYear()+3));
   for(let value=maxYear;value>=BUSINESS_START_YEAR;value--)year.add(new Option(String(value),String(value)));
  }
@@ -405,8 +405,19 @@ export function createDateQuery({labels,onChange,monthRange,validateRange,existi
  const rangeRow=range.root,start=range.start,end=range.end;
  const error=document.createElement("small");error.setAttribute("role","status");error.className="uiWarning";root.append(rangeRow,error);
  const sync=range.sync;
+ const initialDate=()=>{
+  const date=defaultDate||month.value+"-01"||new Date().toISOString().slice(0,10);
+  return date>=BUSINESS_START_DATE?date:BUSINESS_START_DATE;
+ };
  function select(key){
   if(!buttons.has(key))return;
+  if(key==="day"&&!day.value)day.value=initialDate();
+  if(key==="range"&&(!start.value||!end.value)){
+   const date=initialDate();
+   if(!start.value)start.value=date;
+   if(!end.value)end.value=start.value;
+   sync();
+  }
   mode=key;for(const [k,b] of buttons)b.setAttribute("aria-pressed",String(k===key));
   monthField.hidden=key!=="month";day.hidden=key!=="day";year.hidden=key!=="year";rangeRow.hidden=key!=="range";error.textContent="";
  }
@@ -575,7 +586,7 @@ export function createDateRange({startLabel,endLabel,startValue="",endValue="",r
   const start=document.createElement("input"),end=document.createElement("input");
   for(const [field,label,value] of [[start,startLabel,startValue],[end,endLabel,endValue]]){
     field.type="date"; field.required=required; field.value=value;
-     field.min=BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");
+     field.min=BUSINESS_START_DATE;
     if(label)field.setAttribute("aria-label",label);
     root.append(createField(label,field,{span,className:fieldClassName}));
   }
