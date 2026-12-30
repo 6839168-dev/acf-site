@@ -195,7 +195,14 @@ async function verifyPublicationPanels(){
     assert(!panel.nav.hidden&&!panel.manage.hidden&&!panel.manage.querySelector(".publicationEditor"),"Delete-only permission retains management without writer");
     const outer=createFoldCard("Employee management"),nested=createFoldCard("Read status");outer.append(nested);
     host.append(outer);
-    const testHeight=card=>{const h=card.getBoundingClientRect().height;assert(h>=44&&h<=48,"Collapsed fold height "+h);};
+    const testHeight=card=>{
+      const summary=card.querySelector("summary"),h=card.getBoundingClientRect().height;
+      const range=document.createRange();range.selectNodeContents(summary);
+      const lines=range.getClientRects().length;
+      assert(summary.getBoundingClientRect().height>=44,"Fold touch target too small");
+      assert(h>=44&&h<=(lines>1?80:48),"Collapsed fold height "+h+" lines "+lines);
+      assert(summary.scrollWidth<=summary.clientWidth+1,"Fold text overflows");
+    };
     for(const width of [320,375,430,760]){
       host.style.width=width+"px";
       for(const label of ["写工作安排","Write work arrangement","Escribir asignación de trabajo"]){
