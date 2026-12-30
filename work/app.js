@@ -10,7 +10,7 @@ import {createEmployeeActions,collectEmployeePages,renderEmployeeList,collectSco
 import {createPublications} from "./publications.js";
 import { renderInBatches } from "./render-batches.js";
 import { accountRole, hasCapability, hasAnyCapability, teamPermissions, administrationPermissions, managementPermissions } from "./permissions.js";
-import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime } from "./dates.js";
+import { factoryDate, addDays, isOverdue, workPlanRange, defaultWorkPlanRange, isWorkPlanOverdue, planRangeDays, monthRange, usDate, usDateTime, usMonth, BUSINESS_START_DATE, BUSINESS_START_MONTH, requireBusinessDate } from "./dates.js";
 import { node, createDraftActions, styleDraftSave, bindAction, createField, createInput, createSelect, createTextarea, createReasonField, createCard, styleButton, confirmDialog, createDialog, attachPasswordToggle, wrapPasswordInput, createPasswordField, createDateRange, createSegmentedNav, createBusinessSwitch, syncEditModeButton, createActionDropdown, createRecordCard, createDateQuery, createFoldCard, createEmpty, showLoading, clearLoading, withTimeout, coalesceAsync, createDownloadShareActions, createActionRow, sortButton, createDialogActions, createDownloadAction, createCheckboxList, createItemListEditor, bindCopy, copyFallbackDialog, messageDialog, downloadFile, shareFile as shareFileWithFallback } from "./ui.js";
 import { uiText, language, errorText, rememberLanguage, localizePage } from "./i18n.js";
 import { fetchDisplayConfig, applyDisplayConfig, maybeApplyDefaultLanguage } from "./display-config.js";
@@ -926,15 +926,15 @@ function syncEntryDate(preferred = $("date").value) {
   field.setAttribute("aria-label", uiText("日期"));
   if (tag === "INPUT") {
     field.type = "date";
+    field.min = BUSINESS_START_DATE;field.lang="en-US";field.classList.add("uiDateControl");
     field.max = end;
-    field.value = preferred && preferred <= end ? preferred : end;
+    field.value = preferred && preferred >= BUSINESS_START_DATE && preferred <= end ? preferred : end;
   } else {
-    const dates = locked ? [preferred] : Array.from({ length: limit }, (_, i) =>
+    const dates = locked && preferred >= BUSINESS_START_DATE ? [preferred] : Array.from({ length: limit }, (_, i) =>
       addDays(end, -i)
-    );
+    ).filter(date=>date>=BUSINESS_START_DATE);
     field.replaceChildren(...dates.map(date => {
-      const [y, m, d] = date.split("-");
-      return new Option(language==="zh-CN" ? y+"年"+Number(m)+"月"+Number(d)+"日" : date, date);
+      return new Option(usDate(date), date);
     }));
     field.value = dates.includes(preferred) ? preferred : end;
   }
@@ -1145,7 +1145,7 @@ async function range(mode, employeeNames=null) {
   if(!bounds){++loadSeq;rows=[];teamPage=null;syncReportMore();$("items").replaceChildren();$("total").textContent="";reportActions.setDisabled(true);$("from").value=$("to").value="";return;}
   if(mode==="month"){
     const [y,m]=workReportQuery.month.value.split("-").map(Number);
-    $("monthDisplay").textContent=new Intl.DateTimeFormat(language,{month:"long",year:"numeric"}).format(new Date(y,m-1,1));
+    $("monthDisplay").textContent=usMonth(workReportQuery.month.value);
   }
   $("from").value=bounds.start;$("to").value=bounds.end;
   await load(employeeNames);
@@ -2213,7 +2213,7 @@ $("workForm").onsubmit = safe(async () => {
     const nextSettings = check(await db.from("system_settings").select("*").eq("id", 1).single());
     if(!current())return;
     settings=nextSettings;
-    if (!work_date || work_date > today() || (!edit && overdue(work_date))) {
+    if (!work_date || work_date < BUSINESS_START_DATE || work_date > today() || (!edit && overdue(work_date))) {
       syncEntryDate();
       throw Error(uiText("请选择允许录入的日期，超过期限请申请补交。"));
     }
@@ -2509,7 +2509,7 @@ async function requestEditor(date, previous, originCurrent=()=>true) {
 }
 function dateField() {
   const input = createInput("date",uiText("报表日期"),{ariaOnly:true});
-  input.value = input.max = today();
+  input.value = input.max = today();input.min=BUSINESS_START_DATE;
   input.required = true;
   return input;
 }
@@ -2541,7 +2541,7 @@ async function selectRequestDate(business="work") {
  }
  const date=dateField();
  const label=createField(uiText("选择你要修改或补交的日期"),date,{className:"requestDateLabel"});
- const next=action(uiText("下一步"),()=>{if(current()&&date.reportValidity())return requestEditor(date.value,null,current);});
+ const next=action(uiText("下一步"),()=>{if(current()&&date.reportValidity()&&date.value>=BUSINESS_START_DATE)return requestEditor(date.value,null,current);});
  next.className="requestNext";
  panel.append(label,next);
 }
