@@ -84,19 +84,15 @@ html:not([lang="zh-CN"]) #workForm #shift { width:min(14ch,42vw); }
   html:not([lang="zh-CN"]) button { white-space:normal; overflow-wrap:anywhere; max-width:100%; min-width:0; }
   html:not([lang="zh-CN"]) nav { flex-wrap:wrap; }
 }
-#monthField { position:relative; display:flex; align-items:center; height:44px; min-height:44px; box-sizing:border-box; padding:0 12px; border:1px solid var(--ui-border); border-radius:8px; font-size:16px; font-variant-numeric:tabular-nums; background:var(--ui-field-bg); }
-#monthField[hidden] { display:none; }
-#monthField:focus-within { outline:2px solid var(--ui-blue); }
-#monthField input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
-
 /* Shared date-query controls, including mobile date-range layout. */
 .dateQuery { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .dateQuery > button { min-width:0; margin:0; padding:6px 3px; font-size:14px; }
-.dateQuery > input,.dateQuery > #monthField,.dateQueryRange,.dateQuery > small { grid-column:1/-1; min-width:0; }
+.dateQuery > input,.dateQuery > .dateQueryRange,.dateQuery > small { grid-column:1/-1; min-width:0; }
 .dateQuery > select { grid-column:1/-1; width:100%; min-width:0; min-height:44px; height:44px; margin:0; font-size:16px; font-variant-numeric:tabular-nums; }
-.dateQueryRange { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-.dateQueryRange label { min-width:0; margin:0; }
-.dateQueryRange input { display:block; width:100%; min-width:0; box-sizing:border-box; }
+.dateQueryRange { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; min-width:0; max-width:100%; }
+.dateQueryRange > label { display:block; min-width:0; max-width:100%; margin:0; }
+.dateQueryRange > label > input[type="date"] { display:block; grid-column:auto; width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+@media (max-width:600px) { .dateQueryRange { grid-template-columns:minmax(0,1fr); } }
 .dateQuery [hidden],.managementNav[hidden] { display:none!important; }
 .dateQuery > small:empty { display:none; }
 
