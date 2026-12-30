@@ -23,6 +23,8 @@ returns jsonb language sql stable security definer set search_path='' as $$
    +(select count(*) from acf_private.publication_save_receipts)
    +(select count(*) from public.publication_versions)
    +(select count(*) from acf_private.publication_audit)
+   +(select count(*) from acf_private.business_restore_history)
+   +(select count(*) from acf_private.full_restore_history)
  );
 $$;
 revoke all on function acf_private.business_reset_counts() from public,anon,authenticated;
@@ -69,6 +71,10 @@ begin
  perform acf_private.log_management(batch,'reset_system',null,null,'[]',null,0);
  -- Same parent/child delete order as the existing full-backup restore.
  -- Extra receipt/history tables are deleted before their parent objects.
+ -- Previous backup snapshots may contain the old business payload.
+ -- Remove snapshots but retain management audit records/checksums in the log.
+ delete from acf_private.business_restore_history where true;
+ delete from acf_private.full_restore_history where true;
  delete from acf_private.report_review_dismissals where true;
  delete from acf_private.plan_review_dismissals where true;
  delete from acf_private.plan_tasks where true;
