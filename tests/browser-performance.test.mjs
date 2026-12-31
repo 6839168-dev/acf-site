@@ -294,8 +294,31 @@ async function verifyAdminEditModes(){
     return "catalog read-only mode, shared edit switch, rendering, and narrow layouts passed";
   }finally{host.remove();}
 }
+async function verifyUserHeader(){
+  const host=document.createElement("main"),header=document.createElement("div");
+  header.id="appHeader";
+  const name=document.createElement("p");name.id="who";
+  const actions=document.createElement("div"),settings=document.createElement("button");
+  settings.id="preferencesTab";settings.type="button";settings.setAttribute("aria-label","Settings");
+  actions.append(settings);header.append(name,actions);host.append(header);document.body.append(host);
+  try{
+    const style=getComputedStyle(name);
+    if(style.fontSize!=="22px"||style.fontWeight!=="700")throw Error("Username font must be 22px bold");
+    for(const width of [320,375,390,760]){
+      host.style.width=width+"px";name.textContent="李明敏";
+      const short=header.getBoundingClientRect(),button=settings.getBoundingClientRect(),label=name.getBoundingClientRect();
+      if(Math.abs(button.width-40)>1||Math.abs(button.height-40)>1||Math.abs((label.top+label.bottom)/2-(button.top+button.bottom)/2)>1||short.height>54)throw Error("Short-name header layout "+width);
+      for(const value of ["Alexandria Montgomery-Washington","María Fernanda de la Cruz Hernández","非常长的员工姓名用于测试移动端显示"]){
+        name.textContent=value;
+        const a=name.getBoundingClientRect(),b=settings.getBoundingClientRect(),h=header.getBoundingClientRect();
+        if(a.right>b.left||b.right>h.right+1||Math.abs(b.width-40)>1||name.scrollWidth>name.clientWidth+1)throw Error("Long username overflows header "+width);
+      }
+    }
+    return "22px bold, compact short names, long name wrapping and stable settings button passed";
+  }finally{host.remove();}
+}
 let result;
-try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout(),publications:await verifyPublicationPanels(),adminEditModes:await verifyAdminEditModes()};}
+try{result={ok:true,cold:await openLogin(),warm:await openLogin(),render:await renderBenchmark(),personalNav:await verifyPersonalNav(),dateLayout:await verifyDateLayout(),publications:await verifyPublicationPanels(),adminEditModes:await verifyAdminEditModes(),userHeader:await verifyUserHeader()};}
 catch(error){result={ok:false,error:String(error.stack||error)};}
 await fetch("/result",{method:"POST",body:JSON.stringify(result)});
 `;
